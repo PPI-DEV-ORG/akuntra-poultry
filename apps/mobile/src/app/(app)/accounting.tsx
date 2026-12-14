@@ -41,7 +41,11 @@ import { TaxTab } from "@/modules/accounting/components/tax-tab";
 import { PeriodTab } from "@/modules/accounting/components/period-tab";
 import { ValuationTab } from "@/modules/accounting/components/valuation-tab";
 import { ManualJournalDialog } from "@/modules/accounting/components/manual-journal-dialog";
-import { CreateCoaDialog } from "@/modules/accounting/components/create-coa-dialog";
+import {
+  CreateCoaDialog,
+  type CoaEditTarget,
+  type CoaFormValues,
+} from "@/modules/accounting/components/create-coa-dialog";
 
 function formatJournalDateTime(dateVal: any, createdAtVal?: any): string {
   const dSource = createdAtVal ? new Date(createdAtVal) : dateVal ? new Date(dateVal) : null;
@@ -68,6 +72,7 @@ export default function AccountingScreen() {
   const router = useRouter();
   const { data, user, can, toast, refreshModule, isPackageEnabled } = useApp();
   const canAccess = user?.role === "super_admin" || can("accounting", "L");
+  const canEditCoa = user?.role === "super_admin" || can("accounting", "U");
 
   const params = useLocalSearchParams<{ tab?: AccountingTab; account?: string }>();
   const [activeTab, setActiveTab] = React.useState<AccountingTab>(params.tab || "journal");
@@ -141,13 +146,9 @@ export default function AccountingScreen() {
     { kodeAkun: "3101", keterangan: "", debit: 0, kredit: 0 },
   ]);
 
-  // Modal: Create Custom COA Account
+  // Modal: Create / Edit COA Account (state input dikelola di dalam CreateCoaDialog agar ketikan tidak me-render ulang halaman)
   const [coaModalOpen, setCoaModalOpen] = React.useState(false);
-  const [newAccCode, setNewAccCode] = React.useState("");
-  const [newAccName, setNewAccName] = React.useState("");
-  const [newAccCategory, setNewAccCategory] = React.useState<CoaAccount["category"]>("Aset Lancar");
-  const [newAccNormalBalance, setNewAccNormalBalance] = React.useState<"DEBIT" | "KREDIT">("DEBIT");
-  const [newAccParentCode, setNewAccParentCode] = React.useState<string>("");
+  const [coaEditTarget, setCoaEditTarget] = React.useState<CoaEditTarget | null>(null);
 
   // Refresh Trigger for Reactivity
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
@@ -483,21 +484,133 @@ export default function AccountingScreen() {
     toast("Ayat jurnal manual berhasil disimpan ke buku besar akuntansi.", "success");
   };
 
-  const handleSaveCustomAccount = async () => {
-    const code = newAccCode.trim();
-    const name = newAccName.trim();
+  const handleOpenCreateCoa = React.useCallback(() => {
+    setCoaEditTarget(null);
+    setCoaModalOpen(true);
+  }, []);
+
+  const handleOpenEditCoa = React.useCallback((acc: CoaTrialBalanceRow) => {
+    const code = String(acc.code ?? "");
+    const initialTarget: CoaEditTarget = {
+      code,
+      name: String(acc.name ?? ""),
+      category: acc.category,
+      normalBalance: acc.normalBalance === "KREDIT" ? "KREDIT" : "DEBIT",
+      parentCode: acc.parentCode ?? "",
+      canEditStructure: false,
+      lockReason: null,
+      loading: true,
+    };
+    setCoaEditTarget(initialTarget);
+    setCoaModalOpen(true);
+
+    api<{
+      code?: string;
+      name?: string;
+      category?: CoaAccount["category"];
+      normalBalance?: "DEBIT" | "KREDIT";
+      parentCode?: string | null;
+      canEditStructure?: boolean;
+      lockReason?: string | null;
+    }>("GET", `/accounting/accounts/${encodeURIComponent(code)}`)
+      .then((info) => {
+        setCoaEditTarget((curr) => {
+          if (!curr || curr.code !== code) return curr;
+          return {
+            ...curr,
+            name: info?.name ?? curr.name,
+            category: info?.category ?? curr.category,
+            normalBalance: info?.normalBalance === "KREDIT" ? "KREDIT" : "DEBIT",
+            parentCode: info?.parentCode ?? "",
+            canEditStructure: Boolean(info?.canEditStructure),
+            lockReason: info?.lockReason ?? null,
+            loading: false,
+          };
+        });
+      })
+      .catch(() => {
+        setCoaEditTarget((curr) => {
+          if (!curr || curr.code !== code) return curr;
+          return {
+            ...curr,
+            canEditStructure: false,
+            lockReason: "status transaksi akun tidak dapat diverifikasi dari server",
+            loading: false,
+          };
+        });
+      });
+  }, []);
+
+  const handleSaveCoaAccount = async (values: CoaFormValues): Promise<boolean> => {
+    const code = values.code.trim();
+    const name = values.name.trim();
+
+    if (coaEditTarget) {
+      if (!name) {
+        toast("Nama akun wajib diisi.", "danger");
+        return false;
+      }
+
+      const targetCode = coaEditTarget.code;
+      const canEditStructure = Boolean(coaEditTarget.canEditStructure) && !coaEditTarget.loading;
+      const nextParent = values.parentCode && values.parentCode !== "-" ? values.parentCode : null;
+
+      const updatePayload: Record<string, unknown> = { name };
+      if (canEditStructure) {
+        updatePayload.category = values.category;
+        updatePayload.normalBalance = values.normalBalance;
+        updatePayload.parentCode = nextParent;
+      }
+
+      try {
+        await api("PUT", `/accounting/accounts/${encodeURIComponent(targetCode)}`, updatePayload);
+      } catch (err: any) {
+        const msg = err?.message || "Gagal memperbarui akun COA.";
+        toast(msg, "danger");
+        return false;
+      }
+
+      const updatedAcc: CoaAccount = {
+        code: targetCode,
+        name,
+        category: canEditStructure ? values.category : coaEditTarget.category,
+        normalBalance: canEditStructure ? values.normalBalance : coaEditTarget.normalBalance,
+        ...(canEditStructure
+          ? nextParent
+            ? { parentCode: nextParent }
+            : {}
+          : coaEditTarget.parentCode
+            ? { parentCode: coaEditTarget.parentCode }
+            : {}),
+        isPostable: true,
+      };
+
+      setCustomAccounts((prev) => {
+        const map = new Map<string, CoaAccount>();
+        prev.forEach((a) => map.set(a.code, a));
+        map.set(targetCode, { ...(map.get(targetCode) ?? {}), ...updatedAcc });
+        const next = Array.from(map.values());
+        saveCustomCoa(next);
+        return next;
+      });
+      setCoaEditTarget(null);
+      await refreshAccountingData();
+      toast(`Akun [${targetCode}] ${name} berhasil diperbarui.`, "success");
+      return true;
+    }
+
     if (!code || !name) {
       toast("Kode akun dan nama akun wajib diisi.", "danger");
-      return;
+      return false;
     }
     if (allAccountsMap[code]) {
       toast(`Kode akun [${code}] sudah digunakan oleh akun lain.`, "danger");
-      return;
+      return false;
     }
 
     const inferredParent =
-      newAccParentCode && newAccParentCode !== "-"
-        ? newAccParentCode
+      values.parentCode && values.parentCode !== "-"
+        ? values.parentCode
         : code.includes(".")
           ? code.split(".")[0]
           : undefined;
@@ -505,14 +618,14 @@ export default function AccountingScreen() {
     const isCashAccount =
       inferredParent === "1000" ||
       code.startsWith("1000.") ||
-      (newAccCategory === "Aset Lancar" &&
+      (values.category === "Aset Lancar" &&
         (name.toLowerCase().includes("bank") || name.toLowerCase().includes("kas")));
 
     const newAcc: CoaAccount = {
       code,
       name,
-      category: newAccCategory,
-      normalBalance: newAccNormalBalance,
+      category: values.category,
+      normalBalance: values.normalBalance,
       ...(inferredParent ? { parentCode: inferredParent } : {}),
       isCash: isCashAccount,
       isPostable: true,
@@ -521,16 +634,12 @@ export default function AccountingScreen() {
     const next = [...customAccounts, newAcc];
     setCustomAccounts(next);
     saveCustomCoa(next);
-    setCoaModalOpen(false);
-    setNewAccCode("");
-    setNewAccName("");
-    setNewAccParentCode("");
 
     const accountPayload = {
       code,
       name,
-      category: newAccCategory,
-      normalBalance: newAccNormalBalance,
+      category: values.category,
+      normalBalance: values.normalBalance,
       parentCode: inferredParent || null,
       isCash: isCashAccount,
       isPostable: true,
@@ -547,6 +656,7 @@ export default function AccountingScreen() {
     }
 
     toast(`Akun [${code}] ${name} berhasil ditambahkan ke COA.`, "success");
+    return true;
   };
 
   const handleDeleteCoaAccount = async () => {
@@ -693,13 +803,29 @@ export default function AccountingScreen() {
     );
   }, [allAccountsMap, serverTrialBalance, deletedCoaCodes]);
 
-  const filteredCoa = (effectiveCoaBalances || []).filter((acc:any) => {
-    if (!acc) return false;
-    if (coaCategoryFilter !== "Semua" && acc.category !== coaCategoryFilter) return false;
-    if (!coaQuery.trim()) return true;
-    const q = coaQuery.toLowerCase();
-    return (acc.code || "").toLowerCase().includes(q) || (acc.name || "").toLowerCase().includes(q);
-  });
+  const coaParentOptions = React.useMemo(
+    () =>
+      (effectiveCoaBalances || []).map((row) => ({
+        code: row.code,
+        name: row.name,
+        category: row.category,
+        normalBalance: row.normalBalance,
+        parentCode: row.parentCode,
+      })),
+    [effectiveCoaBalances],
+  );
+
+  const filteredCoa = React.useMemo(
+    () =>
+      (effectiveCoaBalances || []).filter((acc: any) => {
+        if (!acc) return false;
+        if (coaCategoryFilter !== "Semua" && acc.category !== coaCategoryFilter) return false;
+        if (!coaQuery.trim()) return true;
+        const q = coaQuery.toLowerCase();
+        return (acc.code || "").toLowerCase().includes(q) || (acc.name || "").toLowerCase().includes(q);
+      }),
+    [effectiveCoaBalances, coaCategoryFilter, coaQuery],
+  );
 
   const totalCoaPages = Math.max(1, Math.ceil(filteredCoa.length / COA_PAGE_SIZE));
   const currentCoaPage = Math.min(Math.max(1, coaPage), totalCoaPages);
@@ -1037,7 +1163,7 @@ export default function AccountingScreen() {
         {/* TAB 2: BAGAN AKUN (COA) & NERACA SALDO */}
         {activeTab === "coa" && (
           <CoaTab
-            onOpenCreateCoa={() => setCoaModalOpen(true)}
+            onOpenCreateCoa={handleOpenCreateCoa}
             onRefresh={refreshAccountingData}
             coaQuery={coaQuery}
             setCoaQuery={setCoaQuery}
@@ -1057,6 +1183,8 @@ export default function AccountingScreen() {
               setSelectedLedgerCode(code);
               setActiveTab("ledger");
             }}
+            canEditCoa={canEditCoa}
+            onEditCoa={handleOpenEditCoa}
             onDeleteCoa={(acc) => {
               if (acc.totalDebit > 0 || acc.totalKredit > 0) {
                 toast(`Akun [${acc.code}] memiliki transaksi mutasi dan tidak dapat dihapus.`, "danger");
@@ -1119,28 +1247,16 @@ export default function AccountingScreen() {
         onSave={handleSaveManualJournal}
       />
 
-      {/* MODAL: TAMBAH AKUN COA BARU */}
+      {/* MODAL: TAMBAH / EDIT AKUN COA */}
       <CreateCoaDialog
         open={coaModalOpen}
-        onOpenChange={setCoaModalOpen}
-        newAccCode={newAccCode}
-        setNewAccCode={setNewAccCode}
-        newAccName={newAccName}
-        setNewAccName={setNewAccName}
-        newAccCategory={newAccCategory}
-        setNewAccCategory={setNewAccCategory}
-        newAccNormalBalance={newAccNormalBalance}
-        setNewAccNormalBalance={setNewAccNormalBalance}
-        newAccParentCode={newAccParentCode}
-        setNewAccParentCode={setNewAccParentCode}
-        parentOptions={effectiveCoaBalances.map((row) => ({
-          code: row.code,
-          name: row.name,
-          category: row.category,
-          normalBalance: row.normalBalance,
-          parentCode: row.parentCode,
-        }))}
-        onSave={handleSaveCustomAccount}
+        onOpenChange={(nextOpen) => {
+          setCoaModalOpen(nextOpen);
+          if (!nextOpen) setCoaEditTarget(null);
+        }}
+        editTarget={coaEditTarget}
+        parentOptions={coaParentOptions}
+        onSave={handleSaveCoaAccount}
       />
 
       {/* Dialog Konfirmasi Hapus Akun COA */}

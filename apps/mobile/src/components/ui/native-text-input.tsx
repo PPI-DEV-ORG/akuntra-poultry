@@ -55,6 +55,7 @@ export function NativeTextInput({
   const lastNativeTextRef = React.useRef<string>(value ?? defaultValue ?? "");
   const lastSelectionRef = React.useRef<number>((value ?? defaultValue ?? "").length);
   const pendingEditRef = React.useRef<{ rawText: string; rawCursor: number } | null>(null);
+  const inFlightTextsRef = React.useRef<string[]>([]);
   const [androidDefaultValue] = React.useState(() => value);
 
   // Web: kembalikan posisi kursor tepat setelah React menerapkan `value` yang telah diformat
@@ -81,20 +82,32 @@ export function NativeTextInput({
     if (!isAndroidControlled) return;
     const next = value ?? "";
     const pending = pendingEditRef.current;
-    pendingEditRef.current = null;
 
-    if (next !== lastNativeTextRef.current) {
-      lastNativeTextRef.current = next;
-      if (pending) {
-        const nextPos = mapCursorAfterFormat(pending.rawText, pending.rawCursor, next);
-        lastSelectionRef.current = nextPos;
-        innerRef.current?.setNativeProps({
-          text: next,
-          selection: { start: nextPos, end: nextPos },
-        });
-      } else {
-        innerRef.current?.setNativeProps({ text: next });
-      }
+    if (next === lastNativeTextRef.current) {
+      pendingEditRef.current = null;
+      inFlightTextsRef.current = [];
+      return;
+    }
+
+    // Abaikan commit state lama dari ketikan sebelumnya saat user mengetik cepat
+    const staleIdx = inFlightTextsRef.current.indexOf(next);
+    if (staleIdx !== -1) {
+      inFlightTextsRef.current = inFlightTextsRef.current.slice(staleIdx + 1);
+      return;
+    }
+
+    pendingEditRef.current = null;
+    inFlightTextsRef.current = [];
+    lastNativeTextRef.current = next;
+    if (pending) {
+      const nextPos = mapCursorAfterFormat(pending.rawText, pending.rawCursor, next);
+      lastSelectionRef.current = nextPos;
+      innerRef.current?.setNativeProps({
+        text: next,
+        selection: { start: nextPos, end: nextPos },
+      });
+    } else {
+      innerRef.current?.setNativeProps({ text: next });
     }
   }, [isAndroidControlled, value]);
 
@@ -135,6 +148,9 @@ export function NativeTextInput({
         rawCursor = Math.max(0, Math.min(text.length, lastSelectionRef.current + delta));
         lastNativeTextRef.current = text;
         lastSelectionRef.current = rawCursor;
+        const queue = inFlightTextsRef.current;
+        queue.push(text);
+        if (queue.length > 25) queue.shift();
       }
 
       pendingEditRef.current = { rawText: text, rawCursor };
