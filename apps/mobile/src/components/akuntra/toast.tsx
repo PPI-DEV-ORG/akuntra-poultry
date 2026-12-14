@@ -3,8 +3,8 @@ import { Platform, Pressable, View } from "react-native";
 import { Portal } from "@rn-primitives/portal";
 import {
   Bell,
-  CircleAlert,
   CircleCheck,
+  CircleX,
   ClipboardCheck,
   FileText,
   Info,
@@ -31,8 +31,8 @@ export type NotifPopupItem = {
 
 const ICON: Record<string, any> = {
   success: CircleCheck,
-  danger: CircleAlert,
-  error: CircleAlert,
+  danger: CircleX,
+  error: CircleX,
   warning: TriangleAlert,
   info: Info,
 };
@@ -73,7 +73,7 @@ export function ToastHost({ items }: { items: ToastItem[] }) {
     >
       {items.map((t) => {
         const toneKey = t.tone === ("error" as any) ? "danger" : t.tone || "info";
-        const Icon = ICON[toneKey] || CircleAlert;
+        const Icon = ICON[toneKey] || CircleX;
         const color = (toneColor as any)[toneKey] || toneColor.info;
         return (
           <View

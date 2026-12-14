@@ -108,7 +108,7 @@ export function PoultrySalesScreen() {
       setWarehouses(wList);
       if (!sjWarehouseId && wList.length > 0) setSjWarehouseId(String(wList[0].id));
     } catch (e: any) {
-      toast(e?.message || "Gagal memuat data Penjualan Telur.");
+      toast(e?.message || "Gagal memuat data Penjualan Telur.", "danger");
     }
   }, [customerId, sjWarehouseId, toast]);
 
@@ -135,17 +135,17 @@ export function PoultrySalesScreen() {
 
   const handlePoNext = () => {
     if (!customerId) {
-      toast("Pilih dulu nama pembeli telurnya.");
+      toast("Pilih dulu nama pembeli telurnya.", "warning");
       return;
     }
     const term = Math.round(num(paymentTermDays));
     if (term < 0 || term > 7) {
-      toast("Batas bayar maksimal 7 hari (isi antara 0 sampai 7).");
+      toast("Batas bayar maksimal 7 hari (isi antara 0 sampai 7).", "warning");
       return;
     }
     const win = Math.round(num(pickupWindowDays));
     if (win < 1 || win > 10) {
-      toast("Batas waktu ambil maksimal 10 hari (isi antara 1 sampai 10).");
+      toast("Batas waktu ambil maksimal 10 hari (isi antara 1 sampai 10).", "warning");
       return;
     }
     setPoStep(1);
@@ -153,11 +153,11 @@ export function PoultrySalesScreen() {
 
   const handleCreatePo = async () => {
     if (!customerId) {
-      toast("Pilih pembeli terlebih dahulu.");
+      toast("Pilih pembeli terlebih dahulu.", "warning");
       return;
     }
     if (num(contractedA) + num(contractedB) <= 0) {
-      toast("Isi jumlah Ikat Grade A atau Grade B lebih dari 0.");
+      toast("Isi jumlah Ikat Grade A atau Grade B lebih dari 0.", "warning");
       return;
     }
     setSubmitting(true);
@@ -179,7 +179,7 @@ export function PoultrySalesScreen() {
       setPoNotes("");
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal membuat pesanan pembeli.");
+      toast(e?.message || "Gagal membuat pesanan pembeli.", "danger");
     } finally {
       setSubmitting(false);
     }
@@ -187,11 +187,11 @@ export function PoultrySalesScreen() {
 
   const handleSjNext = () => {
     if (!sjWarehouseId) {
-      toast("Pilih gudang tempat telur diambil.");
+      toast("Pilih gudang tempat telur diambil.", "warning");
       return;
     }
     if (num(sjQtyIkat) <= 0) {
-      toast("Jumlah Ikat yang dikirim harus lebih dari 0.");
+      toast("Jumlah Ikat yang dikirim harus lebih dari 0.", "warning");
       return;
     }
     setSjStep(1);
@@ -216,7 +216,7 @@ export function PoultrySalesScreen() {
       setSjNotes("");
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal menerbitkan Surat Jalan.");
+      toast(e?.message || "Gagal menerbitkan Surat Jalan.", "danger");
     } finally {
       setSubmitting(false);
     }

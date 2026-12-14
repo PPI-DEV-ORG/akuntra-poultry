@@ -75,7 +75,7 @@ export function PoultrySortingScreen() {
         setSelectedLogId(null);
       }
     } catch (e: any) {
-      toast(e?.message || "Gagal memuat data Gudang Sortir.");
+      toast(e?.message || "Gagal memuat data Gudang Sortir.", "danger");
     }
   }, [selectedLogId, toast]);
 
@@ -103,7 +103,7 @@ export function PoultrySortingScreen() {
   const handleNext = () => {
     if (step === 0) {
       if (!selectedLog) {
-        toast("Pilih dulu laporan kandang yang ingin ditimbang.");
+        toast("Pilih dulu laporan kandang yang ingin ditimbang.", "warning");
         return;
       }
       setCloseWithoutEggs(selectedLog.totalGoodEggs === 0);
@@ -112,7 +112,7 @@ export function PoultrySortingScreen() {
     }
     if (step === 1) {
       if (!closeWithoutEggs && aIkat + bIkat <= 0) {
-        toast("Masukkan jumlah Ikat Grade A atau Grade B lebih dari 0, atau pilih mode Belum Ada Telur.");
+        toast("Masukkan jumlah Ikat Grade A atau Grade B lebih dari 0, atau pilih mode Belum Ada Telur.", "warning");
         return;
       }
       setStep(2);
@@ -121,7 +121,7 @@ export function PoultrySortingScreen() {
 
   const handleConfirm = async () => {
     if (!selectedLog) {
-      toast("Pilih laporan kandang terlebih dahulu.");
+      toast("Pilih laporan kandang terlebih dahulu.", "warning");
       return;
     }
     setSubmitting(true);
@@ -146,7 +146,7 @@ export function PoultrySortingScreen() {
       setCloseWithoutEggs(false);
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal menyimpan hasil timbangan gudang.");
+      toast(e?.message || "Gagal menyimpan hasil timbangan gudang.", "danger");
     } finally {
       setSubmitting(false);
     }

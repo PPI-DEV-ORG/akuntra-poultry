@@ -166,7 +166,7 @@ export function PoultryDailyLogScreen() {
           toast(`${res.syncedCount} laporan offline berhasil dikirim ke server.`);
           void loadData();
         } else if (!silent && res.remaining.length > 0) {
-          toast("Belum tersambung internet atau ada laporan yang perlu dicek.");
+          toast("Belum tersambung internet atau ada laporan yang perlu dicek.", "warning");
         }
       } finally {
         setSyncing(false);
@@ -227,7 +227,7 @@ export function PoultryDailyLogScreen() {
   const addFeedRow = (session: "PAGI" | "SORE") => {
     const firstProd = feedBalances[0]?.productId ?? selectedBatch?.feedProductId ?? 0;
     if (!firstProd) {
-      toast("Stok pakan di gudang masih kosong. Terima kiriman pakan dulu di menu Penerimaan Barang.");
+      toast("Stok pakan di gudang masih kosong. Terima kiriman pakan dulu di menu Penerimaan Barang.", "warning");
       return;
     }
     setFeedRows((prev) => [
@@ -252,11 +252,11 @@ export function PoultryDailyLogScreen() {
   const handleNext = () => {
     if (step === 0) {
       if (!selectedBatch) {
-        toast("Pilih dulu kandang yang mau dicatat.");
+        toast("Pilih dulu kandang yang mau dicatat.", "warning");
         return;
       }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate.trim())) {
-        toast("Format tanggal harus TTTT-BB-HH (contoh: 2026-07-15).");
+        toast("Format tanggal harus TTTT-BB-HH (contoh: 2026-07-15).", "warning");
         return;
       }
       setStep(1);
@@ -270,7 +270,7 @@ export function PoultryDailyLogScreen() {
         num(s2GoodEggs) < 0 ||
         num(s2BrokenEggs) < 0
       ) {
-        toast("Jumlah telur tidak boleh minus.");
+        toast("Jumlah telur tidak boleh minus.", "warning");
         return;
       }
       setStep(2);
@@ -293,6 +293,7 @@ export function PoultryDailyLogScreen() {
           const nama = bal.product?.name || `Pakan #${prodId}`;
           toast(
             `Stok ${nama} di gudang tinggal ${fmtNum(Number(bal.qtyKg))} Kg, tidak cukup untuk ${fmtNum(usedKg)} Kg.`,
+            "warning",
           );
           return;
         }
@@ -303,7 +304,7 @@ export function PoultryDailyLogScreen() {
 
   const handleSubmit = async () => {
     if (!selectedBatch) {
-      toast("Pilih kandang terlebih dahulu.");
+      toast("Pilih kandang terlebih dahulu.", "warning");
       return;
     }
     const idempKey = generateSyncKey(selectedBatch.id, logDate);
@@ -367,10 +368,10 @@ export function PoultryDailyLogScreen() {
           payload,
         });
         setQueue(nextQ);
-        toast("Tidak ada sinyal. Laporan disimpan di HP dan akan terkirim otomatis saat sinyal ada.");
+        toast("Tidak ada sinyal. Laporan disimpan di HP dan akan terkirim otomatis saat sinyal ada.", "warning");
         setStep(0);
       } else {
-        toast(err?.message || "Gagal menyimpan laporan harian.");
+        toast(err?.message || "Gagal menyimpan laporan harian.", "danger");
       }
     } finally {
       setSubmitting(false);

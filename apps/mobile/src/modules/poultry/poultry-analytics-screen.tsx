@@ -105,7 +105,7 @@ export function PoultryAnalyticsScreen() {
         setAnalytics(null);
       }
     } catch (e: any) {
-      toast(e?.message || "Gagal memuat analitik batch.");
+      toast(e?.message || "Gagal memuat analitik batch.", "danger");
     } finally {
       setLoading(false);
     }
@@ -125,7 +125,7 @@ export function PoultryAnalyticsScreen() {
       await poultryApi.exportBatchExcel(analytics.batch.id, analytics.batch.batchCode);
       toast("File Excel Laporan 1 Siklus berhasil diunduh.");
     } catch (e: any) {
-      toast(e?.message || "Gagal mengekspor Excel.");
+      toast(e?.message || "Gagal mengekspor Excel.", "danger");
     } finally {
       setExporting(false);
     }
@@ -134,11 +134,11 @@ export function PoultryAnalyticsScreen() {
   const handleRequestAfkirConfirm = () => {
     if (!analytics) return;
     if (!buyerName.trim()) {
-      toast("Nama pembeli / pengepul afkir wajib diisi.");
+      toast("Nama pembeli / pengepul afkir wajib diisi.", "warning");
       return;
     }
     if (Math.round(num(actualBirdsSold)) <= 0) {
-      toast("Jumlah ayam hidup yang dijual afkir harus lebih dari 0.");
+      toast("Jumlah ayam hidup yang dijual afkir harus lebih dari 0.", "warning");
       return;
     }
     setConfirmAfkirOpen(true);
@@ -160,7 +160,7 @@ export function PoultryAnalyticsScreen() {
       setConfirmAfkirOpen(false);
       void loadBatchesAndAnalytics();
     } catch (e: any) {
-      toast(e?.message || "Gagal menutup siklus Afkir.");
+      toast(e?.message || "Gagal menutup siklus Afkir.", "danger");
     } finally {
       setSubmitting(false);
     }

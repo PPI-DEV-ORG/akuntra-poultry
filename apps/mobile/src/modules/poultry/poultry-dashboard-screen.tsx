@@ -164,7 +164,7 @@ export function PoultryDashboardScreen() {
         setFeedProductId(String(feeds[0].id));
       }
     } catch (e: any) {
-      toast(e?.message || "Gagal memuat data peternakan.");
+      toast(e?.message || "Gagal memuat data peternakan.", "danger");
     } finally {
       setLoading(false);
     }
@@ -218,19 +218,19 @@ export function PoultryDashboardScreen() {
   const handleSetupNext = () => {
     if (setupStep === 0) {
       if (!batchCode.trim()) {
-        toast("Isi dulu Kode Kelompok Ayam (contoh: BATCH-2026-01).");
+        toast("Isi dulu Kode Kelompok Ayam (contoh: BATCH-2026-01).", "warning");
         return;
       }
       if (!coopName.trim()) {
-        toast("Pilih atau tulis Nama Kandang tempat ayam masuk.");
+        toast("Pilih atau tulis Nama Kandang tempat ayam masuk.", "warning");
         return;
       }
       if (!warehouseId) {
-        toast("Pilih Gudang Penyimpanan terlebih dahulu.");
+        toast("Pilih Gudang Penyimpanan terlebih dahulu.", "warning");
         return;
       }
       if (!intakeDate.trim()) {
-        toast("Isi Tanggal Ayam Masuk.");
+        toast("Isi Tanggal Ayam Masuk.", "warning");
         return;
       }
       setSetupStep(1);
@@ -240,11 +240,11 @@ export function PoultryDashboardScreen() {
       const pop = Math.round(num(initPopulation));
       const unitCost = num(pulletUnitCost);
       if (pop <= 0) {
-        toast("Jumlah ayam masuk harus lebih dari 0 ekor.");
+        toast("Jumlah ayam masuk harus lebih dari 0 ekor.", "warning");
         return;
       }
       if (unitCost <= 0) {
-        toast("Harga beli per ekor harus lebih dari Rp 0.");
+        toast("Harga beli per ekor harus lebih dari Rp 0.", "warning");
         return;
       }
       setSetupStep(2);
@@ -253,7 +253,7 @@ export function PoultryDashboardScreen() {
 
   const handleCreateBatch = async () => {
     if (!batchCode.trim() || !coopName.trim() || !warehouseId) {
-      toast("Kode kelompok, nama kandang, dan gudang wajib diisi.");
+      toast("Kode kelompok, nama kandang, dan gudang wajib diisi.", "warning");
       return;
     }
     setSubmitting(true);
@@ -283,7 +283,7 @@ export function PoultryDashboardScreen() {
       setBatchCode("");
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal menyimpan data ayam baru.");
+      toast(e?.message || "Gagal menyimpan data ayam baru.", "danger");
     } finally {
       setSubmitting(false);
     }
@@ -291,7 +291,7 @@ export function PoultryDashboardScreen() {
 
   const handleCreateCoop = async () => {
     if (!newCoopCode.trim() || !newCoopName.trim()) {
-      toast("Kode dan nama kandang wajib diisi.");
+      toast("Kode dan nama kandang wajib diisi.", "warning");
       return;
     }
     setSubmitting(true);
@@ -308,7 +308,7 @@ export function PoultryDashboardScreen() {
       setNewCoopName("");
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal menambah kandang.");
+      toast(e?.message || "Gagal menambah kandang.", "danger");
     } finally {
       setSubmitting(false);
     }
@@ -329,7 +329,7 @@ export function PoultryDashboardScreen() {
       setScheduleBatch(null);
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal mengubah jadwal umur ayam.");
+      toast(e?.message || "Gagal mengubah jadwal umur ayam.", "danger");
     } finally {
       setSubmitting(false);
     }
@@ -338,7 +338,7 @@ export function PoultryDashboardScreen() {
   const handleRecordDepletion = async () => {
     if (!depletionBatch) return;
     if (!depReason.trim()) {
-      toast("Alasan kejadian sakit/wabah atau jual afkir wajib diisi.");
+      toast("Alasan kejadian sakit/wabah atau jual afkir wajib diisi.", "warning");
       return;
     }
     setSubmitting(true);
@@ -357,7 +357,7 @@ export function PoultryDashboardScreen() {
       setDepReason("");
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal mencatat pengurangan ayam.");
+      toast(e?.message || "Gagal mencatat pengurangan ayam.", "danger");
     } finally {
       setSubmitting(false);
     }

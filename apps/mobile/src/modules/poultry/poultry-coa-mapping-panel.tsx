@@ -27,7 +27,7 @@ export function PoultryCoaMappingPanel({ compact = false }: { compact?: boolean 
       }
       setDrafts(initDrafts);
     } catch (e: any) {
-      toast(e?.message || "Gagal memuat mapping akun Poultry.");
+      toast(e?.message || "Gagal memuat mapping akun Poultry.", "danger");
     } finally {
       setLoading(false);
     }
@@ -43,7 +43,7 @@ export function PoultryCoaMappingPanel({ compact = false }: { compact?: boolean 
   const handleSave = async (key: string) => {
     const code = (drafts[key] || "").trim();
     if (!code) {
-      toast("Kode akun tidak boleh kosong.");
+      toast("Kode akun tidak boleh kosong.", "warning");
       return;
     }
     setSavingKey(key);
@@ -52,7 +52,7 @@ export function PoultryCoaMappingPanel({ compact = false }: { compact?: boolean 
       setMappings((prev) => ({ ...prev, [key]: code }));
       toast(`Mapping ${key} diperbarui ke akun ${code}.`);
     } catch (e: any) {
-      toast(e?.message || "Gagal menyimpan mapping akun.");
+      toast(e?.message || "Gagal menyimpan mapping akun.", "danger");
     } finally {
       setSavingKey(null);
     }
