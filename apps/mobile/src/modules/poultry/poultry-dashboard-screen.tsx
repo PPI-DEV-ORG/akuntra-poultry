@@ -766,9 +766,8 @@ export function PoultryDashboardScreen() {
                     <View className="flex-1">
                       <FormField label="Jumlah Ayam Masuk (Ekor)">
                         <Input
+                          accessibilityLabel="Jumlah Ayam Masuk (Ekor)"
                           className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={initPopulation}
                           onChangeText={setInitPopulation}
                         />
                       </FormField>
@@ -776,9 +775,8 @@ export function PoultryDashboardScreen() {
                     <View className="flex-1">
                       <FormField label="Harga Beli per Ekor (Rp)">
                         <Input
+                          accessibilityLabel="Harga Beli per Ekor (Rp)"
                           className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={pulletUnitCost}
                           onChangeText={setPulletUnitCost}
                         />
                       </FormField>
@@ -789,9 +787,8 @@ export function PoultryDashboardScreen() {
                     <View className="flex-1">
                       <FormField label="Perkiraan Ayam Tersisa saat Afkir (Ekor)">
                         <Input
+                          accessibilityLabel="Perkiraan Ayam Tersisa saat Afkir (Ekor)"
                           className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={estSalvageBirds}
                           onChangeText={setEstSalvageBirds}
                         />
                       </FormField>
@@ -799,9 +796,8 @@ export function PoultryDashboardScreen() {
                     <View className="flex-1">
                       <FormField label="Perkiraan Harga Jual Ayam Afkir (Rp/Ekor)">
                         <Input
+                          accessibilityLabel="Perkiraan Harga Jual Ayam Afkir (Rp/Ekor)"
                           className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={estSalvagePrice}
                           onChangeText={setEstSalvagePrice}
                         />
                       </FormField>
@@ -835,9 +831,8 @@ export function PoultryDashboardScreen() {
                     <View className="flex-1">
                       <FormField label="Stok Pakan Awal di Gudang (Kg, opsional)">
                         <Input
+                          accessibilityLabel="Stok Pakan Awal di Gudang (Kg)"
                           className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={openingFeedKg}
                           onChangeText={setOpeningFeedKg}
                         />
                       </FormField>
@@ -845,9 +840,8 @@ export function PoultryDashboardScreen() {
                     <View className="flex-1">
                       <FormField label="Harga Pakan Awal (Rp/Kg)">
                         <Input
+                          accessibilityLabel="Harga Pakan Awal (Rp/Kg)"
                           className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={openingFeedCostPerKg}
                           onChangeText={setOpeningFeedCostPerKg}
                         />
                       </FormField>
@@ -990,6 +984,7 @@ export function PoultryDashboardScreen() {
             </FormField>
             <FormField label="Kapasitas Maksimal (Ekor)">
               <Input
+                accessibilityLabel="Kapasitas Maksimal Kandang (Ekor)"
                 className="h-10 text-sm"
                 keyboardType="numeric"
                 value={newCoopCap}

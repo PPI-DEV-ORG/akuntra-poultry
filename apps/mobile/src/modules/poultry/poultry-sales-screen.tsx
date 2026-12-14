@@ -416,6 +416,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Batas Ambil (Maks 10 Hr)">
                         <Input
+                          accessibilityLabel="Batas Ambil (Maks 10 Hr)"
                           className="h-10 text-sm"
                           value={pickupWindowDays}
                           onChangeText={setPickupWindowDays}
@@ -426,6 +427,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Batas Bayar (0–7 Hr)" required>
                         <Input
+                          accessibilityLabel="Batas Bayar (0-7 Hr)"
                           className="h-10 text-sm"
                           value={paymentTermDays}
                           onChangeText={setPaymentTermDays}
@@ -443,6 +445,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Jumlah Grade A (Ikat)">
                         <Input
+                          accessibilityLabel="Jumlah Grade A (Ikat)"
                           className="h-10 text-sm font-semibold"
                           value={contractedA}
                           onChangeText={setContractedA}
@@ -453,6 +456,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Harga Grade A / Kg (Rp)">
                         <Input
+                          accessibilityLabel="Harga Grade A / Kg (Rp)"
                           className="h-10 text-sm"
                           value={priceA}
                           onChangeText={setPriceA}
@@ -466,6 +470,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Jumlah Grade B (Ikat)">
                         <Input
+                          accessibilityLabel="Jumlah Grade B (Ikat)"
                           className="h-10 text-sm font-semibold"
                           value={contractedB}
                           onChangeText={setContractedB}
@@ -476,6 +481,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Harga Grade B / Kg (Rp)">
                         <Input
+                          accessibilityLabel="Harga Grade B / Kg (Rp)"
                           className="h-10 text-sm"
                           value={priceB}
                           onChangeText={setPriceB}
@@ -584,6 +590,7 @@ export function PoultrySalesScreen() {
                     <View className="flex-1">
                       <FormField label="Jumlah Dikirim (Ikat @ 15 Kg)" required>
                         <Input
+                          accessibilityLabel="Jumlah Dikirim (Ikat @ 15 Kg)"
                           className="h-10 text-sm font-semibold"
                           value={sjQtyIkat}
                           onChangeText={setSjQtyIkat}

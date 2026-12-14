@@ -263,6 +263,7 @@ export function PoultrySortingScreen() {
                       <View className="flex-1">
                         <FormField label="Telur Grade A (Ikat)" required>
                           <Input
+                            accessibilityLabel="Telur Grade A (Ikat)"
                             className="h-10 text-sm font-semibold"
                             value={gradeAIkat}
                             onChangeText={setGradeAIkat}
@@ -273,6 +274,7 @@ export function PoultrySortingScreen() {
                       <View className="flex-1">
                         <FormField label="Telur Grade B (Ikat)">
                           <Input
+                            accessibilityLabel="Telur Grade B (Ikat)"
                             className="h-10 text-sm font-semibold"
                             value={gradeBIkat}
                             onChangeText={setGradeBIkat}

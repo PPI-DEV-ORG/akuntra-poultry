@@ -540,6 +540,7 @@ export function PoultryAnalyticsScreen() {
                         <View className="flex-1">
                           <FormField label="Sisa Ayam Hidup (Ekor)" required>
                             <Input
+                              accessibilityLabel="Sisa Ayam Hidup Afkir (Ekor)"
                               className="h-10 text-sm"
                               value={actualBirdsSold}
                               onChangeText={setActualBirdsSold}
@@ -550,6 +551,7 @@ export function PoultryAnalyticsScreen() {
                         <View className="flex-1">
                           <FormField label="Harga Jual Afkir / Ekor (Rp)" required>
                             <Input
+                              accessibilityLabel="Harga Jual Afkir / Ekor (Rp)"
                               className="h-10 text-sm"
                               value={actualPricePerBird}
                               onChangeText={setActualPricePerBird}
@@ -572,6 +574,7 @@ export function PoultryAnalyticsScreen() {
                         <View className="flex-1">
                           <FormField label="Pembeli / Pengepul" required>
                             <Input
+                              accessibilityLabel="Pembeli / Pengepul Afkir"
                               className="h-10 text-sm"
                               value={buyerName}
                               onChangeText={setBuyerName}

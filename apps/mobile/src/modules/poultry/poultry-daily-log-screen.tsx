@@ -500,6 +500,7 @@ export function PoultryDailyLogScreen() {
                 <Text className="text-base font-bold text-primary">Panen Pagi (Jam 10:00)</Text>
                 <FormField label="Telur Utuh / Bagus (Butir)">
                   <Input
+                    accessibilityLabel="Telur Utuh Pagi (Butir)"
                     className="h-10 text-sm font-semibold"
                     value={s1GoodEggs}
                     onChangeText={setS1GoodEggs}
@@ -508,6 +509,7 @@ export function PoultryDailyLogScreen() {
                 </FormField>
                 <FormField label="Telur Retak / Pecah (Butir)">
                   <Input
+                    accessibilityLabel="Telur Retak Pagi (Butir)"
                     className="h-10 text-sm"
                     value={s1BrokenEggs}
                     onChangeText={setS1BrokenEggs}
@@ -520,6 +522,7 @@ export function PoultryDailyLogScreen() {
                 <Text className="text-base font-bold text-primary">Panen Sore (Jam 16:00)</Text>
                 <FormField label="Telur Utuh / Bagus (Butir)">
                   <Input
+                    accessibilityLabel="Telur Utuh Sore (Butir)"
                     className="h-10 text-sm font-semibold"
                     value={s2GoodEggs}
                     onChangeText={setS2GoodEggs}
@@ -528,6 +531,7 @@ export function PoultryDailyLogScreen() {
                 </FormField>
                 <FormField label="Telur Retak / Pecah (Butir)">
                   <Input
+                    accessibilityLabel="Telur Retak Sore (Butir)"
                     className="h-10 text-sm"
                     value={s2BrokenEggs}
                     onChangeText={setS2BrokenEggs}
@@ -693,6 +697,7 @@ export function PoultryDailyLogScreen() {
                         <View className="flex-1">
                           <FormField label={`Jumlah (${row.inputUnit})`}>
                             <Input
+                              accessibilityLabel={`Jumlah Pakan ${row.inputUnit}`}
                               className="h-10 text-sm font-semibold"
                               keyboardType="numeric"
                               value={row.inputQty}

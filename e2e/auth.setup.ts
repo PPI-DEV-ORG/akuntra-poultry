@@ -274,6 +274,7 @@ setup("bootstrap & authenticate multi-role test sessions", async ({ browser, req
     { role: "pm", email: TEST_ROLE_USERS.pm.email, password: testUserPassword },
     { role: "procurement", email: TEST_ROLE_USERS.procurement.email, password: testUserPassword },
     { role: "gudang", email: TEST_ROLE_USERS.gudang.email, password: testUserPassword },
+    { role: "kandang", email: TEST_ROLE_USERS.kandang.email, password: testUserPassword },
   ];
 
   for (const account of rolesToLogin) {
