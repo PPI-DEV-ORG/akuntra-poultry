@@ -87,7 +87,8 @@ function CreateSupplierPoForm({
   onClose: () => void;
   onSuccess?: () => void;
 }) {
-  const { data, addRow, reload, toast, pushHistory } = useApp();
+  const { data, addRow, reload, toast, pushHistory, isPackageEnabled } = useApp();
+  const projectsEnabled = isPackageEnabled("projects");
 
   // Document fields
   const [nomor, setNomor] = React.useState<string>("");
@@ -601,19 +602,21 @@ function CreateSupplierPoForm({
                 </View>
               </View>
 
-              {/* Baris 4: Proyek Terkait */}
-              <View>
-                <FormField label="Alokasi Proyek Terkait (Opsional)" hint="Jika pembelian barang ini khusus dialokasikan untuk proyek">
-                  <ProjectSelect
-                    projectId={projectId}
-                    allowClear={true}
-                    onChange={(p) => {
-                      setProjectId(p ? String(p.id) : "");
-                    }}
-                    placeholder="Pilih proyek jika ada..."
-                  />
-                </FormField>
-              </View>
+              {/* Baris 4: Proyek Terkait (hanya tampil bila paket projects aktif) */}
+              {projectsEnabled ? (
+                <View>
+                  <FormField label="Alokasi Proyek Terkait (Opsional)" hint="Jika pembelian barang ini khusus dialokasikan untuk proyek">
+                    <ProjectSelect
+                      projectId={projectId}
+                      allowClear={true}
+                      onChange={(p) => {
+                        setProjectId(p ? String(p.id) : "");
+                      }}
+                      placeholder="Pilih proyek jika ada..."
+                    />
+                  </FormField>
+                </View>
+              ) : null}
             </View>
 
             {/* 2. Daftar Barang yang Dipesan */}

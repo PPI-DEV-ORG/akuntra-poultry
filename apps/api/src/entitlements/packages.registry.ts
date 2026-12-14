@@ -13,6 +13,7 @@ export const PACKAGE_KEYS = [
   "contracts",
   "file_management",
   "general_files",
+  "layer_poultry",
   "wa_bot",
   "ai_chatbot",
 ] as const;
@@ -154,6 +155,19 @@ export const PACKAGE_DEFINITIONS: Record<PackageKey, PackageDefinition> = {
     description: "Folder dan Penyimpanan Dokumen Umum Internal.",
     modules: ["generalFiles"],
   },
+  layer_poultry: {
+    key: "layer_poultry",
+    label: "Layer Poultry (PSAK 69)",
+    description:
+      "Manajemen Peternakan Ayam Petelur 1 Siklus (W13-W110): Batch Pullet & Amortisasi Aset Biologis, Panen Kandang 2x/Hari, Sortir Gudang & Kunci HPP, PO & SJ Parsial B2B, serta Analitik & Penutupan Afkir.",
+    modules: [
+      "poultryBatches",
+      "poultryDailyLogs",
+      "poultrySorting",
+      "poultrySales",
+      "poultryAnalytics",
+    ],
+  },
   wa_bot: {
     key: "wa_bot",
     label: "Add-on WhatsApp Bot",
@@ -190,6 +204,8 @@ export const BRIDGE_DEFINITIONS = {
   hr_finance: ["hr", "finance"],
   fixed_assets_finance: ["fixed_assets", "finance"],
   subscriptions_finance: ["subscriptions", "finance"],
+  poultry_supply_chain: ["layer_poultry", "supply_chain"],
+  poultry_finance: ["layer_poultry", "finance"],
   wa_hr: ["wa_bot", "hr"],
 } as const satisfies Record<string, readonly PackageKey[]>;
 

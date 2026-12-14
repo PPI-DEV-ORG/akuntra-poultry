@@ -97,7 +97,7 @@ function FormContent({
   onRefreshLookups,
   onSuccess,
 }: Props) {
-  const { toast, user } = useApp();
+  const { toast, user, isPackageEnabled } = useApp();
   const isEdit = Boolean(contract?.id);
   const startDefault = todayWibIso();
   const endDefault = addDaysIso(addMonthsIso(startDefault, 12), -1);
@@ -1013,7 +1013,12 @@ function FormContent({
                         ERP_LINK_MODULE_OPTIONS.find((m) => m.value === linkedModule)?.label ??
                         "Tidak Ada Tautan"
                       }
-                      options={ERP_LINK_MODULE_OPTIONS.map((m) => m.label)}
+                      options={ERP_LINK_MODULE_OPTIONS.filter((m) => {
+                        if (m.value === "PROJECT") return isPackageEnabled("projects");
+                        if (m.value === "QUOTATION") return isPackageEnabled("crm");
+                        if (m.value === "WORK_ORDER") return isPackageEnabled("maintenance");
+                        return true;
+                      }).map((m) => m.label)}
                       onChange={(label) => {
                         const found = ERP_LINK_MODULE_OPTIONS.find((m) => m.label === label);
                         setLinkedModule(found?.value ?? "");

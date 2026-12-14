@@ -30,6 +30,16 @@ const NOTIF_ICON = { approval: CheckSquare, stok: Boxes, pengiriman: Truck, lead
 /** Menu dikelompokkan sesuai alur kerja, supaya tidak berupa daftar panjang. */
 const NAV_GROUPS: { title: string; keys: string[] }[] = [
   { title: "", keys: ["dashboard", "ai-assistant", "calendar", "approvals", "reports"] },
+  {
+    title: "Peternakan (Layer)",
+    keys: [
+      "poultry-batches",
+      "poultry-daily-logs",
+      "poultry-sorting",
+      "poultry-sales",
+      "poultry-analytics",
+    ],
+  },
   { title: "Penjualan", keys: ["leads", "customers", "quotations", "poc-reports", "visit-reports", "po-client"] },
   { title: "Proyek", keys: ["surveys", "projects", "maintenance-reports", "tasks"] },
   { title: "Pembelian", keys: ["purchase-requests", "supplier-pos", "purchase-orders", "shipments"] },
@@ -57,9 +67,14 @@ function useNav() {
   const { user, roles } = useApp();
   const pathname = usePathname();
   const items = React.useMemo(() => getNavForUser(user), [user, roles]);
-  const active = (i: NavItem) =>
-    pathname === i.href ||
-    pathname.startsWith(i.href + "/");
+  const activeHref = React.useMemo(() => {
+    const matched = items.filter(
+      (i) => pathname === i.href || pathname.startsWith(i.href + "/"),
+    );
+    if (matched.length === 0) return null;
+    return matched.reduce((best, cur) => (cur.href.length > best.href.length ? cur : best)).href;
+  }, [items, pathname]);
+  const active = (i: NavItem) => i.href === activeHref;
   return { items, active, pathname };
 }
 

@@ -36,6 +36,7 @@ import { CalendarModule } from "./calendar/calendar.module.js";
 import { WhatsappModule } from "./whatsapp/whatsapp.module.js";
 import { HrModule } from "./hr/hr.module.js";
 import { AccountingModule } from "./accounting/accounting.module.js";
+import { PoultryModule } from "./poultry/poultry.module.js";
 import { AiAgentModule } from "./ai-agent/ai-agent.module.js";
 import { LetterheadModule } from "./common/letterhead/letterhead.module.js";
 import { DocumentGeneratorModule } from "./common/documents/document-generator.module.js";
@@ -90,6 +91,7 @@ import { AllExceptionsFilter } from "./common/filters/all-exceptions.filter.js";
     WhatsappModule,
     HrModule,
     AccountingModule,
+    PoultryModule,
     AiAgentModule,
   ],
   controllers: [AppController],

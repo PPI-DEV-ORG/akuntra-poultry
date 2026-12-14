@@ -1,0 +1,237 @@
+import { ConflictException } from "@nestjs/common";
+import { describe, expect, it, vi } from "vitest";
+import { PoultryDailyLogsService } from "./poultry-daily-logs.service.js";
+import { PoultrySortingService } from "./poultry-sorting.service.js";
+import { PoultrySalesService } from "./poultry-sales.service.js";
+import { POULTRY_MAPPING_DEFAULTS } from "./poultry-posting.rules.js";
+
+const mockAudit = { log: vi.fn().mockResolvedValue(undefined) } as any;
+const mockNotif = { notify: vi.fn().mockResolvedValue(1) } as any;
+const mockMapping = { getAll: vi.fn().mockResolvedValue({ ...POULTRY_MAPPING_DEFAULTS }) } as any;
+
+const financeUser = { id: 1, email: "fin@japfa.co.id", name: "Finance", role: "FINANCE" };
+const kandangUser = { id: 2, email: "kdg@japfa.co.id", name: "Kandang", role: "KANDANG" };
+
+describe("Poultry Services — Offline Idempotency, Stock Lock, EVT-02/03/04 & Period Lock", () => {
+  it("Offline-First Idempotency: syncIdempotencyKey ganda mengembalikan log lama tanpa duplikat", async () => {
+    const existing = { id: 99, batchId: 1, totalGoodEggs: 2850, feedItems: [], sorting: null };
+    const prisma: any = {
+      main: {
+        lpDailyFarmLog: {
+          findUnique: vi.fn().mockResolvedValueOnce(existing),
+        },
+      },
+    };
+    const svc = new PoultryDailyLogsService(prisma, mockAudit, mockNotif);
+    const res = await svc.upsertDailyLog(
+      { batchId: 1, logDate: "2026-07-15", s1GoodEggs: 2850, syncIdempotencyKey: "lp-key-1" },
+      kandangUser,
+    );
+    expect((res as any).idempotentHit).toBe(true);
+    expect(res.id).toBe(99);
+  });
+
+  it("Addendum #7 Stock Lock: tolak input multi-pakan (Dedek 5 sak x 5 Kg = 25 Kg) jika saldo LpFeedBalance kurang", async () => {
+    const prisma: any = {
+      main: {
+        lpDailyFarmLog: { findUnique: vi.fn().mockResolvedValue(null) },
+        lpBatch: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            batchCode: "BATCH-01",
+            warehouseId: 10,
+            status: "ACTIVE",
+            livePopulation: 5000,
+            intakeDate: new Date("2026-01-01T00:00:00Z"),
+            weekIntake: 13,
+            weekAdaptStart: 17,
+            weekAdaptEnd: 24,
+            weekPeakStart: 25,
+            weekPeakEnd: 110,
+            feedProduct: null,
+          }),
+        },
+        product: {
+          findMany: vi.fn().mockResolvedValue([{ id: 5, name: "Dedek Halus 5 Kg", weightPerUnitKg: 5 }]),
+        },
+        lpFeedBalance: {
+          findMany: vi.fn().mockResolvedValue([{ productId: 5, qtyKg: 20, movingAvgCostPerKg: 4000 }]),
+        },
+      },
+    };
+
+    const svc = new PoultryDailyLogsService(prisma, mockAudit, mockNotif);
+    await expect(
+      svc.upsertDailyLog(
+        {
+          batchId: 1,
+          logDate: "2026-03-01",
+          feedItems: [{ session: "PAGI", fedAtTime: "08:00", productId: 5, inputUnit: "SAK", inputQty: 5 }],
+        },
+        kandangUser,
+      ),
+    ).rejects.toThrow("Stok pakan");
+  });
+
+  it("Tahap 3 Sorting: potong LpFeedBalance, posting EVT-02 (3 WIP) & EVT-03 (clearing) dalam 1 $transaction; rollback jika periode CLOSED (409)", async () => {
+    const postingMock = {
+      post: vi.fn().mockRejectedValueOnce(new ConflictException("Periode akuntansi CLOSED.")),
+    } as any;
+
+    const txMock: any = {
+      lpFeedBalance: {
+        findUnique: vi.fn().mockResolvedValue({ id: 1, qtyKg: 1000, movingAvgCostPerKg: 7500, totalValue: 7_500_000 }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      lpFeedMovement: { create: vi.fn().mockResolvedValue({}) },
+      lpWarehouseSorting: {
+        create: vi.fn().mockResolvedValue({ id: 55, totalWeightKg: 279, dailyFcr: 2.0072 }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      lpBatch: { update: vi.fn().mockResolvedValue({}) },
+      lpDailyFarmLog: { update: vi.fn().mockResolvedValue({}) },
+      lpEggInventoryBalance: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({}) },
+      lpEggStockMovement: { create: vi.fn().mockResolvedValue({}) },
+    };
+
+    const prisma: any = {
+      main: {
+        lpDailyFarmLog: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 10,
+            batchId: 1,
+            logDate: new Date("2026-07-15T00:00:00Z"),
+            ageWeeks: 30,
+            totalGoodEggs: 4520,
+            totalFeedKg: 560,
+            ovkCost: 150_000,
+            status: "SUBMITTED",
+            sorting: null,
+            feedItems: [],
+            batch: {
+              id: 1,
+              batchCode: "BATCH-01",
+              warehouseId: 1,
+              feedProductId: 100,
+              weekPeakStart: 25,
+              weekPeakEnd: 110,
+              dailyAmortAmount: 423_588.04,
+              depreciableBase: 255_000_000,
+              accumulatedAmort: 0,
+              writtenOffAccumAmort: 0,
+            },
+          }),
+        },
+        $transaction: vi.fn().mockImplementation(async (cb: any) => cb(txMock)),
+      },
+    };
+
+    const svc = new PoultrySortingService(prisma, postingMock, mockMapping, mockAudit);
+    // Periode CLOSED melempar 409 ConflictException
+    await expect(
+      svc.confirmSorting({ dailyLogId: 10, gradeAIkat: 17.6, gradeBIkat: 1.0 }, financeUser),
+    ).rejects.toThrow(ConflictException);
+
+    // Sukses saat periode OPEN: EVT-02 dan EVT-03 diposting berurutan dengan tx yang sama
+    postingMock.post
+      .mockResolvedValueOnce({ id: 701 })
+      .mockResolvedValueOnce({ id: 702 });
+
+    const res = await svc.confirmSorting(
+      { dailyLogId: 10, gradeAIkat: 17.6, gradeBIkat: 1.0 },
+      financeUser,
+    );
+    expect(res.wipJournalEntryId).toBe(701);
+    expect(res.sortingJournalEntryId).toBe(702);
+    expect(postingMock.post).toHaveBeenCalledTimes(3); // 1 failed + 2 succeeded (evt-02 & evt-03)
+  });
+
+  it("Tahap 4 Sales SJ Parsial: auto-create InvoiceOut PPN 0% (dueDate = SJ + tempo), potong stok telur, dan post EVT-04", async () => {
+    const postingMock = { post: vi.fn().mockResolvedValue({ id: 801 }) } as any;
+    const invoiceOutCreate = vi.fn().mockResolvedValue({
+      id: 300,
+      number: "INV-SJ-001",
+      status: "SENT",
+      total: 4_200_000,
+      dueDate: new Date("2026-07-17T00:00:00Z"),
+    });
+    const eggBalUpdate = vi.fn().mockResolvedValue({});
+
+    const txMock: any = {
+      lpEggInventoryBalance: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 1,
+          qtyKg: 300,
+          qtyIkat: 20,
+          movingAvgHppPerKg: 17_110,
+          totalValue: 5_133_000,
+        }),
+        update: eggBalUpdate,
+      },
+      invoiceOut: { create: invoiceOutCreate },
+      lpDeliveryNote: {
+        create: vi.fn().mockImplementation((a: any) => ({ id: 400, ...a.data })),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      lpEggStockMovement: { create: vi.fn().mockResolvedValue({}) },
+      lpSalesOrder: { update: vi.fn().mockResolvedValue({}) },
+    };
+
+    const prisma: any = {
+      main: {
+        lpSalesOrder: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 50,
+            poNumber: "PO-SMB-2026-001",
+            customerId: 9,
+            customer: { id: 9, name: "PT Samba" },
+            poDate: new Date("2026-07-01T00:00:00Z"),
+            pickupWindowDays: 10,
+            maxPickupDate: new Date("2026-07-11T00:00:00Z"),
+            contractedGradeAIkat: 20,
+            deliveredGradeAIkat: 0,
+            priceGradeAPerKg: 28_000,
+            contractedGradeBIkat: 0,
+            deliveredGradeBIkat: 0,
+            priceGradeBPerKg: 0,
+            paymentTermDays: 7,
+            status: "OPEN",
+          }),
+        },
+        lpDeliveryNote: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn().mockImplementation(async (cb: any) => cb(txMock)),
+      },
+    };
+
+    const svc = new PoultrySalesService(prisma, postingMock, mockMapping, mockAudit);
+
+    // UAT-02: SJ tanggal 2026-07-12 (> PO + 10 hari) wajib ditolak
+    await expect(
+      svc.createDeliveryNote(
+        { salesOrderId: 50, warehouseId: 1, sjDate: "2026-07-12", gradeType: "GRADE_A", qtyIkat: 10 },
+        financeUser,
+      ),
+    ).rejects.toThrow("kedaluwarsa");
+
+    // SJ valid tanggal 2026-07-10 -> 10 Ikat = 150 Kg -> Invoice Rp 4.200.000, PPN 0%, dueDate 2026-07-17
+    const dn = await svc.createDeliveryNote(
+      { sjNumber: "SJ-001", salesOrderId: 50, warehouseId: 1, sjDate: "2026-07-10", gradeType: "GRADE_A", qtyIkat: 10 },
+      financeUser,
+    );
+    expect(dn.journalEntryId).toBe(801);
+    expect(invoiceOutCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          ppn: 0,
+          total: 4_200_000,
+          dueDate: new Date("2026-07-17T00:00:00.000Z"),
+        }),
+      }),
+    );
+    expect(eggBalUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ qtyKg: 150, qtyIkat: 10 }),
+      }),
+    );
+  });
+});

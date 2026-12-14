@@ -1640,11 +1640,21 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
         );
 
         const fresh = await tx.invoiceOut.findUniqueOrThrow({ where: { id } });
+        const nextStatus = this.statusAfterPayment(fresh);
         const updated = await tx.invoiceOut.update({
           where: { id },
-          data: { status: this.statusAfterPayment(fresh) },
+          data: { status: nextStatus },
           include: { customer: true, payments: { orderBy: { date: "desc" } } },
         });
+        // Bridge Layer Poultry: sinkronkan status AR pada Surat Jalan Parsial yang terhubung ke InvoiceOut ini
+        const syncedArStatus =
+          nextStatus === "PAID" ? "PAID" : Number(fresh.paidAmount) > 0 ? "PARTIAL" : "UNPAID";
+        if (tx.lpDeliveryNote?.updateMany) {
+          await tx.lpDeliveryNote.updateMany({
+            where: { invoiceOutId: id },
+            data: { arStatus: syncedArStatus },
+          });
+        }
         return { payment, updated };
       },
       { timeout: 20_000 },

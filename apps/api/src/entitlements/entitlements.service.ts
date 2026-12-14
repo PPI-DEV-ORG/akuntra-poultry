@@ -32,6 +32,12 @@ const MODULE_KEY_ALIASES: Record<string, ModuleKey> = {
   "cash-advances": "expenses",
   "supplier-bills": "supplierBills",
   hr: "attendance",
+  poultry: "poultryBatches",
+  "poultry-batches": "poultryBatches",
+  "poultry-daily-logs": "poultryDailyLogs",
+  "poultry-sorting": "poultrySorting",
+  "poultry-sales": "poultrySales",
+  "poultry-analytics": "poultryAnalytics",
 };
 
 @Injectable()

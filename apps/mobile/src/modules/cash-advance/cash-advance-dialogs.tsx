@@ -198,8 +198,12 @@ function CreateInner({
   defaults?: { purpose?: CashAdvancePurpose; surveyId?: number; deliveryNoteId?: number; projectId?: number; description?: string; title?: string };
   onCreated?: (row: CashAdvance) => void;
 }) {
-  const { user, toast } = useApp();
-  const [purpose, setPurpose] = React.useState<CashAdvancePurpose>(defaults?.purpose ?? "SURVEY");
+  const { user, toast, isPackageEnabled } = useApp();
+  const crmEnabled = isPackageEnabled("crm");
+  const projectsEnabled = isPackageEnabled("projects");
+  const [purpose, setPurpose] = React.useState<CashAdvancePurpose>(
+    defaults?.purpose ?? (crmEnabled ? "SURVEY" : "PENGIRIMAN"),
+  );
   const [description, setDescription] = React.useState(defaults?.description ?? "");
   const [amount, setAmount] = React.useState("");
   const [neededDate, setNeededDate] = React.useState(today());
@@ -252,10 +256,10 @@ function CreateInner({
                 value={purpose}
                 onChange={setPurpose}
                 options={[
-                  { key: "SURVEY", title: "Survey" },
-                  { key: "PENGIRIMAN", title: "Kirim / Ambil Barang" },
-                  { key: "PROJECT", title: "Kas Proyek" },
-                  { key: "LAINNYA", title: "Lainnya" },
+                  ...(crmEnabled ? [{ key: "SURVEY" as const, title: "Survey" }] : []),
+                  { key: "PENGIRIMAN" as const, title: "Kirim / Ambil Barang" },
+                  ...(projectsEnabled ? [{ key: "PROJECT" as const, title: "Kas Proyek" }] : []),
+                  { key: "LAINNYA" as const, title: "Lainnya" },
                 ]}
               />
             </FormField>

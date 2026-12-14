@@ -1,0 +1,758 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { PostingService } from "../accounting/posting.service.js";
+import { MappingService } from "../accounting/mapping.service.js";
+import { AuditService } from "../audit/audit.service.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
+import { round } from "../accounting/accounting.types.js";
+import type { RequestUser } from "../common/decorators/current-user.decorator.js";
+import {
+  addCalendarDaysIso,
+  calcBatchAmortizationParams,
+  calcCyclePhaseAndAgeWeeks,
+  calcDepletionRebalance,
+  calcMovingAvgInbound,
+  calcRemainingProductiveDays,
+  parseBusinessDate,
+  round2,
+  round4,
+  todayWibIso,
+  toIsoDate,
+} from "./poultry.calc.js";
+import { PoultryPostingRules } from "./poultry-posting.rules.js";
+import { stripPoultryPrices } from "./poultry-privacy.util.js";
+import type {
+  CloseLpBatchAfkirDto,
+  CreateLpBatchDto,
+  CreateLpCoopDto,
+  CreateLpDepletionEventDto,
+  UpdateLpBatchScheduleDto,
+} from "./dto.js";
+
+@Injectable()
+export class PoultryBatchesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly postingService: PostingService,
+    private readonly mappingService: MappingService,
+    private readonly auditService: AuditService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async listCoops() {
+    return this.prisma.main.lpCoop.findMany({
+      include: {
+        warehouse: { select: { id: true, name: true, city: true } },
+        _count: { select: { batches: true } },
+      },
+      orderBy: [{ status: "asc" }, { code: "asc" }],
+    });
+  }
+
+  async createCoop(dto: CreateLpCoopDto, user: RequestUser) {
+    const code = dto.code.trim().toUpperCase();
+    const existing = await this.prisma.main.lpCoop.findUnique({ where: { code } });
+    if (existing) {
+      throw new ConflictException(`Kode kandang "${code}" sudah digunakan.`);
+    }
+    const coop = await this.prisma.main.lpCoop.create({
+      data: {
+        code,
+        name: dto.name.trim(),
+        capacityBirds: dto.capacityBirds ?? 5000,
+        warehouseId: dto.warehouseId ?? null,
+        notes: dto.notes?.trim() || null,
+      },
+      include: { warehouse: { select: { id: true, name: true } } },
+    });
+    await this.auditService.log({
+      actor: user,
+      action: "CREATE",
+      entityType: "lp-coop",
+      entityId: coop.id,
+      detail: `Tambah kandang ${coop.code} (${coop.name})`,
+    });
+    return coop;
+  }
+
+  async listBatches(user: RequestUser) {
+    const rows = await this.prisma.main.lpBatch.findMany({
+      include: {
+        coop: { select: { id: true, code: true, name: true } },
+        warehouse: { select: { id: true, name: true } },
+        feedProduct: { select: { id: true, sku: true, name: true, unit: true, weightPerUnitKg: true } },
+        supplier: { select: { id: true, name: true } },
+        disposal: true,
+        _count: { select: { dailyLogs: true, sortings: true, depletionEvents: true } },
+      },
+      orderBy: [{ status: "asc" }, { intakeDate: "desc" }, { id: "desc" }],
+    });
+
+    const today = todayWibIso();
+    const enriched = rows.map((b) => {
+      const { ageWeeks, cyclePhase } = calcCyclePhaseAndAgeWeeks({
+        intakeDateIso: toIsoDate(b.intakeDate),
+        targetDateIso: today,
+        weekIntake: b.weekIntake,
+        weekAdaptStart: b.weekAdaptStart,
+        weekAdaptEnd: b.weekAdaptEnd,
+        weekPeakStart: b.weekPeakStart,
+        weekPeakEnd: b.weekPeakEnd,
+      });
+      const netOriginalCost = round2(Number(b.totalPulletCost) - Number(b.writtenOffAssetCost));
+      const netAccumAmort = round2(Number(b.accumulatedAmort) - Number(b.writtenOffAccumAmort));
+      const remainingBookValue = round2(Math.max(0, netOriginalCost - netAccumAmort));
+      return {
+        ...b,
+        currentAgeWeeks: ageWeeks,
+        currentCyclePhase: cyclePhase,
+        netOriginalCost,
+        netAccumAmort,
+        remainingBookValue,
+      };
+    });
+
+    return stripPoultryPrices(enriched, user.role, "poultryBatches");
+  }
+
+  async getBatch(id: number, user: RequestUser) {
+    const batch = await this.prisma.main.lpBatch.findUnique({
+      where: { id },
+      include: {
+        coop: { select: { id: true, code: true, name: true } },
+        warehouse: { select: { id: true, name: true } },
+        feedProduct: { select: { id: true, sku: true, name: true, unit: true, weightPerUnitKg: true } },
+        supplier: { select: { id: true, name: true } },
+        scheduleHistories: { orderBy: { createdAt: "desc" } },
+        depletionEvents: {
+          orderBy: { eventDate: "desc" },
+          include: {
+            customer: { select: { id: true, name: true } },
+            invoiceOut: { select: { id: true, number: true, status: true, total: true } },
+          },
+        },
+        disposal: {
+          include: {
+            customer: { select: { id: true, name: true } },
+            invoiceOut: { select: { id: true, number: true, status: true, total: true } },
+          },
+        },
+      },
+    });
+    if (!batch) {
+      throw new NotFoundException(`Batch poultry #${id} tidak ditemukan.`);
+    }
+
+    const { ageWeeks, cyclePhase } = calcCyclePhaseAndAgeWeeks({
+      intakeDateIso: toIsoDate(batch.intakeDate),
+      targetDateIso: todayWibIso(),
+      weekIntake: batch.weekIntake,
+      weekAdaptStart: batch.weekAdaptStart,
+      weekAdaptEnd: batch.weekAdaptEnd,
+      weekPeakStart: batch.weekPeakStart,
+      weekPeakEnd: batch.weekPeakEnd,
+    });
+    const netOriginalCost = round2(Number(batch.totalPulletCost) - Number(batch.writtenOffAssetCost));
+    const netAccumAmort = round2(Number(batch.accumulatedAmort) - Number(batch.writtenOffAccumAmort));
+    const remainingBookValue = round2(Math.max(0, netOriginalCost - netAccumAmort));
+
+    return stripPoultryPrices(
+      {
+        ...batch,
+        currentAgeWeeks: ageWeeks,
+        currentCyclePhase: cyclePhase,
+        netOriginalCost,
+        netAccumAmort,
+        remainingBookValue,
+      },
+      user.role,
+      "poultryBatches",
+    );
+  }
+
+  /**
+   * Tahap 1: Setup Batch Pullet Masuk (W13) + Posting EVT-01 + Saldo Awal Pakan (opsional)
+   */
+  async createBatch(dto: CreateLpBatchDto, user: RequestUser) {
+    const batchCode = dto.batchCode.trim().toUpperCase();
+    const weekIntake = dto.weekIntake ?? 13;
+    const weekAdaptStart = dto.weekAdaptStart ?? 17;
+    const weekAdaptEnd = dto.weekAdaptEnd ?? 24;
+    const weekPeakStart = dto.weekPeakStart ?? 25;
+    const weekPeakEnd = dto.weekPeakEnd ?? 110;
+
+    if (weekAdaptStart > weekAdaptEnd) {
+      throw new BadRequestException("Minggu awal adaptasi tidak boleh lebih besar dari minggu akhir adaptasi.");
+    }
+    if (weekPeakStart > weekPeakEnd) {
+      throw new BadRequestException("Minggu awal puncak tidak boleh lebih besar dari minggu akhir puncak.");
+    }
+    if (weekAdaptEnd >= weekPeakStart) {
+      throw new BadRequestException("Minggu akhir adaptasi harus sebelum minggu awal puncak/amortisasi.");
+    }
+    if (dto.estSalvageBirds > dto.initPopulation) {
+      throw new BadRequestException("Estimasi jumlah ekor afkir tidak boleh melebihi populasi awal.");
+    }
+
+    const existing = await this.prisma.main.lpBatch.findUnique({ where: { batchCode } });
+    if (existing) {
+      throw new ConflictException(`Kode batch "${batchCode}" sudah terdaftar.`);
+    }
+
+    const wh = await this.prisma.main.warehouse.findUnique({ where: { id: dto.warehouseId } });
+    if (!wh) {
+      throw new NotFoundException(`Gudang #${dto.warehouseId} tidak ditemukan.`);
+    }
+
+    const params = calcBatchAmortizationParams({
+      initPopulation: dto.initPopulation,
+      pulletUnitCost: dto.pulletUnitCost,
+      estSalvageBirds: dto.estSalvageBirds,
+      estSalvagePrice: dto.estSalvagePrice,
+      estSalvageValueOverride: dto.estSalvageValueOverride,
+      weekPeakStart,
+      weekPeakEnd,
+    });
+
+    const intakeDate = parseBusinessDate(dto.intakeDate);
+    const acquisitionMode = dto.acquisitionMode ?? "PAYABLE";
+    const accMap = await this.mappingService.getAll();
+
+    const result = await this.prisma.main.$transaction(async (tx) => {
+      const batch = await tx.lpBatch.create({
+        data: {
+          batchCode,
+          strainType: dto.strainType?.trim() || null,
+          coopName: dto.coopName.trim(),
+          coopId: dto.coopId ?? null,
+          warehouseId: dto.warehouseId,
+          feedProductId: dto.feedProductId ?? null,
+          supplierId: dto.supplierId ?? null,
+          intakeDate,
+          initPopulation: dto.initPopulation,
+          livePopulation: dto.initPopulation,
+          pulletUnitCost: dto.pulletUnitCost,
+          totalPulletCost: params.totalPulletCost,
+          estSalvageBirds: dto.estSalvageBirds,
+          estSalvagePrice: dto.estSalvagePrice,
+          estSalvageValue: params.estSalvageValue,
+          depreciableBase: params.depreciableBase,
+          weekIntake,
+          weekAdaptStart,
+          weekAdaptEnd,
+          weekPeakStart,
+          weekPeakEnd,
+          productiveDays: params.productiveDays,
+          dailyAmortAmount: params.dailyAmortAmount,
+          accumulatedAmort: 0,
+          writtenOffAssetCost: 0,
+          writtenOffAccumAmort: 0,
+          acquisitionMode,
+          acquisitionAccountCode: dto.acquisitionAccountCode?.trim() || null,
+          status: "ACTIVE",
+          notes: dto.notes?.trim() || null,
+          createdById: user.id,
+        },
+      });
+
+      const evt01Lines = PoultryPostingRules.buildPulletIntakeLines(
+        {
+          batchCode,
+          totalPulletCost: params.totalPulletCost,
+          acquisitionMode,
+          acquisitionAccountCode: dto.acquisitionAccountCode,
+          supplierId: dto.supplierId,
+        },
+        accMap,
+      );
+
+      let journalId: number | null = null;
+      if (evt01Lines.length >= 2) {
+        const journal = await this.postingService.post(
+          {
+            date: intakeDate,
+            source: "POULTRY_BATCH_INTAKE",
+            sourceType: "LpBatch",
+            sourceId: batch.id,
+            event: "evt-01",
+            refNo: batchCode,
+            memo: `Setup Batch Pullet ${batchCode} (${dto.initPopulation} ekor)`,
+            createdById: user.id,
+            lines: evt01Lines,
+          },
+          tx,
+        );
+        journalId = journal?.id ?? null;
+        if (journalId) {
+          await tx.lpBatch.update({
+            where: { id: batch.id },
+            data: { intakeJournalEntryId: journalId },
+          });
+        }
+      }
+
+      // Saldo awal pakan opsional saat setup batch
+      if (dto.feedProductId && (dto.openingFeedKg ?? 0) > 0) {
+        const openKg = round4(dto.openingFeedKg ?? 0);
+        const openCostPerKg = round4(dto.openingFeedCostPerKg ?? 0);
+        const openTotal = round2(openKg * openCostPerKg);
+        const curBal = await tx.lpFeedBalance.findUnique({
+          where: {
+            warehouseId_productId: { warehouseId: dto.warehouseId, productId: dto.feedProductId },
+          },
+        });
+        const nextAvg = calcMovingAvgInbound({
+          currentQtyKg: Number(curBal?.qtyKg ?? 0),
+          currentTotalValue: Number(curBal?.totalValue ?? 0),
+          inboundQtyKg: openKg,
+          inboundTotalValue: openTotal,
+        });
+        await tx.lpFeedBalance.upsert({
+          where: {
+            warehouseId_productId: { warehouseId: dto.warehouseId, productId: dto.feedProductId },
+          },
+          create: {
+            warehouseId: dto.warehouseId,
+            productId: dto.feedProductId,
+            qtyKg: nextAvg.newQtyKg,
+            movingAvgCostPerKg: nextAvg.newAvgCostPerKg,
+            totalValue: nextAvg.newTotalValue,
+          },
+          update: {
+            qtyKg: nextAvg.newQtyKg,
+            movingAvgCostPerKg: nextAvg.newAvgCostPerKg,
+            totalValue: nextAvg.newTotalValue,
+          },
+        });
+        await tx.lpFeedMovement.create({
+          data: {
+            warehouseId: dto.warehouseId,
+            productId: dto.feedProductId,
+            movementDate: intakeDate,
+            type: "OPENING_IN",
+            qtyKg: openKg,
+            unitCostPerKg: openCostPerKg,
+            totalValue: openTotal,
+            refType: "LpBatch",
+            refId: batch.id,
+            notes: `Saldo awal pakan batch ${batchCode}`,
+            createdById: user.id,
+          },
+        });
+      }
+
+      return { ...batch, intakeJournalEntryId: journalId };
+    });
+
+    await this.auditService.log({
+      actor: user,
+      action: "CREATE",
+      entityType: "lp-batch",
+      entityId: result.id,
+      detail: `Setup Batch ${batchCode} (${dto.initPopulation} ekor, amortisasi Rp ${params.dailyAmortAmount}/hr)`,
+    });
+
+    return stripPoultryPrices(result, user.role, "poultryBatches");
+  }
+
+  /** Ubah jadwal rentang minggu Adaptasi & Puncak secara dinamis + hitung ulang sisa amortisasi harian */
+  async updateSchedule(id: number, dto: UpdateLpBatchScheduleDto, user: RequestUser) {
+    const batch = await this.prisma.main.lpBatch.findUnique({ where: { id } });
+    if (!batch) {
+      throw new NotFoundException(`Batch poultry #${id} tidak ditemukan.`);
+    }
+    if (batch.status === "CLOSED") {
+      throw new BadRequestException("Batch sudah ditutup (CLOSED) dan jadwalnya tidak dapat diubah.");
+    }
+    if (dto.weekAdaptStart > dto.weekAdaptEnd || dto.weekPeakStart > dto.weekPeakEnd) {
+      throw new BadRequestException("Rentang minggu adaptasi atau puncak tidak valid.");
+    }
+    if (dto.weekAdaptEnd >= dto.weekPeakStart) {
+      throw new BadRequestException("Minggu akhir adaptasi harus sebelum minggu awal puncak.");
+    }
+
+    const productiveDays = Math.max(1, dto.weekPeakEnd - dto.weekPeakStart + 1) * 7;
+    const remainingDays = calcRemainingProductiveDays({
+      intakeDateIso: toIsoDate(batch.intakeDate),
+      asOfDateIso: todayWibIso(),
+      weekIntake: batch.weekIntake,
+      weekPeakStart: dto.weekPeakStart,
+      weekPeakEnd: dto.weekPeakEnd,
+    });
+    const netAccumAmort = round2(Number(batch.accumulatedAmort) - Number(batch.writtenOffAccumAmort));
+    const remainingDepreciable = Math.max(0, round2(Number(batch.depreciableBase) - netAccumAmort));
+    const newDailyAmort = round2(remainingDepreciable / remainingDays);
+
+    const updated = await this.prisma.main.$transaction(async (tx) => {
+      await tx.lpBatchScheduleHistory.create({
+        data: {
+          batchId: batch.id,
+          oldWeekAdaptStart: batch.weekAdaptStart,
+          oldWeekAdaptEnd: batch.weekAdaptEnd,
+          oldWeekPeakStart: batch.weekPeakStart,
+          oldWeekPeakEnd: batch.weekPeakEnd,
+          newWeekAdaptStart: dto.weekAdaptStart,
+          newWeekAdaptEnd: dto.weekAdaptEnd,
+          newWeekPeakStart: dto.weekPeakStart,
+          newWeekPeakEnd: dto.weekPeakEnd,
+          oldDailyAmortAmount: batch.dailyAmortAmount,
+          newDailyAmortAmount: newDailyAmort,
+          reason: dto.reason?.trim() || null,
+          changedById: user.id,
+        },
+      });
+
+      return tx.lpBatch.update({
+        where: { id: batch.id },
+        data: {
+          weekAdaptStart: dto.weekAdaptStart,
+          weekAdaptEnd: dto.weekAdaptEnd,
+          weekPeakStart: dto.weekPeakStart,
+          weekPeakEnd: dto.weekPeakEnd,
+          productiveDays,
+          dailyAmortAmount: newDailyAmort,
+        },
+      });
+    });
+
+    await this.auditService.log({
+      actor: user,
+      action: "UPDATE_SCHEDULE",
+      entityType: "lp-batch",
+      entityId: batch.id,
+      detail: `Ubah jadwal ${batch.batchCode}: Puncak W${dto.weekPeakStart}-W${dto.weekPeakEnd}, amortisasi baru Rp ${newDailyAmort}/hr`,
+    });
+
+    return stripPoultryPrices(updated, user.role, "poultryBatches");
+  }
+
+  /**
+   * Addendum #6 (EVT-06): Write-Off Mortalitas Abnormal (Wabah) atau Afkir Parsial Sebelum W110.
+   * Mengurangi proporsional 1510 & 1511, menghitung ulang nilai sisa & amortisasi harian sisa periode.
+   */
+  async recordDepletionEvent(batchId: number, dto: CreateLpDepletionEventDto, user: RequestUser) {
+    const batch = await this.prisma.main.lpBatch.findUnique({ where: { id: batchId } });
+    if (!batch) {
+      throw new NotFoundException(`Batch poultry #${batchId} tidak ditemukan.`);
+    }
+    if (batch.status === "CLOSED") {
+      throw new BadRequestException("Batch sudah berstatus CLOSED.");
+    }
+    if (dto.affectedBirds > batch.livePopulation) {
+      throw new BadRequestException(
+        `Jumlah ayam terdampak (${dto.affectedBirds} ekor) melebihi populasi hidup saat ini (${batch.livePopulation} ekor).`,
+      );
+    }
+    if (dto.eventType === "PARTIAL_CULL_SALE" && (dto.salePricePerBird == null || dto.salePricePerBird < 0)) {
+      throw new BadRequestException("Harga jual per ekor wajib diisi untuk Afkir Parsial.");
+    }
+
+    const eventDate = parseBusinessDate(dto.eventDate);
+    const remainingProductiveDays = calcRemainingProductiveDays({
+      intakeDateIso: toIsoDate(batch.intakeDate),
+      asOfDateIso: dto.eventDate,
+      weekIntake: batch.weekIntake,
+      weekPeakStart: batch.weekPeakStart,
+      weekPeakEnd: batch.weekPeakEnd,
+    });
+
+    const calc = calcDepletionRebalance({
+      totalPulletCost: Number(batch.totalPulletCost),
+      writtenOffAssetCost: Number(batch.writtenOffAssetCost),
+      accumulatedAmort: Number(batch.accumulatedAmort),
+      writtenOffAccumAmort: Number(batch.writtenOffAccumAmort),
+      estSalvageValue: Number(batch.estSalvageValue),
+      livePopulationBefore: batch.livePopulation,
+      affectedBirds: dto.affectedBirds,
+      remainingProductiveDays,
+      salePricePerBird: dto.eventType === "PARTIAL_CULL_SALE" ? dto.salePricePerBird : null,
+    });
+
+    const accMap = await this.mappingService.getAll();
+    const livePopAfter = Math.max(0, batch.livePopulation - dto.affectedBirds);
+
+    const created = await this.prisma.main.$transaction(async (tx) => {
+      let invoiceOutId: number | null = null;
+      const settlementMode = dto.eventType === "PARTIAL_CULL_SALE" ? (dto.settlementMode ?? "CASH") : null;
+
+      if (
+        dto.eventType === "PARTIAL_CULL_SALE" &&
+        settlementMode === "RECEIVABLE" &&
+        calc.revenueAmount > 0
+      ) {
+        const dueDate = parseBusinessDate(addCalendarDaysIso(dto.eventDate, dto.paymentTermDays ?? 7));
+        const invNumber = `INV-AFKP-${batch.batchCode}-${Date.now().toString().slice(-5)}`;
+        const inv = await tx.invoiceOut.create({
+          data: {
+            number: invNumber,
+            customerId: dto.customerId ?? null,
+            description: `Penjualan Afkir Parsial ${batch.batchCode} (${dto.affectedBirds} ekor)`,
+            type: "PELUNASAN",
+            amount: calc.revenueAmount,
+            ppn: 0,
+            total: calc.revenueAmount,
+            paidAmount: 0,
+            date: eventDate,
+            dueDate,
+            status: "SENT",
+          },
+        });
+        invoiceOutId = inv.id;
+      }
+
+      const eventRow = await tx.lpBatchDepletionEvent.create({
+        data: {
+          batchId: batch.id,
+          eventDate,
+          eventType: dto.eventType,
+          affectedBirds: dto.affectedBirds,
+          livePopBefore: batch.livePopulation,
+          livePopAfter,
+          reason: dto.reason.trim(),
+          grossAssetReduction: calc.grossAssetReduction,
+          accumAmortReduction: calc.accumAmortReduction,
+          bookValueWrittenOff: calc.bookValueWrittenOff,
+          salePricePerBird: dto.eventType === "PARTIAL_CULL_SALE" ? (dto.salePricePerBird ?? 0) : null,
+          revenueAmount: dto.eventType === "PARTIAL_CULL_SALE" ? calc.revenueAmount : null,
+          gainLossAmount: calc.gainLossAmount,
+          oldEstSalvageValue: batch.estSalvageValue,
+          newEstSalvageValue: calc.newEstSalvageValue,
+          oldDailyAmort: batch.dailyAmortAmount,
+          newDailyAmort: calc.newDailyAmort,
+          settlementMode,
+          cashAccountCode: dto.cashAccountCode?.trim() || null,
+          customerId: dto.customerId ?? null,
+          buyerName: dto.buyerName?.trim() || null,
+          invoiceOutId,
+          createdById: user.id,
+        },
+      });
+
+      const evt06Lines = PoultryPostingRules.buildDepletionEventLines(
+        {
+          batchCode: batch.batchCode,
+          eventType: dto.eventType,
+          affectedBirds: dto.affectedBirds,
+          grossAssetReduction: calc.grossAssetReduction,
+          accumAmortReduction: calc.accumAmortReduction,
+          revenueAmount: calc.revenueAmount,
+          settlementMode: settlementMode ?? undefined,
+          cashAccountCode: dto.cashAccountCode,
+          customerId: dto.customerId,
+        },
+        accMap,
+      );
+
+      let journalId: number | null = null;
+      if (evt06Lines.length >= 2) {
+        const journal = await this.postingService.post(
+          {
+            date: eventDate,
+            source:
+              dto.eventType === "ABNORMAL_MORTALITY"
+                ? "POULTRY_ABNORMAL_MORTALITY"
+                : "POULTRY_PARTIAL_CULL",
+            sourceType: "LpBatchDepletionEvent",
+            sourceId: eventRow.id,
+            event: "evt-06",
+            refNo: `${batch.batchCode}/DEP-${eventRow.id}`,
+            memo: `${dto.eventType === "ABNORMAL_MORTALITY" ? "Write-Off Wabah" : "Afkir Parsial"} ${batch.batchCode} (${dto.affectedBirds} ekor)`,
+            createdById: user.id,
+            lines: evt06Lines,
+          },
+          tx,
+        );
+        journalId = journal?.id ?? null;
+        if (journalId) {
+          await tx.lpBatchDepletionEvent.update({
+            where: { id: eventRow.id },
+            data: { journalEntryId: journalId },
+          });
+        }
+      }
+
+      await tx.lpBatch.update({
+        where: { id: batch.id },
+        data: {
+          livePopulation: livePopAfter,
+          writtenOffAssetCost: round2(Number(batch.writtenOffAssetCost) + calc.grossAssetReduction),
+          writtenOffAccumAmort: round2(Number(batch.writtenOffAccumAmort) + calc.accumAmortReduction),
+          estSalvageValue: calc.newEstSalvageValue,
+          depreciableBase: calc.newDepreciableBase,
+          dailyAmortAmount: calc.newDailyAmort,
+        },
+      });
+
+      return { ...eventRow, journalEntryId: journalId };
+    });
+
+    await this.auditService.log({
+      actor: user,
+      action: dto.eventType,
+      entityType: "lp-batch",
+      entityId: batch.id,
+      detail: `${dto.eventType} ${batch.batchCode}: ${dto.affectedBirds} ekor, amortisasi baru Rp ${calc.newDailyAmort}/hr`,
+    });
+
+    void this.notifications
+      .notify({
+        roles: ["BOS", "FINANCE"],
+        kind: "LAINNYA",
+        title:
+          dto.eventType === "ABNORMAL_MORTALITY"
+            ? "Write-Off Mortalitas Abnormal"
+            : "Afkir Parsial Dicatat",
+        text: `Batch ${batch.batchCode}: ${dto.affectedBirds} ekor (${dto.reason}). Amortisasi harian baru Rp ${calc.newDailyAmort.toLocaleString("id-ID")}/hr.`,
+        href: "/poultry",
+      })
+      .catch(() => {});
+
+    return created;
+  }
+
+  /**
+   * Tahap 5: Penutupan Siklus Afkir Final (W110) + Posting EVT-05.
+   * Menggunakan netOriginalCost & netAccumAmort agar saldo 1510 & 1511 batch tepat Rp 0.
+   */
+  async closeAfkir(batchId: number, dto: CloseLpBatchAfkirDto, user: RequestUser) {
+    const batch = await this.prisma.main.lpBatch.findUnique({
+      where: { id: batchId },
+      include: { disposal: true },
+    });
+    if (!batch) {
+      throw new NotFoundException(`Batch poultry #${batchId} tidak ditemukan.`);
+    }
+    if (batch.status === "CLOSED" || batch.disposal) {
+      throw new ConflictException(`Batch ${batch.batchCode} sudah ditutup (Afkir telah dieksekusi).`);
+    }
+
+    const disposalDate = parseBusinessDate(dto.disposalDate);
+    const { ageWeeks } = calcCyclePhaseAndAgeWeeks({
+      intakeDateIso: toIsoDate(batch.intakeDate),
+      targetDateIso: dto.disposalDate,
+      weekIntake: batch.weekIntake,
+      weekAdaptStart: batch.weekAdaptStart,
+      weekAdaptEnd: batch.weekAdaptEnd,
+      weekPeakStart: batch.weekPeakStart,
+      weekPeakEnd: batch.weekPeakEnd,
+    });
+
+    const netOriginalCost = round(Number(batch.totalPulletCost) - Number(batch.writtenOffAssetCost));
+    const netAccumAmort = round(Number(batch.accumulatedAmort) - Number(batch.writtenOffAccumAmort));
+    const remainingBookValue = round(netOriginalCost - netAccumAmort);
+    const totalDisposalRevenue = round(dto.actualBirdsSold * dto.actualPricePerBird);
+    const gainLossAmount = round(totalDisposalRevenue - remainingBookValue);
+    const settlementMode = dto.settlementMode ?? "CASH";
+    const accMap = await this.mappingService.getAll();
+
+    const result = await this.prisma.main.$transaction(async (tx) => {
+      let invoiceOutId: number | null = null;
+      if (settlementMode === "RECEIVABLE" && totalDisposalRevenue > 0) {
+        const dueDate = parseBusinessDate(addCalendarDaysIso(dto.disposalDate, dto.paymentTermDays ?? 7));
+        const invNumber = `INV-AFKIR-${batch.batchCode}`;
+        const inv = await tx.invoiceOut.create({
+          data: {
+            number: invNumber,
+            customerId: dto.customerId ?? null,
+            description: `Penjualan Ayam Afkir Final ${batch.batchCode} (${dto.actualBirdsSold} ekor @ Rp ${dto.actualPricePerBird})`,
+            type: "PELUNASAN",
+            amount: totalDisposalRevenue,
+            ppn: 0,
+            total: totalDisposalRevenue,
+            paidAmount: 0,
+            date: disposalDate,
+            dueDate,
+            status: "SENT",
+          },
+        });
+        invoiceOutId = inv.id;
+      }
+
+      const disposal = await tx.lpBatchDisposal.create({
+        data: {
+          batchId: batch.id,
+          disposalDate,
+          disposalWeek: ageWeeks,
+          customerId: dto.customerId ?? null,
+          buyerName: dto.buyerName.trim(),
+          actualBirdsSold: dto.actualBirdsSold,
+          actualPricePerBird: dto.actualPricePerBird,
+          totalDisposalRevenue,
+          originalAssetCost: netOriginalCost,
+          totalAccumulatedAmort: netAccumAmort,
+          remainingBookValue,
+          gainLossAmount,
+          settlementMode,
+          cashAccountCode: dto.cashAccountCode?.trim() || null,
+          invoiceOutId,
+          notes: dto.notes?.trim() || null,
+          createdById: user.id,
+        },
+      });
+
+      const evt05Lines = PoultryPostingRules.buildAfkirDisposalLines(
+        {
+          batchCode: batch.batchCode,
+          netOriginalCost,
+          netAccumAmort,
+          totalDisposalRevenue,
+          settlementMode,
+          cashAccountCode: dto.cashAccountCode,
+          customerId: dto.customerId,
+        },
+        accMap,
+      );
+
+      let journalId: number | null = null;
+      if (evt05Lines.length >= 2) {
+        const journal = await this.postingService.post(
+          {
+            date: disposalDate,
+            source: "POULTRY_AFKIR_DISPOSAL",
+            sourceType: "LpBatchDisposal",
+            sourceId: disposal.id,
+            event: "evt-05",
+            refNo: `AFKIR-${batch.batchCode}`,
+            memo: `Penutupan Siklus Afkir ${batch.batchCode} (${dto.actualBirdsSold} ekor, W${ageWeeks})`,
+            createdById: user.id,
+            lines: evt05Lines,
+          },
+          tx,
+        );
+        journalId = journal?.id ?? null;
+        if (journalId) {
+          await tx.lpBatchDisposal.update({
+            where: { id: disposal.id },
+            data: { journalEntryId: journalId },
+          });
+        }
+      }
+
+      await tx.lpBatch.update({
+        where: { id: batch.id },
+        data: {
+          status: "CLOSED",
+          livePopulation: 0,
+          closedAt: new Date(),
+        },
+      });
+
+      return { ...disposal, journalEntryId: journalId };
+    });
+
+    await this.auditService.log({
+      actor: user,
+      action: "CLOSE_AFKIR",
+      entityType: "lp-batch",
+      entityId: batch.id,
+      detail: `Tutup siklus Afkir ${batch.batchCode}: ${dto.actualBirdsSold} ekor, hasil Rp ${totalDisposalRevenue}, L/R Rp ${gainLossAmount}`,
+    });
+
+    return result;
+  }
+}

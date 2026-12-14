@@ -47,4 +47,26 @@ describe("packages.registry", () => {
     expect(parsed.enabledPackages).toEqual(["core", "crm", "finance", "wa_bot", "ai_chatbot"]);
     expect(parsed.unknownKeys).toEqual(["typo_mod"]);
   });
+
+  it("maps layer_poultry modules exclusively and parses Japfa preset packages", () => {
+    for (const mod of [
+      "poultryBatches",
+      "poultryDailyLogs",
+      "poultrySorting",
+      "poultrySales",
+      "poultryAnalytics",
+    ] as const) {
+      expect(MODULE_TO_PACKAGE[mod]).toBe("layer_poultry");
+    }
+    const parsed = parseEnabledPackages("supply_chain, finance, fixed_assets, layer-poultry");
+    expect(parsed.allEnabled).toBe(false);
+    expect(parsed.enabledPackages).toEqual([
+      "core",
+      "supply_chain",
+      "finance",
+      "fixed_assets",
+      "layer_poultry",
+    ]);
+    expect(parsed.unknownKeys).toEqual([]);
+  });
 });

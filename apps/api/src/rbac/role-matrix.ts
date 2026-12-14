@@ -29,12 +29,14 @@
  *          dan "LEGAL" (kepatuhan hukum, draf & review kontrak, perizinan, dokumen legalitas).
  *
  *   - v19: semua peran (termasuk peran kustom) otomatis mendapat akses default Pengeluaran & Petty Cash pribadi (expenses: MLCU).
+ *   - v20: paket vertikal Layer Poultry (PSAK 69) — tambah 5 modul poultry (`poultry-batches`, `poultry-daily-logs`,
+ *          `poultry-sorting`, `poultry-sales`, `poultry-analytics`) dan peran standar `KANDANG` (input panen 2x/hari tanpa akses harga/HPP).
  *
  * Menaikkan versi ini membuat server menerapkan ulang matriks standar ke peran bawaan sekali saat start
  * (peran kustom hanya dilengkapi hak dasar karyawan yang belum terisi) — lihat SettingsService.upgradeRoleMatrix.
  */
 
-export const ROLE_MATRIX_VERSION = 19;
+export const ROLE_MATRIX_VERSION = 20;
 
 export const ROLE_MODULE_KEYS = [
   "leads", "quotations", "surveys", "poc-reports", "visit-reports", "maintenance-reports", "maintenance", "fixed-assets", "subscriptions", "contracts", "file-management", "general-files", "customers", "po-client",
@@ -43,6 +45,7 @@ export const ROLE_MODULE_KEYS = [
   "suppliers", "warehouses", "products",
   "invoices", "expenses", "accounting", "reports",
   "hr",
+  "poultry-batches", "poultry-daily-logs", "poultry-sorting", "poultry-sales", "poultry-analytics",
   "dashboard", "calendar", "approvals", "master-data", "users", "archive", "audit-log",
 ] as const;
 
@@ -107,6 +110,11 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       suppliers: "L",
       reports: "ML",
       "master-data": "ML", // sumber lead, alasan kalah
+      "poultry-batches": "ML",
+      "poultry-daily-logs": "L",
+      "poultry-sorting": "ML",
+      "poultry-sales": FULL,
+      "poultry-analytics": "ML",
       // Eksplisit kosong: tanpa entri ini, "V" dari maintenance-reports (FULL) membuat Sales
       // ikut bisa menyetujui seluruh antrean Persetujuan (fallback di permissions.can).
       approvals: "",
@@ -256,6 +264,11 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       reports: "MLPE",
       archive: "ML",
       "master-data": "MLCU", // kategori biaya, cost center
+      "poultry-batches": "MLP",
+      "poultry-daily-logs": "L",
+      "poultry-sorting": "MLP",
+      "poultry-sales": FULL,
+      "poultry-analytics": FULL,
     },
   },
 
@@ -287,6 +300,11 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       invoices: "", // tanpa akses Keuangan
       suppliers: "L",
       reports: "ML", // laporan stok & surat jalan
+      "poultry-batches": "L",
+      "poultry-daily-logs": "ML",
+      "poultry-sorting": "MLCU", // timbang Grade A/B (Ikat) & kunci HPP
+      "poultry-sales": "MLC", // terbit SJ fisik keluar
+      "poultry-analytics": "",
     },
   },
 
@@ -343,6 +361,11 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       accounting: "MLPE",
       reports: "MLPE",
       hr: "MLE",
+      "poultry-batches": "MLPE",
+      "poultry-daily-logs": "MLE",
+      "poultry-sorting": "MLPE",
+      "poultry-sales": "MLPE",
+      "poultry-analytics": "MLPE",
       approvals: "ML",
       "master-data": "ML",
       users: "MLE",
@@ -375,6 +398,22 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       approvals: "ML",
       "master-data": "ML",
       accounting: "",
+    },
+  },
+
+  KANDANG: {
+    name: "Admin / Anak Kandang",
+    description: "Pencatatan harian kandang 2x sehari (telur, pakan, mortalitas, OVK) tanpa akses harga, HPP, atau keuangan",
+    permissions: {
+      ...EMPLOYEE,
+      "poultry-batches": "ML", // lihat batch & populasi kandang tanpa harga/amortisasi
+      "poultry-daily-logs": "MLCU", // input & update panen harian (Sesi 10:00 & 16:00)
+      "poultry-sorting": "",
+      "poultry-sales": "",
+      "poultry-analytics": "",
+      approvals: "",
+      accounting: "",
+      invoices: "",
     },
   },
 };

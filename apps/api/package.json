@@ -26,6 +26,7 @@
     "db:reset": "prisma migrate reset --force --skip-seed",
     "db:fresh": "tsx prisma/clear.ts && prisma generate && prisma db seed",
     "db:seed": "prisma generate && prisma db seed",
+    "db:seed:poultry": "tsx prisma/seed-poultry.ts",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",

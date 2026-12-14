@@ -32,6 +32,8 @@ const NOT_REVERSAL_EVENT = { OR: [{ event: null }, { NOT: { event: { endsWith: "
 
 @Injectable()
 export class PostingService {
+  private cutoffCache: { value: Date; expiresAt: number } | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mappingService: MappingService,
@@ -63,6 +65,44 @@ export class PostingService {
   }
 
   /**
+   * Baca tanggal cut-off dari SystemSetting ("accounting.cutoffDate", format YYYY-MM-DD atau "NONE").
+   * Fallback ke CUTOFF_DATE (2026-01-01 WIB) agar perilaku existing tidak berubah.
+   */
+  async getCutoffDate(client?: any): Promise<Date> {
+    if (this.cutoffCache && Date.now() < this.cutoffCache.expiresAt) {
+      return this.cutoffCache.value;
+    }
+    const db = client ?? this.prisma.main;
+    let resolved = CUTOFF_DATE;
+    try {
+      const row = await db?.systemSetting?.findUnique?.({
+        where: { key: "accounting.cutoffDate" },
+      });
+      const raw = String(row?.value ?? "").trim();
+      if (raw) {
+        if (raw.toUpperCase() === "NONE" || raw.toUpperCase() === "OFF" || raw === "0") {
+          resolved = new Date(0);
+        } else {
+          const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+            ? new Date(`${raw}T00:00:00.000+07:00`)
+            : new Date(raw);
+          if (!Number.isNaN(parsed.getTime())) {
+            resolved = parsed;
+          }
+        }
+      }
+    } catch {
+      resolved = CUTOFF_DATE;
+    }
+    this.cutoffCache = { value: resolved, expiresAt: Date.now() + 60_000 };
+    return resolved;
+  }
+
+  clearCutoffCache(): void {
+    this.cutoffCache = null;
+  }
+
+  /**
    * Post single balanced journal entry
    */
   async post(request: PostRequest, tx?: any): Promise<any> {
@@ -73,7 +113,8 @@ export class PostingService {
       const entryDate = new Date(request.date);
 
       // P7: Cut-off date rule: jika sebelum tanggal cut-off, skip posting
-      if (entryDate < CUTOFF_DATE) {
+      const cutoffDate = await this.getCutoffDate(client);
+      if (entryDate < cutoffDate) {
         return null;
       }
 

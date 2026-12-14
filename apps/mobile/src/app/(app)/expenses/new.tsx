@@ -33,7 +33,7 @@ const DEFAULT_KATEGORI_LIST = [
 
 export default function NewExpenseScreen() {
   const router = useRouter();
-  const { data, user, addRow, toast } = useApp();
+  const { data, user, addRow, toast, isPackageEnabled } = useApp();
   const fileHandle = React.useRef<FileUploaderHandle | null>(null);
 
   const kategoriOptions = React.useMemo(() => {
@@ -311,65 +311,73 @@ export default function NewExpenseScreen() {
             />
           </FormField>
 
-          <FormField label="Terkait Proyek (Opsional)">
-            <ProjectSelect
-              value={selectedProject}
-              projectId={params.projectId}
-              allowClear={true}
-              placeholder="Pilih proyek jika ada..."
-              onChange={(proj) => {
-                setCustomProject(proj ? proj.nama : "-");
-              }}
-            />
-          </FormField>
+          {isPackageEnabled("projects") ? (
+            <FormField label="Terkait Proyek (Opsional)">
+              <ProjectSelect
+                value={selectedProject}
+                projectId={params.projectId}
+                allowClear={true}
+                placeholder="Pilih proyek jika ada..."
+                onChange={(proj) => {
+                  setCustomProject(proj ? proj.nama : "-");
+                }}
+              />
+            </FormField>
+          ) : null}
 
-          <FormField label="Terkait Survey (Opsional)">
-            <SurveySelect
-              value={selectedSurvey}
-              surveyId={params.surveyId}
-              allowClear={true}
-              placeholder="Pilih survey jika ada..."
-              onChange={(s) => {
-                setCustomSurvey(s ? `Survey #${s.id} - ${s.lead || s.customer || s.lokasi || "Survey"}` : "-");
-              }}
-            />
-          </FormField>
+          {isPackageEnabled("crm") ? (
+            <>
+              <FormField label="Terkait Survey (Opsional)">
+                <SurveySelect
+                  value={selectedSurvey}
+                  surveyId={params.surveyId}
+                  allowClear={true}
+                  placeholder="Pilih survey jika ada..."
+                  onChange={(s) => {
+                    setCustomSurvey(s ? `Survey #${s.id} - ${s.lead || s.customer || s.lokasi || "Survey"}` : "-");
+                  }}
+                />
+              </FormField>
 
-          <FormField label="Terkait Kegiatan POC / Demo (Opsional)">
-            <PocSelect
-              value={selectedPoc}
-              pocId={params.pocId || params.pocReportId}
-              allowClear={true}
-              placeholder="Pilih kegiatan POC jika ada..."
-              onChange={(p) => {
-                setCustomPoc(p ? `POC ${p.nomor || p.number} - ${p.judul || p.title}` : "-");
-              }}
-            />
-          </FormField>
+              <FormField label="Terkait Kegiatan POC / Demo (Opsional)">
+                <PocSelect
+                  value={selectedPoc}
+                  pocId={params.pocId || params.pocReportId}
+                  allowClear={true}
+                  placeholder="Pilih kegiatan POC jika ada..."
+                  onChange={(p) => {
+                    setCustomPoc(p ? `POC ${p.nomor || p.number} - ${p.judul || p.title}` : "-");
+                  }}
+                />
+              </FormField>
 
-          <FormField label="Terkait Kunjungan / Offline Meeting (Opsional)">
-            <VisitSelect
-              value={selectedVisit}
-              visitId={params.visitId || params.visitReportId}
-              allowClear={true}
-              placeholder="Pilih aktivitas kunjungan jika ada..."
-              onChange={(v) => {
-                setCustomVisit(v ? `VISIT ${v.nomor || v.number} - ${v.judul || v.title}` : "-");
-              }}
-            />
-          </FormField>
+              <FormField label="Terkait Kunjungan / Offline Meeting (Opsional)">
+                <VisitSelect
+                  value={selectedVisit}
+                  visitId={params.visitId || params.visitReportId}
+                  allowClear={true}
+                  placeholder="Pilih aktivitas kunjungan jika ada..."
+                  onChange={(v) => {
+                    setCustomVisit(v ? `VISIT ${v.nomor || v.number} - ${v.judul || v.title}` : "-");
+                  }}
+                />
+              </FormField>
+            </>
+          ) : null}
 
-          <FormField label="Terkait Laporan Maintenance (Opsional)">
-            <MaintenanceSelect
-              value={selectedMaintenance}
-              maintenanceId={params.maintenanceId || params.maintenanceReportId}
-              allowClear={true}
-              placeholder="Pilih laporan maintenance jika ada..."
-              onChange={(m) => {
-                setCustomMaintenance(m ? `MTN ${m.nomor || m.number} - ${m.judul || m.title}` : "-");
-              }}
-            />
-          </FormField>
+          {isPackageEnabled("maintenance") ? (
+            <FormField label="Terkait Laporan Maintenance (Opsional)">
+              <MaintenanceSelect
+                value={selectedMaintenance}
+                maintenanceId={params.maintenanceId || params.maintenanceReportId}
+                allowClear={true}
+                placeholder="Pilih laporan maintenance jika ada..."
+                onChange={(m) => {
+                  setCustomMaintenance(m ? `MTN ${m.nomor || m.number} - ${m.judul || m.title}` : "-");
+                }}
+              />
+            </FormField>
+          ) : null}
 
           <FormField label="Alasan / Keperluan Pengeluaran" required>
             <Textarea

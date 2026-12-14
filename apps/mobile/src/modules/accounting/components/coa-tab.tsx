@@ -8,6 +8,8 @@ import { Plus, Search, ChevronLeft, ChevronRight, ArrowRight, Trash2, RefreshCw 
 import { colors } from "@/tokens";
 import { rupiah } from "@/lib/format";
 import { CoaTrialBalanceRow } from "@/lib/accounting";
+import { isPackageEnabled } from "@/lib/entitlements";
+import { PoultryCoaMappingPanel } from "@/modules/poultry/poultry-coa-mapping-panel";
 import { COA_CATEGORIES } from "../types";
 
 interface CoaTabProps {
@@ -301,6 +303,7 @@ export function CoaTab({
           )}
         </View>
       </Panel>
+      {isPackageEnabled("layer_poultry") ? <PoultryCoaMappingPanel /> : null}
     </View>
   );
 }

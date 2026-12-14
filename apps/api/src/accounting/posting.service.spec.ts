@@ -136,4 +136,36 @@ describe("PostingService Unit Tests (11.1 & 11.2 Skenario Terpadu)", () => {
       }),
     ).rejects.toThrow("Header dan tidak dapat dijurnal langsung");
   });
+
+  it("Menghormati accounting.cutoffDate dari SystemSetting untuk transaksi historis 2025", async () => {
+    // Default cutoff (2026-01-01): tanggal 2025 dilewati
+    const skipped = await postingService.post({
+      date: new Date("2025-07-15"),
+      source: "MANUAL",
+      memo: "Sebelum cutoff default",
+      lines: [
+        { accountCode: "1000.02", debit: 100_000, credit: 0 },
+        { accountCode: "3101", debit: 0, credit: 100_000 },
+      ],
+    });
+    expect(skipped).toBeNull();
+
+    // Konfigurasi cutoffDate = 2025-01-01 -> tanggal 2025-07-15 berhasil diposting
+    postingService.clearCutoffCache();
+    mockPrisma.main.systemSetting = {
+      findUnique: vi.fn().mockResolvedValue({ key: "accounting.cutoffDate", value: "2025-01-01" }),
+    };
+
+    const posted = await postingService.post({
+      date: new Date("2025-07-15"),
+      source: "MANUAL",
+      memo: "Simulasi 2025 dengan cutoff custom",
+      lines: [
+        { accountCode: "1000.02", debit: 100_000, credit: 0 },
+        { accountCode: "3101", debit: 0, credit: 100_000 },
+      ],
+    });
+    expect(posted).not.toBeNull();
+    expect(posted.status).toBe("POSTED");
+  });
 });

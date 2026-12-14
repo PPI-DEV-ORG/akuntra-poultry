@@ -1177,6 +1177,88 @@ export async function updateTemplateNotes(notes: Record<string, string>): Promis
   return api<Record<string, string>>("PUT", "/settings/template-notes", notes);
 }
 
+// ─── Layer Poultry (PSAK 69) ───
+
+export const poultryApi = {
+  // Master Kandang
+  listCoops: () => api<any[]>("GET", "/poultry/coops"),
+  createCoop: (body: { code: string; name: string; capacityBirds?: number; warehouseId?: number; notes?: string }) =>
+    api<any>("POST", "/poultry/coops", body),
+
+  // Tahap 1: Batch Pullet, Jadwal, Deplesi (EVT-06) & Afkir (EVT-05)
+  listBatches: () => api<any[]>("GET", "/poultry/batches"),
+  getBatch: (id: number) => api<any>("GET", `/poultry/batches/${id}`),
+  createBatch: (body: Record<string, any>) => api<any>("POST", "/poultry/batches", body),
+  updateSchedule: (id: number, body: Record<string, any>) =>
+    api<any>("PATCH", `/poultry/batches/${id}/schedule`, body),
+  recordDepletionEvent: (id: number, body: Record<string, any>) =>
+    api<any>("POST", `/poultry/batches/${id}/depletion-events`, body),
+  closeAfkir: (id: number, body: Record<string, any>) =>
+    api<any>("POST", `/poultry/batches/${id}/close-afkir`, body),
+
+  // Tahap 2: Pencatatan Harian Kandang 2x/Hari (Offline-First)
+  listDailyLogs: (params?: { batchId?: number; status?: string; from?: string; to?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.batchId) q.set("batchId", String(params.batchId));
+    if (params?.status) q.set("status", params.status);
+    if (params?.from) q.set("from", params.from);
+    if (params?.to) q.set("to", params.to);
+    const qs = q.toString();
+    return api<any[]>("GET", `/poultry/daily-logs${qs ? `?${qs}` : ""}`);
+  },
+  upsertDailyLog: (body: Record<string, any>) => api<any>("POST", "/poultry/daily-logs", body),
+
+  // Tahap 3: Sortir Gudang & Inventori
+  listSortings: (params?: { batchId?: number; warehouseId?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.batchId) q.set("batchId", String(params.batchId));
+    if (params?.warehouseId) q.set("warehouseId", String(params.warehouseId));
+    const qs = q.toString();
+    return api<any[]>("GET", `/poultry/warehouse-sortings${qs ? `?${qs}` : ""}`);
+  },
+  confirmSorting: (body: Record<string, any>) => api<any>("POST", "/poultry/warehouse-sortings", body),
+  getInventory: (warehouseId?: number) =>
+    api<any>("GET", `/poultry/inventory${warehouseId ? `?warehouseId=${warehouseId}` : ""}`),
+
+  // Tahap 4: Penjualan B2B (PO Nota Induk & SJ Parsial)
+  listSalesOrders: (params?: { status?: string; customerId?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.customerId) q.set("customerId", String(params.customerId));
+    const qs = q.toString();
+    return api<any[]>("GET", `/poultry/sales-orders${qs ? `?${qs}` : ""}`);
+  },
+  createSalesOrder: (body: Record<string, any>) => api<any>("POST", "/poultry/sales-orders", body),
+  listDeliveryNotes: (params?: { salesOrderId?: number; warehouseId?: number; arStatus?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.salesOrderId) q.set("salesOrderId", String(params.salesOrderId));
+    if (params?.warehouseId) q.set("warehouseId", String(params.warehouseId));
+    if (params?.arStatus) q.set("arStatus", params.arStatus);
+    const qs = q.toString();
+    return api<any[]>("GET", `/poultry/delivery-notes${qs ? `?${qs}` : ""}`);
+  },
+  createDeliveryNote: (body: Record<string, any>) => api<any>("POST", "/poultry/delivery-notes", body),
+
+  // Tahap 5: Analitik & Export Excel 1 Siklus
+  getBatchAnalytics: (id: number) => api<any>("GET", `/poultry/batches/${id}/analytics`),
+  exportBatchExcel: async (id: number, batchCode: string): Promise<string> => {
+    await hydrateTokens();
+    const token = getAccess();
+    const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const res = await fetch(`${apiBase()}/poultry/batches/${id}/export-excel`, {
+      method: "GET",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const safeCode = (batchCode || `batch-${id}`).replace(/[^a-zA-Z0-9._-]+/g, "-");
+    return deliverDownloadedResponse(res, `Laporan_1_Siklus_${safeCode}.xlsx`, mimeType);
+  },
+
+  // Account Mappings (Akuntansi COA Poultry)
+  getAccountMappings: () => api<Record<string, string>>("GET", "/accounting/mappings"),
+  setAccountMapping: (key: string, accountCode: string) =>
+    api<any>("POST", "/accounting/mappings", { key, accountCode }),
+};
+
 
 
 

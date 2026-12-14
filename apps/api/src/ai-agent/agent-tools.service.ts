@@ -690,12 +690,36 @@ export class AgentToolsService {
       });
     }
 
+    if (this.canLicensed(role, "poultryBatches", "L")) {
+      tools.push({
+        type: "function",
+        function: {
+          name: "get_poultry_summary",
+          description:
+            "Ringkasan performa peternakan ayam layer (Layer Poultry): daftar batch aktif, strain, umur minggu, populasi hidup, HDP%, FCR, HPP/Kg (bila berhak), stok telur Grade A/B, serta estimasi sisa hari stok pakan (daysOfFeedLeft).",
+          parameters: {
+            type: "object",
+            properties: {
+              batchCode: {
+                type: "string",
+                description: "Filter opsional kode batch tertentu (mis. BATCH-2025-A1)",
+              },
+            },
+          },
+        },
+      });
+    }
+
     return tools;
   }
 
   getSuggestedPrompts(user: RequestUser): string[] {
     const prompts: string[] = [];
     const role = user.role;
+
+    if (this.canLicensed(role, "poultryBatches", "L")) {
+      prompts.push("Bagaimana performa batch layer aktif (HDP%, FCR, HPP/Kg, dan sisa hari stok pakan)?");
+    }
 
     if (this.hasMenuLicensed(role, "leads")) {
       prompts.push("Berapa jumlah leads yang masih dalam status Qualified?");
@@ -1363,6 +1387,89 @@ export class AgentToolsService {
                 ? { nilaiBuku: Number(r.bookValue) }
                 : {}),
             })),
+          },
+        };
+      }
+
+      case "get_poultry_summary": {
+        if (!this.canLicensed(role, "poultryBatches", "L")) {
+          return {
+            label: "Ringkasan Peternakan Layer",
+            allowed: false,
+            data: { error: "Anda tidak memiliki izin mengakses modul Layer Poultry." },
+          };
+        }
+        const filterCode = str("batchCode")?.toUpperCase();
+        const canSeePrice = can(role, "poultryBatches", "P");
+        const [batches, eggBalances, feedBalances] = await Promise.all([
+          this.prisma.main.lpBatch.findMany({
+            where: {
+              status: "ACTIVE",
+              ...(filterCode ? { batchCode: { contains: filterCode } } : {}),
+            },
+            include: {
+              dailyLogs: { orderBy: { logDate: "desc" }, take: 14 },
+              sortings: { orderBy: { sortingDate: "desc" }, take: 7 },
+            },
+            orderBy: { intakeDate: "desc" },
+            take: 10,
+          }),
+          this.prisma.main.lpEggInventoryBalance.findMany(),
+          this.prisma.main.lpFeedBalance.findMany({
+            include: { product: { select: { name: true, poultryItemType: true } } },
+          }),
+        ]);
+
+        const totalFeedStockKg = Math.round(
+          feedBalances
+            .filter((f) => f.product?.poultryItemType !== "OVK")
+            .reduce((s, f) => s + Number(f.qtyKg), 0) * 100,
+        ) / 100;
+
+        const batchSummaries = batches.map((b) => {
+          const latestLog = b.dailyLogs[0];
+          const latestSort = b.sortings[0];
+          const avgDailyFeed =
+            b.dailyLogs.length > 0
+              ? b.dailyLogs.reduce((s, l) => s + Number(l.totalFeedKg), 0) / b.dailyLogs.length
+              : 0;
+          const daysOfFeedLeft =
+            avgDailyFeed > 0 ? Math.round((totalFeedStockKg / avgDailyFeed) * 10) / 10 : null;
+          return {
+            batchCode: b.batchCode,
+            strainType: b.strainType,
+            coopName: b.coopName,
+            ageWeeks: latestLog?.ageWeeks ?? b.weekIntake,
+            cyclePhase: latestLog?.cyclePhase ?? "GROWING",
+            initPopulation: b.initPopulation,
+            livePopulation: b.livePopulation,
+            latestHdpPct: latestLog ? Number(latestLog.hdpPct) : 0,
+            latestFcr: latestSort ? Number(latestSort.dailyFcr) : 0,
+            latestGramPerEgg: latestSort ? Number(latestSort.avgGramPerEgg) : 0,
+            daysOfFeedLeft,
+            ...(canSeePrice
+              ? {
+                  dailyAmortAmount: Number(b.dailyAmortAmount),
+                  latestHppPerKg: latestSort ? Number(latestSort.lockedHppPerKg) : 0,
+                  latestHppPerIkat: latestSort ? Number(latestSort.lockedHppPerIkat) : 0,
+                }
+              : {}),
+          };
+        });
+
+        return {
+          label: "Ringkasan Peternakan Layer Poultry",
+          allowed: true,
+          data: {
+            activeBatchCount: batchSummaries.length,
+            batches: batchSummaries,
+            eggInventory: eggBalances.map((e) => ({
+              grade: e.gradeType,
+              qtyIkat: Number(e.qtyIkat),
+              qtyKg: Number(e.qtyKg),
+              ...(canSeePrice ? { movingAvgHppPerKg: Number(e.movingAvgHppPerKg) } : {}),
+            })),
+            totalFeedStockKg,
           },
         };
       }

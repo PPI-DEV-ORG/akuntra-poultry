@@ -8,7 +8,8 @@ export type TestRole =
   | "pm"
   | "procurement"
   | "gudang"
-  | "teknisi";
+  | "teknisi"
+  | "kandang";
 
 export const TEST_ROLE_USERS: Record<
   Exclude<TestRole, "admin">,
@@ -20,6 +21,7 @@ export const TEST_ROLE_USERS: Record<
   procurement: { email: "procurement.e2e@akuntra.co.id", name: "E2E Procurement", role: "PROCUREMENT" },
   gudang: { email: "gudang.e2e@akuntra.co.id", name: "E2E Gudang", role: "GUDANG" },
   teknisi: { email: "teknisi.e2e@akuntra.co.id", name: "E2E Teknisi", role: "TEKNISI" },
+  kandang: { email: "kandang.e2e@akuntra.co.id", name: "E2E Anak Kandang", role: "KANDANG" },
 };
 
 export const AUTH_DIR = path.resolve(__dirname, "../.auth");

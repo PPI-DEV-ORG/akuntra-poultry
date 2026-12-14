@@ -461,6 +461,8 @@ export class AccountingReportService {
           in: [
             "Aset Lancar",
             "Aset Tetap",
+            "Aset Tidak Lancar",
+            "Aset Biologis",
             "Aset Lainnya",
             "Kewajiban Jangka Pendek",
             "Kewajiban Jangka Panjang",
@@ -518,12 +520,11 @@ export class AccountingReportService {
 
     for (const acc of accounts) {
       const net = sumMap.get(acc.code) || 0;
-      let amount = 0;
-      if (acc.normalBalance === "DEBIT") {
-        amount = round(net);
-      } else {
-        amount = round(-net);
-      }
+      const isAsset = acc.category.startsWith("Aset");
+      // Akun Aset (termasuk Kontra-Aset bersaldo normal KREDIT seperti Akum. Penyusutan / Amortisasi)
+      // selalu memakai tanda debit (net = debit - credit) agar Kontra-Aset bernilai negatif dan mengurangi Total Aset.
+      // Sebaliknya, Kewajiban & Ekuitas memakai tanda kredit (-net) agar Neraca selalu seimbang.
+      const amount = isAsset ? round(net) : round(-net);
 
       if (amount === 0) continue;
 

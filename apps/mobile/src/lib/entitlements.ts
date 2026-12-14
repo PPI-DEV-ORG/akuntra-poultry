@@ -11,6 +11,7 @@ export const PACKAGE_KEYS = [
   "contracts",
   "file_management",
   "general_files",
+  "layer_poultry",
   "wa_bot",
   "ai_chatbot",
 ] as const;
@@ -27,6 +28,8 @@ export type BridgeKey =
   | "hr_finance"
   | "fixed_assets_finance"
   | "subscriptions_finance"
+  | "poultry_supply_chain"
+  | "poultry_finance"
   | "wa_hr";
 
 export type EntitlementsSnapshot = {
@@ -49,6 +52,7 @@ export const PACKAGE_LABELS: Record<PackageKey, string> = {
   contracts: "Kontrak & SLA",
   file_management: "Manajemen File ERP",
   general_files: "Dokumen Umum (Drive)",
+  layer_poultry: "Layer Poultry (PSAK 69)",
   wa_bot: "Add-on WhatsApp Bot",
   ai_chatbot: "Add-on AI Chat Bot",
 };
@@ -74,6 +78,8 @@ export const DEFAULT_ENTITLEMENTS: EntitlementsSnapshot = {
     hr_finance: true,
     fixed_assets_finance: true,
     subscriptions_finance: true,
+    poultry_supply_chain: true,
+    poultry_finance: true,
     wa_hr: true,
   },
 };
@@ -161,6 +167,19 @@ const CLIENT_MODULE_TO_PACKAGE: Record<string, PackageKey> = {
   fileManagement: "file_management",
   "general-files": "general_files",
   generalFiles: "general_files",
+
+  // Layer Poultry (PSAK 69)
+  poultry: "layer_poultry",
+  "poultry-batches": "layer_poultry",
+  poultryBatches: "layer_poultry",
+  "poultry-daily-logs": "layer_poultry",
+  poultryDailyLogs: "layer_poultry",
+  "poultry-sorting": "layer_poultry",
+  poultrySorting: "layer_poultry",
+  "poultry-sales": "layer_poultry",
+  poultrySales: "layer_poultry",
+  "poultry-analytics": "layer_poultry",
+  poultryAnalytics: "layer_poultry",
 
   // Add-ons
   whatsapp: "wa_bot",

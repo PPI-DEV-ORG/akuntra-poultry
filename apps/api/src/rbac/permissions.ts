@@ -50,7 +50,12 @@ export type ModuleKey =
   | "contracts"
   | "fileManagement"
   | "generalFiles"
-  | "masterData";
+  | "masterData"
+  | "poultryBatches"
+  | "poultryDailyLogs"
+  | "poultrySorting"
+  | "poultrySales"
+  | "poultryAnalytics";
 
 const ALL: Record<ModuleKey, Action[]> = {
   dashboard: ["M", "L", "C", "U", "A", "P", "V", "E"],
@@ -101,6 +106,11 @@ const ALL: Record<ModuleKey, Action[]> = {
   fileManagement: ["M", "L", "C", "U", "A", "P", "V", "E"],
   generalFiles: ["M", "L", "C", "U", "A", "P", "V", "E"],
   masterData: ["M", "L", "C", "U", "A", "P", "V", "E"],
+  poultryBatches: ["M", "L", "C", "U", "A", "P", "V", "E"],
+  poultryDailyLogs: ["M", "L", "C", "U", "A", "P", "V", "E"],
+  poultrySorting: ["M", "L", "C", "U", "A", "P", "V", "E"],
+  poultrySales: ["M", "L", "C", "U", "A", "P", "V", "E"],
+  poultryAnalytics: ["M", "L", "C", "U", "A", "P", "V", "E"],
 };
 
 function grant(actions: string): Action[] {
@@ -313,6 +323,16 @@ export const PERMISSIONS: Record<string, Table> = {
     maintenanceReports: "LCU",
     reports: "L",
   },
+
+  KANDANG: {
+    dashboard: "L",
+    users: "L",
+    products: "L",
+    customers: "L",
+    expenses: "LCU",
+    poultryBatches: "ML",
+    poultryDailyLogs: "MLCU",
+  },
 };
 
 // Absensi: setiap karyawan boleh melihat & mencatat absen miliknya (service membatasi ke data sendiri).
@@ -439,6 +459,16 @@ const MODULE_ALIASES: Record<string, string[]> = {
   accounting: ["accounting", "financeOut"],
   opname: ["opname", "stock"],
   shipments: ["shipments", "supplier-pos", "procurement"],
+  poultryBatches: ["poultryBatches", "poultry-batches"],
+  "poultry-batches": ["poultry-batches", "poultryBatches"],
+  poultryDailyLogs: ["poultryDailyLogs", "poultry-daily-logs"],
+  "poultry-daily-logs": ["poultry-daily-logs", "poultryDailyLogs"],
+  poultrySorting: ["poultrySorting", "poultry-sorting"],
+  "poultry-sorting": ["poultry-sorting", "poultrySorting"],
+  poultrySales: ["poultrySales", "poultry-sales"],
+  "poultry-sales": ["poultry-sales", "poultrySales"],
+  poultryAnalytics: ["poultryAnalytics", "poultry-analytics"],
+  "poultry-analytics": ["poultry-analytics", "poultryAnalytics"],
 };
 
 /** Izin default per peran bawaan, dalam kunci modul UI (lihat role-matrix.ts). */
@@ -549,6 +579,11 @@ const UI_TWIN: Record<string, string> = {
   payroll: "hr",
   masterData: "master-data",
   settings: "master-data",
+  poultryBatches: "poultry-batches",
+  poultryDailyLogs: "poultry-daily-logs",
+  poultrySorting: "poultry-sorting",
+  poultrySales: "poultry-sales",
+  poultryAnalytics: "poultry-analytics",
 };
 
 export function can(role: string, module: ModuleKey | string, action: Action): boolean {

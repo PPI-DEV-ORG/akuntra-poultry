@@ -181,7 +181,8 @@ function Footer({ onBack, next }: { onBack?: () => void; next: React.ReactNode }
 export default function NewPurchaseRequestScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ projectId?: string }>();
-  const { data, user, can, addRow, toast } = useApp();
+  const { data, user, can, addRow, toast, isPackageEnabled } = useApp();
+  const projectsEnabled = isPackageEnabled("projects");
   const hidePrice = !can("purchase-requests", "P");
 
   const products: Row[] = React.useMemo(() => data.products ?? [], [data.products]);
@@ -203,11 +204,15 @@ export default function NewPurchaseRequestScreen() {
   }, [params.projectId, projects]);
 
   // ── Langkah 1: untuk apa & dari mana ──
-  const [purpose, setPurpose] = React.useState<Purpose>("PROJECT");
+  const visiblePurposes = React.useMemo(
+    () => (projectsEnabled ? PURPOSES : PURPOSES.filter((p) => p.key !== "PROJECT")),
+    [projectsEnabled],
+  );
+  const [purpose, setPurpose] = React.useState<Purpose>(projectsEnabled ? "PROJECT" : "STOK");
   const [sourceChoice, setSourceChoice] = React.useState<Source>("SUPPLIER");
   const allowedSources = SOURCES_FOR[purpose];
   const procurementSource: Source = allowedSources.includes(sourceChoice) ? sourceChoice : allowedSources[0]!;
-  const isProject = purpose === "PROJECT";
+  const isProject = projectsEnabled && purpose === "PROJECT";
   const isStockTakeMode = procurementSource === "GUDANG";
 
   const [projectId, setProjectId] = React.useState(initialProj);
@@ -495,7 +500,7 @@ export default function NewPurchaseRequestScreen() {
             <View className="gap-2">
               <Text className="text-sm font-semibold text-foreground">Barangnya untuk apa?</Text>
               <View className="flex-row flex-wrap gap-2">
-                {PURPOSES.map((p) => (
+                {visiblePurposes.map((p) => (
                   <ChoiceCard
                     key={p.key}
                     active={purpose === p.key}

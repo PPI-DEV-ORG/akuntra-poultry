@@ -111,6 +111,20 @@ const EXPECT: Array<[string, string, string, boolean]> = [
   ["LEGAL", "fileManagement", "C", true], ["LEGAL", "fileManagement", "U", true],
   ["LEGAL", "customers", "L", true], ["LEGAL", "suppliers", "L", true],
   ["LEGAL", "accounting", "L", false], ["LEGAL", "financeOut", "C", false], ["LEGAL", "procurement", "C", false],
+
+  // v20: Layer Poultry (PSAK 69) & peran standar KANDANG
+  ["KANDANG", "poultryBatches", "L", true], ["KANDANG", "poultryBatches", "P", false], ["KANDANG", "poultryBatches", "C", false],
+  ["KANDANG", "poultryDailyLogs", "C", true], ["KANDANG", "poultryDailyLogs", "U", true],
+  ["KANDANG", "poultrySorting", "L", false], ["KANDANG", "poultrySales", "L", false], ["KANDANG", "poultryAnalytics", "L", false],
+  ["KANDANG", "accounting", "L", false], ["KANDANG", "invoices", "L", false], ["KANDANG", "approvals", "V", false],
+  ["GUDANG", "poultryBatches", "L", true], ["GUDANG", "poultryDailyLogs", "L", true],
+  ["GUDANG", "poultrySorting", "C", true], ["GUDANG", "poultrySorting", "U", true], ["GUDANG", "poultrySorting", "P", false],
+  ["GUDANG", "poultrySales", "C", true], ["GUDANG", "poultryAnalytics", "L", false],
+  ["SALES", "poultrySales", "C", true], ["SALES", "poultrySales", "P", true], ["SALES", "poultryAnalytics", "L", true],
+  ["FINANCE", "poultryBatches", "P", true], ["FINANCE", "poultrySorting", "P", true],
+  ["FINANCE", "poultrySales", "V", true], ["FINANCE", "poultryAnalytics", "V", true],
+  ["BOS", "poultryBatches", "C", true], ["BOS", "poultryAnalytics", "V", true],
+  ["SUPER_ADMIN", "poultryAnalytics", "V", true],
 ];
 
 describe("Tagihan supplier terpisah dari PO (v13)", () => {

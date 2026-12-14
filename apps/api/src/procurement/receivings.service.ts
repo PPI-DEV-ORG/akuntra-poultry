@@ -1100,6 +1100,17 @@ export class ReceivingsService {
 
       let totalVal = 0;
       let unpricedCount = 0;
+      let feedVal = 0;
+      let ovkVal = 0;
+      let generalVal = 0;
+      const poultryInboundItems: Array<{
+        productId: number;
+        itemType: "FEED" | "OVK";
+        qtyKg: number;
+        unitCostPerKg: number;
+        lineTotal: number;
+      }> = [];
+
       for (const item of (receiving.items || [])) {
         // Harga sebelum PPN: harga "include PPN" dibagi 1,11 — PPN-nya masuk PPN Masukan, bukan Persediaan.
         // Bila harga belum ada (barang baru/non-PO diinput Gudang), jangan pakai harga dummy — masuk antrean Valuasi Stok.
@@ -1123,7 +1134,27 @@ export class ReceivingsService {
             }).catch(() => {});
           }
         }
-        totalVal += Number(item.qtyReceived || 0) * pPrice;
+        const qtyRec = Number(item.qtyReceived || 0);
+        const lineTotal = qtyRec * pPrice;
+        totalVal += lineTotal;
+
+        const pType = String(item.product?.poultryItemType || "").toUpperCase();
+        if (item.productId && qtyRec > 0 && (pType === "FEED" || pType === "OVK")) {
+          const weightPerUnit = Number(item.product?.weightPerUnitKg || 1) || 1;
+          const qtyKg = Math.round(qtyRec * weightPerUnit * 10_000) / 10_000;
+          const unitCostPerKg = Math.round((pPrice / weightPerUnit) * 10_000) / 10_000;
+          poultryInboundItems.push({
+            productId: item.productId,
+            itemType: pType,
+            qtyKg,
+            unitCostPerKg,
+            lineTotal: Math.round(lineTotal * 100) / 100,
+          });
+          if (pType === "FEED") feedVal += lineTotal;
+          else ovkVal += lineTotal;
+        } else {
+          generalVal += lineTotal;
+        }
       }
       if (unpricedCount > 0) {
         void this.notifications
@@ -1141,7 +1172,7 @@ export class ReceivingsService {
 
       const mappings = await this.mappingService.getAll();
       const { PostingRules } = await import("../accounting/posting.rules.js");
-      const rLines = PostingRules.buildReceivingLines(
+      let rLines = PostingRules.buildReceivingLines(
         {
           number: receiving.number,
           supplierId: receiving.supplierPo?.supplierId || 0,
@@ -1151,17 +1182,115 @@ export class ReceivingsService {
         },
         mappings,
       );
-      await this.postingService.post({
-        sourceType: "Receiving",
-        sourceId: receiving.id,
-        event: "received",
-        source: "RECEIVING",
-        date: receiving.date,
-        memo: rLines[0].memo || `Penerimaan Barang BPB ${receiving.number}`,
-        refNo: receiving.number,
-        projectId: receiving.projectId,
-        createdById: userId ?? receiving.receiverId,
-        lines: rLines,
+
+      // Bridge Layer Poultry: arahkan debit Persediaan (1200) ke COA Pakan (1141) / OVK (1142) sesuai proporsi item poultry
+      if (poultryInboundItems.length > 0) {
+        const invAcc = mappings.INVENTORY || "1200";
+        const feedAcc = mappings.POULTRY_FEED_INVENTORY || invAcc;
+        const ovkAcc = mappings.POULTRY_OVK_INVENTORY || invAcc;
+        const nextLines: typeof rLines = [];
+        for (const line of rLines) {
+          if (line.accountCode === invAcc && (line.debit ?? 0) > 0) {
+            const totalDebit = Math.round(Number(line.debit));
+            const feedDebit = feedVal > 0 ? Math.round((totalDebit * feedVal) / totalVal) : 0;
+            const ovkDebit = ovkVal > 0 ? Math.round((totalDebit * ovkVal) / totalVal) : 0;
+            const genDebit = generalVal > 0 ? Math.max(0, totalDebit - feedDebit - ovkDebit) : 0;
+            const rem = totalDebit - feedDebit - ovkDebit - genDebit;
+            const finalFeedDebit = feedVal > 0 ? feedDebit + (generalVal <= 0 ? rem : 0) : 0;
+            const finalOvkDebit = ovkVal > 0 ? ovkDebit + (feedVal <= 0 && generalVal <= 0 ? rem : 0) : 0;
+            const finalGenDebit = generalVal > 0 ? genDebit + rem : 0;
+
+            if (finalFeedDebit > 0) {
+              nextLines.push({ ...line, accountCode: feedAcc, debit: finalFeedDebit, memo: `Penerimaan Pakan ${receiving.number}` });
+            }
+            if (finalOvkDebit > 0) {
+              nextLines.push({ ...line, accountCode: ovkAcc, debit: finalOvkDebit, memo: `Penerimaan OVK ${receiving.number}` });
+            }
+            if (finalGenDebit > 0) {
+              nextLines.push({ ...line, accountCode: invAcc, debit: finalGenDebit });
+            }
+          } else {
+            nextLines.push(line);
+          }
+        }
+        rLines = nextLines;
+      }
+
+      await this.prisma.main.$transaction(async (tx) => {
+        // Konversi Sak -> Kg dan update LpFeedBalance (moving avg Rp/Kg) secara atomik bersama jurnal
+        if (poultryInboundItems.length > 0 && receiving.warehouseId) {
+          for (const pItem of poultryInboundItems) {
+            const exists = await tx.lpFeedMovement.findFirst({
+              where: { refType: "Receiving", refId: receiving.id, productId: pItem.productId },
+            });
+            if (exists) continue;
+
+            const cur = await tx.lpFeedBalance.findUnique({
+              where: {
+                warehouseId_productId: {
+                  warehouseId: receiving.warehouseId,
+                  productId: pItem.productId,
+                },
+              },
+            });
+            const newQtyKg = Math.round((Number(cur?.qtyKg ?? 0) + pItem.qtyKg) * 10_000) / 10_000;
+            const newTotalVal = Math.round((Number(cur?.totalValue ?? 0) + pItem.lineTotal) * 100) / 100;
+            const newAvg = newQtyKg > 0 ? Math.round((newTotalVal / newQtyKg) * 10_000) / 10_000 : 0;
+
+            await tx.lpFeedBalance.upsert({
+              where: {
+                warehouseId_productId: {
+                  warehouseId: receiving.warehouseId,
+                  productId: pItem.productId,
+                },
+              },
+              create: {
+                warehouseId: receiving.warehouseId,
+                productId: pItem.productId,
+                qtyKg: newQtyKg,
+                movingAvgCostPerKg: newAvg,
+                totalValue: newTotalVal,
+              },
+              update: {
+                qtyKg: newQtyKg,
+                movingAvgCostPerKg: newAvg,
+                totalValue: newTotalVal,
+              },
+            });
+
+            await tx.lpFeedMovement.create({
+              data: {
+                warehouseId: receiving.warehouseId,
+                productId: pItem.productId,
+                movementDate: receiving.date,
+                type: "RECEIVING_IN",
+                qtyKg: pItem.qtyKg,
+                unitCostPerKg: pItem.unitCostPerKg,
+                totalValue: pItem.lineTotal,
+                refType: "Receiving",
+                refId: receiving.id,
+                notes: `Konversi penerimaan ${receiving.number} (${pItem.itemType})`,
+                createdById: userId ?? receiving.receiverId,
+              },
+            });
+          }
+        }
+
+        await this.postingService.post(
+          {
+            sourceType: "Receiving",
+            sourceId: receiving.id,
+            event: "received",
+            source: "RECEIVING",
+            date: receiving.date,
+            memo: rLines[0].memo || `Penerimaan Barang BPB ${receiving.number}`,
+            refNo: receiving.number,
+            projectId: receiving.projectId,
+            createdById: userId ?? receiving.receiverId,
+            lines: rLines,
+          },
+          tx,
+        );
       });
     } catch (err) {
       console.error(`Posting receiving #${id} error:`, err);

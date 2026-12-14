@@ -26,6 +26,36 @@ enum Role {
   HR
   AUDITOR
   LEGAL
+  KANDANG
+}
+
+enum LpBatchStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum LpDailyLogStatus {
+  DRAFT
+  SUBMITTED
+  SORTED_LOCKED
+}
+
+enum LpEggGrade {
+  GRADE_A
+  GRADE_B
+}
+
+enum LpPoStatus {
+  OPEN
+  PARTIAL
+  COMPLETED
+  EXPIRED
+  CANCELLED
+}
+
+enum LpDepletionEventType {
+  ABNORMAL_MORTALITY
+  PARTIAL_CULL_SALE
 }
 
 enum ActiveStatus {
@@ -711,6 +741,9 @@ model Customer {
   visitReports       VisitReport[]
   maintenanceReports MaintenanceReport[]
   calendarEvents     CalendarEvent[]     @relation("CalendarCustomer")
+  lpSalesOrders      LpSalesOrder[]
+  lpBatchDisposals   LpBatchDisposal[]
+  lpDepletionEvents  LpBatchDepletionEvent[]
 
   @@index([name])
   @@index([status])
@@ -755,6 +788,7 @@ model Supplier {
   clientPOs        ClientPO[]
   invoiceIns       InvoiceIn[]
   calendarEvents   CalendarEvent[]   @relation("CalendarSupplier")
+  lpBatches        LpBatch[]
 }
 
 model SupplierItemTag {
@@ -792,11 +826,13 @@ model Product {
   hasSerial      Boolean          @default(false)
   minStock       Int              @default(0)
   warrantyMonths Int?
-  purchasePrice  Decimal          @default(0) @db.Decimal(18, 4)
-  avgCost        Decimal          @default(0) @db.Decimal(18, 4)
-  status         ActiveStatus     @default(AKTIF)
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  purchasePrice   Decimal          @default(0) @db.Decimal(18, 4)
+  avgCost         Decimal          @default(0) @db.Decimal(18, 4)
+  poultryItemType String?          @db.VarChar(24) // FEED | OVK | PULLET | EGG_A | EGG_B | AFKIR
+  weightPerUnitKg Decimal?         @db.Decimal(18, 4)
+  status          ActiveStatus     @default(AKTIF)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   balances          StockBalance[]
   movements         StockMovement[]
@@ -811,9 +847,15 @@ model Product {
   damageReports     DamageReport[]
   issueReports      IssueReport[]
   deliveryNoteItems DeliveryNoteItem[]
+  lpFeedBatches     LpBatch[]             @relation("LpBatchFeedProduct")
+  lpDailyLogOvks    LpDailyFarmLog[]      @relation("LpDailyLogOvkProduct")
+  lpFeedBalances    LpFeedBalance[]       @relation("LpFeedBalanceProduct")
+  lpFeedMovements   LpFeedMovement[]      @relation("LpFeedMovementProduct")
+  lpDailyFeedItems  LpDailyFeedItem[]     @relation("LpDailyFeedItemProduct")
 
   @@index([name])
   @@index([categoryId])
+  @@index([poultryItemType])
 }
 
 model Warehouse {
@@ -832,8 +874,16 @@ model Warehouse {
   serials       SerialUnit[]
   receivings    Receiving[]
   opnames       StockOpname[]
-  serialHistory SerialUnitHistory[] @relation("SerialHistWarehouse")
-  deliveryNotes DeliveryNote[]
+  serialHistory       SerialUnitHistory[]     @relation("SerialHistWarehouse")
+  deliveryNotes       DeliveryNote[]
+  lpCoops             LpCoop[]
+  lpBatches           LpBatch[]
+  lpWarehouseSortings LpWarehouseSorting[]
+  lpEggBalances       LpEggInventoryBalance[]
+  lpEggMovements      LpEggStockMovement[]
+  lpFeedBalances      LpFeedBalance[]
+  lpFeedMovements     LpFeedMovement[]
+  lpDeliveryNotes     LpDeliveryNote[]
 
   @@index([name])
 }
@@ -1195,8 +1245,11 @@ model InvoiceOut {
   reservations   StockReservation[]
   continuations  InvoiceOut[]       @relation("InvoiceContinuation")
   convertedTo    InvoiceOut?        @relation("ProformaConversion")
-  calendarEvents CalendarEvent[]    @relation("CalendarInvoice")
-  deliveryNotes  DeliveryNote[]
+  calendarEvents   CalendarEvent[]    @relation("CalendarInvoice")
+  deliveryNotes    DeliveryNote[]
+  lpDeliveryNotes   LpDeliveryNote[]
+  lpBatchDisposals  LpBatchDisposal[]
+  lpDepletionEvents LpBatchDepletionEvent[]
 
   @@index([status])
   @@index([dueDate])
@@ -4536,4 +4589,428 @@ model AiPendingAction {
   @@index([sessionId, status])
   @@index([userId, status])
   @@map("ai_pending_actions")
+}
+
+// ──────────────────── Layer Poultry (PSAK 69) ────────────────────
+
+model LpCoop {
+  id            Int          @id @default(autoincrement())
+  code          String       @unique @db.VarChar(64)
+  name          String       @db.VarChar(191)
+  capacityBirds Int          @default(5000)
+  warehouseId   Int?
+  warehouse     Warehouse?   @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  status        ActiveStatus @default(AKTIF)
+  notes         String?      @db.Text
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  batches LpBatch[]
+
+  @@index([warehouseId])
+  @@index([status])
+  @@map("lp_coops")
+}
+
+model LpBatch {
+  id                     Int           @id @default(autoincrement())
+  batchCode              String        @unique @db.VarChar(64)
+  strainType             String?       @db.VarChar(64) // ISA Brown | Lohmann | Hy-Line | dll.
+  coopName               String        @db.VarChar(191)
+  coopId                 Int?
+  coop                   LpCoop?       @relation(fields: [coopId], references: [id], onDelete: SetNull)
+  warehouseId            Int
+  warehouse              Warehouse     @relation(fields: [warehouseId], references: [id])
+  feedProductId          Int?
+  feedProduct            Product?      @relation("LpBatchFeedProduct", fields: [feedProductId], references: [id], onDelete: SetNull)
+  supplierId             Int?
+  supplier               Supplier?     @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  intakeDate             DateTime      @db.Date
+  initPopulation         Int
+  livePopulation         Int
+  pulletUnitCost         Decimal       @db.Decimal(18, 2)
+  totalPulletCost        Decimal       @db.Decimal(18, 2)
+  estSalvageBirds        Int
+  estSalvagePrice        Decimal       @db.Decimal(18, 2)
+  estSalvageValue        Decimal       @db.Decimal(18, 2)
+  depreciableBase        Decimal       @db.Decimal(18, 2)
+  weekIntake             Int           @default(13)
+  weekAdaptStart         Int           @default(17)
+  weekAdaptEnd           Int           @default(24)
+  weekPeakStart          Int           @default(25)
+  weekPeakEnd            Int           @default(110)
+  productiveDays         Int
+  dailyAmortAmount       Decimal       @db.Decimal(18, 2)
+  accumulatedAmort       Decimal       @default(0) @db.Decimal(18, 2)
+  writtenOffAssetCost    Decimal       @default(0) @db.Decimal(18, 2)
+  writtenOffAccumAmort   Decimal       @default(0) @db.Decimal(18, 2)
+  acquisitionMode        String        @default("PAYABLE") @db.VarChar(24) // PAYABLE | CASH | OPENING_EQUITY
+  acquisitionAccountCode String?       @db.VarChar(32)
+  intakeJournalEntryId   Int?
+  status                 LpBatchStatus @default(ACTIVE)
+  notes                  String?       @db.Text
+  closedAt               DateTime?
+  createdById            Int?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  scheduleHistories LpBatchScheduleHistory[]
+  dailyLogs         LpDailyFarmLog[]
+  sortings          LpWarehouseSorting[]
+  depletionEvents   LpBatchDepletionEvent[]
+  disposal          LpBatchDisposal?
+
+  @@index([status])
+  @@index([coopId])
+  @@index([warehouseId])
+  @@index([feedProductId])
+  @@index([supplierId])
+  @@index([intakeDate])
+  @@map("lp_batches")
+}
+
+model LpBatchScheduleHistory {
+  id                  Int      @id @default(autoincrement())
+  batchId             Int
+  batch               LpBatch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  oldWeekAdaptStart   Int
+  oldWeekAdaptEnd     Int
+  oldWeekPeakStart    Int
+  oldWeekPeakEnd      Int
+  newWeekAdaptStart   Int
+  newWeekAdaptEnd     Int
+  newWeekPeakStart    Int
+  newWeekPeakEnd      Int
+  oldDailyAmortAmount Decimal  @db.Decimal(18, 2)
+  newDailyAmortAmount Decimal  @db.Decimal(18, 2)
+  reason              String?  @db.Text
+  changedById         Int?
+  createdAt           DateTime @default(now())
+
+  @@index([batchId, createdAt])
+  @@map("lp_batch_schedule_histories")
+}
+
+model LpDailyFarmLog {
+  id                  Int              @id @default(autoincrement())
+  batchId             Int
+  batch               LpBatch          @relation(fields: [batchId], references: [id])
+  logDate             DateTime         @db.Date
+  ageWeeks            Int
+  cyclePhase          String           @db.VarChar(32) // GROWING | ADAPTATION | PEAK_PRODUCTIVE | POST_PEAK
+  livePopulationStart Int
+  mortalityCount      Int              @default(0)
+  cullCount           Int              @default(0)
+  sickCount           Int              @default(0)
+  mortalityReason     String?          @db.Text
+  livePopulationEnd   Int
+  s1GoodEggs          Int              @default(0)
+  s1BrokenEggs        Int              @default(0)
+  s1FeedKg            Decimal          @default(0) @db.Decimal(18, 4)
+  s1SubmittedAt       DateTime?
+  s1SubmittedById     Int?
+  s2GoodEggs          Int              @default(0)
+  s2BrokenEggs        Int              @default(0)
+  s2FeedKg            Decimal          @default(0) @db.Decimal(18, 4)
+  s2SubmittedAt       DateTime?
+  s2SubmittedById     Int?
+  totalGoodEggs       Int              @default(0)
+  totalBrokenEggs     Int              @default(0)
+  totalTrays          Int              @default(0)
+  remainderEggs       Int              @default(0)
+  totalFeedKg         Decimal          @default(0) @db.Decimal(18, 4)
+  feedGramPerBird     Decimal          @default(0) @db.Decimal(18, 4)
+  hdpPct              Decimal          @default(0) @db.Decimal(8, 4)
+  ovkCost             Decimal          @default(0) @db.Decimal(18, 2)
+  ovkProductId        Int?
+  ovkProduct          Product?         @relation("LpDailyLogOvkProduct", fields: [ovkProductId], references: [id], onDelete: SetNull)
+  ovkQty              Decimal?         @db.Decimal(18, 4)
+  ovkNotes            String?          @db.Text
+  careChecklist       Json?
+  notes               String?          @db.Text
+  syncIdempotencyKey  String?          @unique @db.VarChar(128)
+  status              LpDailyLogStatus @default(DRAFT)
+  createdById         Int?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  feedItems LpDailyFeedItem[]
+  sorting   LpWarehouseSorting?
+
+  @@unique([batchId, logDate])
+  @@index([logDate])
+  @@index([status])
+  @@index([batchId, ageWeeks])
+  @@index([ovkProductId])
+  @@map("lp_daily_farm_logs")
+}
+
+model LpWarehouseSorting {
+  id                    Int            @id @default(autoincrement())
+  dailyLogId            Int            @unique
+  dailyLog              LpDailyFarmLog @relation(fields: [dailyLogId], references: [id])
+  batchId               Int
+  batch                 LpBatch        @relation(fields: [batchId], references: [id])
+  warehouseId           Int
+  warehouse             Warehouse      @relation(fields: [warehouseId], references: [id])
+  sortingDate           DateTime       @db.Date
+  kgPerIkat             Decimal        @default(15) @db.Decimal(18, 4)
+  gradeAIkat            Decimal        @default(0) @db.Decimal(18, 4)
+  gradeBIkat            Decimal        @default(0) @db.Decimal(18, 4)
+  gradeAKg              Decimal        @default(0) @db.Decimal(18, 4)
+  gradeBKg              Decimal        @default(0) @db.Decimal(18, 4)
+  totalWeightKg         Decimal        @default(0) @db.Decimal(18, 4)
+  avgGramPerEgg         Decimal        @default(0) @db.Decimal(18, 4)
+  dailyFcr              Decimal        @default(0) @db.Decimal(18, 4)
+  feedUnitCostKg        Decimal        @default(0) @db.Decimal(18, 4)
+  feedCostTotal         Decimal        @default(0) @db.Decimal(18, 2)
+  amortCostApplied      Decimal        @default(0) @db.Decimal(18, 2)
+  ovkCostApplied        Decimal        @default(0) @db.Decimal(18, 2)
+  totalProdCost         Decimal        @default(0) @db.Decimal(18, 2)
+  lockedHppPerKg        Decimal        @default(0) @db.Decimal(18, 4)
+  lockedHppPerIkat      Decimal        @default(0) @db.Decimal(18, 2)
+  lockedHppPerEgg       Decimal        @default(0) @db.Decimal(18, 4)
+  isLocked              Boolean        @default(true)
+  wipJournalEntryId     Int?
+  sortingJournalEntryId Int?
+  notes                 String?        @db.Text
+  lockedById            Int?
+  lockedAt              DateTime       @default(now())
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  @@index([batchId, sortingDate])
+  @@index([warehouseId, sortingDate])
+  @@map("lp_warehouse_sortings")
+}
+
+model LpEggInventoryBalance {
+  id                Int        @id @default(autoincrement())
+  warehouseId       Int
+  warehouse         Warehouse  @relation(fields: [warehouseId], references: [id])
+  gradeType         LpEggGrade
+  qtyKg             Decimal    @default(0) @db.Decimal(18, 4)
+  qtyIkat           Decimal    @default(0) @db.Decimal(18, 4)
+  movingAvgHppPerKg Decimal    @default(0) @db.Decimal(18, 4)
+  totalValue        Decimal    @default(0) @db.Decimal(18, 2)
+  updatedAt         DateTime   @updatedAt
+
+  @@unique([warehouseId, gradeType])
+  @@map("lp_egg_inventory_balances")
+}
+
+model LpEggStockMovement {
+  id           Int        @id @default(autoincrement())
+  warehouseId  Int
+  warehouse    Warehouse  @relation(fields: [warehouseId], references: [id])
+  gradeType    LpEggGrade
+  movementDate DateTime   @db.Date
+  type         String     @db.VarChar(32) // SORTING_IN | DELIVERY_OUT | ADJUSTMENT
+  qtyKg        Decimal    @db.Decimal(18, 4)
+  qtyIkat      Decimal    @db.Decimal(18, 4)
+  unitHppPerKg Decimal    @db.Decimal(18, 4)
+  totalValue   Decimal    @db.Decimal(18, 2)
+  refType      String?    @db.VarChar(64)
+  refId        Int?
+  notes        String?    @db.Text
+  createdById  Int?
+  createdAt    DateTime   @default(now())
+
+  @@index([warehouseId, gradeType, movementDate])
+  @@index([refType, refId])
+  @@map("lp_egg_stock_movements")
+}
+
+model LpFeedBalance {
+  id                 Int       @id @default(autoincrement())
+  warehouseId        Int
+  warehouse          Warehouse @relation(fields: [warehouseId], references: [id])
+  productId          Int
+  product            Product   @relation("LpFeedBalanceProduct", fields: [productId], references: [id])
+  qtyKg              Decimal   @default(0) @db.Decimal(18, 4)
+  movingAvgCostPerKg Decimal   @default(0) @db.Decimal(18, 4)
+  totalValue         Decimal   @default(0) @db.Decimal(18, 2)
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([warehouseId, productId])
+  @@index([productId])
+  @@map("lp_feed_balances")
+}
+
+model LpFeedMovement {
+  id            Int       @id @default(autoincrement())
+  warehouseId   Int
+  warehouse     Warehouse @relation(fields: [warehouseId], references: [id])
+  productId     Int
+  product       Product   @relation("LpFeedMovementProduct", fields: [productId], references: [id])
+  movementDate  DateTime  @db.Date
+  type          String    @db.VarChar(32) // RECEIVING_IN | OPENING_IN | FARM_CONSUMPTION_OUT | ADJUSTMENT
+  qtyKg         Decimal   @db.Decimal(18, 4)
+  unitCostPerKg Decimal   @db.Decimal(18, 4)
+  totalValue    Decimal   @db.Decimal(18, 2)
+  refType       String?   @db.VarChar(64)
+  refId         Int?
+  notes         String?   @db.Text
+  createdById   Int?
+  createdAt     DateTime  @default(now())
+
+  @@index([warehouseId, productId, movementDate])
+  @@index([productId])
+  @@index([refType, refId])
+  @@map("lp_feed_movements")
+}
+
+model LpSalesOrder {
+  id                   Int        @id @default(autoincrement())
+  poNumber             String     @unique @db.VarChar(64)
+  customerId           Int
+  customer             Customer   @relation(fields: [customerId], references: [id])
+  poDate               DateTime   @db.Date
+  pickupWindowDays     Int        @default(10)
+  maxPickupDate        DateTime   @db.Date
+  contractedGradeAIkat Decimal    @default(0) @db.Decimal(18, 4)
+  deliveredGradeAIkat  Decimal    @default(0) @db.Decimal(18, 4)
+  priceGradeAPerKg     Decimal    @default(0) @db.Decimal(18, 2)
+  contractedGradeBIkat Decimal    @default(0) @db.Decimal(18, 4)
+  deliveredGradeBIkat  Decimal    @default(0) @db.Decimal(18, 4)
+  priceGradeBPerKg     Decimal    @default(0) @db.Decimal(18, 2)
+  paymentTermDays      Int        @default(7)
+  status               LpPoStatus @default(OPEN)
+  notes                String?    @db.Text
+  createdById          Int?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  deliveryNotes LpDeliveryNote[]
+
+  @@index([customerId])
+  @@index([poDate])
+  @@index([maxPickupDate])
+  @@index([status])
+  @@map("lp_sales_orders")
+}
+
+model LpDeliveryNote {
+  id                 Int          @id @default(autoincrement())
+  sjNumber           String       @unique @db.VarChar(64)
+  salesOrderId       Int
+  salesOrder         LpSalesOrder @relation(fields: [salesOrderId], references: [id])
+  warehouseId        Int
+  warehouse          Warehouse    @relation(fields: [warehouseId], references: [id])
+  sjDate             DateTime     @db.Date
+  dueDate            DateTime     @db.Date
+  gradeType          LpEggGrade
+  qtyIkat            Decimal      @db.Decimal(18, 4)
+  qtyKg              Decimal      @db.Decimal(18, 4)
+  unitPriceKg        Decimal      @db.Decimal(18, 2)
+  totalInvoiceAmount Decimal      @db.Decimal(18, 2)
+  unitCogsKg         Decimal      @db.Decimal(18, 4)
+  cogsAmount         Decimal      @db.Decimal(18, 2)
+  grossProfit        Decimal      @db.Decimal(18, 2)
+  arStatus           String       @default("UNPAID") @db.VarChar(24) // UNPAID | PARTIAL | PAID
+  invoiceOutId       Int?
+  invoiceOut         InvoiceOut?  @relation(fields: [invoiceOutId], references: [id], onDelete: SetNull)
+  journalEntryId     Int?
+  notes              String?      @db.Text
+  createdById        Int?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([salesOrderId])
+  @@index([warehouseId])
+  @@index([sjDate])
+  @@index([dueDate])
+  @@index([invoiceOutId])
+  @@map("lp_delivery_notes")
+}
+
+model LpBatchDisposal {
+  id                    Int         @id @default(autoincrement())
+  batchId               Int         @unique
+  batch                 LpBatch     @relation(fields: [batchId], references: [id])
+  disposalDate          DateTime    @db.Date
+  disposalWeek          Int
+  customerId            Int?
+  customer              Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  buyerName             String      @db.VarChar(191)
+  actualBirdsSold       Int
+  actualPricePerBird    Decimal     @db.Decimal(18, 2)
+  totalDisposalRevenue  Decimal     @db.Decimal(18, 2)
+  originalAssetCost     Decimal     @db.Decimal(18, 2)
+  totalAccumulatedAmort Decimal     @db.Decimal(18, 2)
+  remainingBookValue    Decimal     @db.Decimal(18, 2)
+  gainLossAmount        Decimal     @db.Decimal(18, 2)
+  settlementMode        String      @default("CASH") @db.VarChar(24) // CASH | RECEIVABLE
+  cashAccountCode       String?     @db.VarChar(32)
+  invoiceOutId          Int?
+  invoiceOut            InvoiceOut? @relation(fields: [invoiceOutId], references: [id], onDelete: SetNull)
+  journalEntryId        Int?
+  notes                 String?     @db.Text
+  createdById           Int?
+  createdAt             DateTime    @default(now())
+
+  @@index([disposalDate])
+  @@index([customerId])
+  @@index([invoiceOutId])
+  @@map("lp_batch_disposals")
+}
+
+model LpBatchDepletionEvent {
+  id                  Int                  @id @default(autoincrement())
+  batchId             Int
+  batch               LpBatch              @relation(fields: [batchId], references: [id])
+  eventDate           DateTime             @db.Date
+  eventType           LpDepletionEventType
+  affectedBirds       Int
+  livePopBefore       Int
+  livePopAfter        Int
+  reason              String               @db.Text
+  grossAssetReduction Decimal              @db.Decimal(18, 2)
+  accumAmortReduction Decimal              @db.Decimal(18, 2)
+  bookValueWrittenOff Decimal              @db.Decimal(18, 2)
+  salePricePerBird    Decimal?             @db.Decimal(18, 2)
+  revenueAmount       Decimal?             @db.Decimal(18, 2)
+  gainLossAmount      Decimal              @default(0) @db.Decimal(18, 2)
+  oldEstSalvageValue  Decimal              @db.Decimal(18, 2)
+  newEstSalvageValue  Decimal              @db.Decimal(18, 2)
+  oldDailyAmort       Decimal              @db.Decimal(18, 2)
+  newDailyAmort       Decimal              @db.Decimal(18, 2)
+  settlementMode      String?              @db.VarChar(24) // CASH | RECEIVABLE
+  cashAccountCode     String?              @db.VarChar(32)
+  customerId          Int?
+  customer            Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  buyerName           String?              @db.VarChar(191)
+  invoiceOutId        Int?
+  invoiceOut          InvoiceOut?          @relation(fields: [invoiceOutId], references: [id], onDelete: SetNull)
+  journalEntryId      Int?
+  createdById         Int?
+  createdAt           DateTime             @default(now())
+
+  @@index([batchId, eventDate])
+  @@index([eventType])
+  @@index([customerId])
+  @@index([invoiceOutId])
+  @@map("lp_batch_depletion_events")
+}
+
+model LpDailyFeedItem {
+  id              Int            @id @default(autoincrement())
+  dailyLogId      Int
+  dailyLog        LpDailyFarmLog @relation(fields: [dailyLogId], references: [id], onDelete: Cascade)
+  session         String         @default("S1") @db.VarChar(16) // S1 | S2 | PAGI | SORE
+  fedAtTime       String?        @db.VarChar(16) // mis. "08:00", "16:00"
+  productId       Int
+  product         Product        @relation("LpDailyFeedItemProduct", fields: [productId], references: [id])
+  inputUnit       String         @default("KG") @db.VarChar(16) // SAK | KG
+  inputQty        Decimal        @db.Decimal(18, 4)
+  weightPerUnitKg Decimal        @default(1) @db.Decimal(18, 4)
+  qtyKg           Decimal        @db.Decimal(18, 4)
+  unitCostPerKg   Decimal        @default(0) @db.Decimal(18, 4)
+  totalCost       Decimal        @default(0) @db.Decimal(18, 2)
+  notes           String?        @db.Text
+  createdAt       DateTime       @default(now())
+
+  @@index([dailyLogId])
+  @@index([productId])
+  @@map("lp_daily_feed_items")
 }

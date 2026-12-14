@@ -37,6 +37,9 @@ import {
   HardDrive,
   FolderOpen,
   Sparkles,
+  Egg,
+  Scale,
+  ShoppingBag,
 } from "lucide-react-native";
 
 export type Role =
@@ -53,6 +56,7 @@ export type Role =
   | "hr"
   | "auditor"
   | "legal"
+  | "kandang"
   | (string & {});
 
 export type ActionCode = "M" | "L" | "C" | "U" | "A" | "P" | "V" | "E";
@@ -73,6 +77,7 @@ export const ALL_MODULE_KEYS = [
   "purchase-requests", "supplier-pos", "shipments", "receiving", "stock", "opname", "damage-reports", "suppliers", "warehouses", "products",
   "invoices", "expenses", "accounting", "reports",
   "hr",
+  "poultry-batches", "poultry-daily-logs", "poultry-sorting", "poultry-sales", "poultry-analytics",
   "dashboard", "calendar", "approvals", "master-data", "users", "archive", "audit-log",
 ] as const;
 
@@ -152,6 +157,7 @@ export const ROLE_LABEL: Record<string, string> = {
   hr: "HR",
   auditor: "Auditor",
   legal: "Legal",
+  kandang: "Admin / Anak Kandang",
 };
 
 export type Row = Record<string, any> & { id: string };
@@ -1271,34 +1277,46 @@ const N = {
   users: { key: "users", label: "Pengguna", href: "/users", icon: UserCog },
   archive: { key: "archive", label: "Arsip", href: "/archive", icon: Archive },
   hr: { key: "hr", label: "Absensi & Penggajian", short: "SDM", href: "/hr", icon: UserCheck },
+  poultryBatches: { key: "poultry-batches", label: "Dashboard & Batch Pullet", short: "Poultry", href: "/poultry", icon: Egg },
+  poultryDailyLogs: { key: "poultry-daily-logs", label: "Panen Kandang (2x/Hr)", short: "Kandang", href: "/poultry/daily-logs", icon: ClipboardList },
+  poultrySorting: { key: "poultry-sorting", label: "Gudang Sortir & HPP", short: "Sortir", href: "/poultry/sorting", icon: Scale },
+  poultrySales: { key: "poultry-sales", label: "PO & SJ Telur B2B", short: "Sales Telur", href: "/poultry/sales", icon: ShoppingBag },
+  poultryAnalytics: { key: "poultry-analytics", label: "Analitik & Afkir W110", short: "Analitik", href: "/poultry/analytics", icon: BarChart3 },
   audit: { key: "audit-log", label: "Log Audit", href: "/audit-log", icon: ScrollText },
 } satisfies Record<string, NavItem>;
 
 export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   super_admin: [
-    N.dashboard, N.calendar, N.approvals, N.leads, N.quotations, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers,
+    N.dashboard, N.calendar, N.approvals,
+    N.poultryBatches, N.poultryDailyLogs, N.poultrySorting, N.poultrySales, N.poultryAnalytics,
+    N.leads, N.quotations, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers,
     N.projects, N.tasks, N.requests, N.supplierPos, N.poClient, N.shipments, N.receiving,
     N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.opname, N.delivery, N.invoices, N.expenses, N.cashAdvances,
     N.accounting, N.damage, N.reports, N.hr, N.master, N.users, N.archive, N.audit,
   ],
-  admin: [N.dashboard, N.calendar, N.approvals, N.users, N.master, N.leads, N.quotations, N.delivery, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.projects, N.requests, N.supplierPos, N.poClient, N.invoices, N.cashAdvances, N.hr, N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.damage, N.reports, N.archive, N.audit],
-  bos: [N.dashboard, N.calendar, N.approvals, N.users, N.master, N.leads, N.quotations, N.delivery, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.projects, N.requests, N.supplierPos, N.poClient, N.invoices, N.cashAdvances, N.accounting, N.hr, N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.damage, N.reports, N.archive, N.audit],
-  sales: [N.dashboard, N.calendar, N.leads, N.quotations, N.poClient, N.delivery, N.invoices, N.damage, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers, N.generalFiles, N.expenses, N.cashAdvances, N.hr, N.master],
+  admin: [N.dashboard, N.calendar, N.approvals, N.poultryBatches, N.poultryDailyLogs, N.poultrySorting, N.poultrySales, N.poultryAnalytics, N.users, N.master, N.leads, N.quotations, N.delivery, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.projects, N.requests, N.supplierPos, N.poClient, N.invoices, N.cashAdvances, N.hr, N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.damage, N.reports, N.archive, N.audit],
+  bos: [N.dashboard, N.calendar, N.approvals, N.poultryBatches, N.poultryDailyLogs, N.poultrySorting, N.poultrySales, N.poultryAnalytics, N.users, N.master, N.leads, N.quotations, N.delivery, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.projects, N.requests, N.supplierPos, N.poClient, N.invoices, N.cashAdvances, N.accounting, N.hr, N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.damage, N.reports, N.archive, N.audit],
+  sales: [N.dashboard, N.calendar, N.poultryBatches, N.poultrySorting, N.poultrySales, N.poultryAnalytics, N.leads, N.quotations, N.poClient, N.delivery, N.invoices, N.damage, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers, N.generalFiles, N.expenses, N.cashAdvances, N.hr, N.master],
   pm: [N.dashboard, N.calendar, N.projects, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.fixedAssets, N.maintenance, N.subscriptions, N.generalFiles, N.requests, N.delivery, N.expenses, N.cashAdvances, N.hr],
   teknisi: [N.dashboard, N.calendar, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.fixedAssets, N.maintenance, N.subscriptions, N.generalFiles, N.myProjects, N.tasks, N.requests, N.delivery, N.expenses, N.cashAdvances, N.hr],
   procurement: [N.dashboard, N.calendar, N.approvals, N.requests, N.supplierPos, N.shipments, N.receiving, N.delivery, N.stockView, N.fixedAssets, N.maintenance, N.subscriptions, N.generalFiles, N.opname, N.damage, N.expenses, N.cashAdvances, N.visitReports, N.maintenanceReports, N.hr, N.master],
-  finance: [N.dashboard, N.calendar, N.approvals, N.requests, N.supplierPos, N.poClient, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.invoices, N.quotations, N.delivery, N.accounting, N.hr, N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.generalFiles, N.expenses, N.cashAdvances, N.opname, N.reports],
-  gudang: [N.dashboard, N.calendar, N.stock, N.fixedAssets, N.maintenance, N.generalFiles, N.receiving, N.delivery, N.opname, N.damage, N.expenses, N.cashAdvances, N.hr, N.master],
+  finance: [N.dashboard, N.calendar, N.approvals, N.poultryBatches, N.poultrySorting, N.poultrySales, N.poultryAnalytics, N.requests, N.supplierPos, N.poClient, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.invoices, N.quotations, N.delivery, N.accounting, N.hr, N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.generalFiles, N.expenses, N.cashAdvances, N.opname, N.reports],
+  gudang: [N.dashboard, N.calendar, N.poultryDailyLogs, N.poultrySorting, N.poultrySales, N.stock, N.fixedAssets, N.maintenance, N.generalFiles, N.receiving, N.delivery, N.opname, N.damage, N.expenses, N.cashAdvances, N.hr, N.master],
   se: [N.dashboard, N.calendar, N.myProjects, N.tasks, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.fixedAssets, N.maintenance, N.subscriptions, N.generalFiles, N.delivery, N.expenses, N.cashAdvances, N.hr],
   hr: [N.dashboard, N.calendar, N.hr, N.users, N.fixedAssets, N.generalFiles, N.expenses, N.cashAdvances, N.visitReports, N.maintenanceReports, N.pocReports, N.requests],
   auditor: [
-    N.dashboard, N.calendar, N.approvals, N.leads, N.quotations, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers,
+    N.dashboard, N.calendar, N.approvals,
+    N.poultryBatches, N.poultryDailyLogs, N.poultrySorting, N.poultrySales, N.poultryAnalytics,
+    N.leads, N.quotations, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers,
     N.projects, N.tasks, N.requests, N.supplierPos, N.poClient, N.shipments, N.receiving,
     N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.opname, N.delivery, N.invoices, N.expenses, N.cashAdvances,
     N.accounting, N.damage, N.reports, N.hr, N.master, N.users, N.archive, N.audit,
   ],
   legal: [
     N.dashboard, N.calendar, N.approvals, N.contracts, N.fileManagement, N.generalFiles, N.subscriptions, N.fixedAssets, N.maintenance, N.customers, N.projects, N.quotations, N.poClient, N.expenses, N.cashAdvances, N.hr, N.reports, N.archive,
+  ],
+  kandang: [
+    N.dashboard, N.poultryBatches, N.poultryDailyLogs, N.calendar, N.expenses, N.cashAdvances, N.hr, N.generalFiles,
   ],
 };
 
@@ -1308,7 +1326,9 @@ const ALL_NAV_ORDERED: NavItem[] = [
   N.dashboard, N.aiAssistant, N.calendar, N.approvals, N.leads, N.quotations, N.surveys, N.pocReports, N.visitReports, N.maintenanceReports, N.customers,
   N.projects, N.tasks, N.requests, N.supplierPos, N.poClient, N.shipments, N.receiving,
   N.stock, N.fixedAssets, N.maintenance, N.subscriptions, N.contracts, N.fileManagement, N.generalFiles, N.opname, N.delivery, N.invoices, N.expenses, N.cashAdvances,
-  N.accounting, N.damage, N.reports, N.hr, N.master, N.users, N.archive, N.audit,
+  N.accounting, N.damage, N.reports, N.hr,
+  N.poultryBatches, N.poultryDailyLogs, N.poultrySorting, N.poultrySales, N.poultryAnalytics,
+  N.master, N.users, N.archive, N.audit,
 ];
 
 const CLIENT_MODULE_ALIASES: Record<string, string[]> = {
@@ -1361,6 +1381,11 @@ const CLIENT_MODULE_ALIASES: Record<string, string[]> = {
   "general-files": ["general-files", "generalFiles", "drive"],
   stock: ["stock", "products", "serials", "movements", "warehouses"],
   shipments: ["shipments", "supplier-pos", "supplier_pos"],
+  "poultry-batches": ["poultry-batches", "poultryBatches", "poultry"],
+  "poultry-daily-logs": ["poultry-daily-logs", "poultryDailyLogs"],
+  "poultry-sorting": ["poultry-sorting", "poultrySorting"],
+  "poultry-sales": ["poultry-sales", "poultrySales"],
+  "poultry-analytics": ["poultry-analytics", "poultryAnalytics"],
 };
 
 let CLIENT_DYNAMIC_ROLES: RoleDef[] = [...DEFAULT_SYSTEM_ROLES];
@@ -1393,6 +1418,11 @@ export const PERMISSION_ALIAS_TO_UI_KEY: Record<string, string> = {
   masterData: "master-data",
   settings: "master-data",
   poClient: "po-client",
+  poultryBatches: "poultry-batches",
+  poultryDailyLogs: "poultry-daily-logs",
+  poultrySorting: "poultry-sorting",
+  poultrySales: "poultry-sales",
+  poultryAnalytics: "poultry-analytics",
 };
 
 /** Normalisasi tabel izin (nilai string "MLC" atau array) -> ActionCode[]; modul kosong dipertahankan sebagai []. */
