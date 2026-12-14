@@ -28,7 +28,9 @@ import {
   enqueueOfflineDailyLog,
   flushOfflineDailyLogQueue,
   generateSyncKey,
+  getOfflineDailyLogContextCache,
   getOfflineDailyLogQueue,
+  saveOfflineDailyLogContextCache,
   type OfflineDailyLogEntry,
 } from "./offline-queue";
 import {
@@ -76,6 +78,7 @@ export function PoultryDailyLogScreen() {
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
   const [logs, setLogs] = React.useState<LpDailyFarmLog[]>([]);
   const [queue, setQueue] = React.useState<OfflineDailyLogEntry[]>([]);
+  const [usingOfflineCache, setUsingOfflineCache] = React.useState(false);
   const [syncing, setSyncing] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -106,6 +109,7 @@ export function PoultryDailyLogScreen() {
       const active = (Array.isArray(bRes) ? bRes : []).filter((b: LpBatch) => b.status === "ACTIVE");
       setBatches(active);
       setQueue(qRes);
+      setUsingOfflineCache(false);
       const targetBatchId = selectedBatchId ?? active[0]?.id ?? null;
       if (targetBatchId && !selectedBatchId) {
         setSelectedBatchId(targetBatchId);
@@ -116,12 +120,39 @@ export function PoultryDailyLogScreen() {
           poultryApi.listDailyLogs({ batchId: targetBatchId }),
           poultryApi.getInventory(targetBatch?.warehouseId).catch(() => null),
         ]);
-        setLogs(Array.isArray(logRes) ? logRes : []);
+        const logList = Array.isArray(logRes) ? logRes : [];
+        setLogs(logList);
         setInventory(invRes);
+        await saveOfflineDailyLogContextCache({
+          batches: active,
+          warehouseId: targetBatch?.warehouseId,
+          inventory: invRes,
+          batchId: targetBatchId,
+          logs: logList,
+        });
+      } else {
+        await saveOfflineDailyLogContextCache({ batches: active });
       }
     } catch {
-      const qRes = await getOfflineDailyLogQueue();
+      const [qRes, cached] = await Promise.all([
+        getOfflineDailyLogQueue(),
+        getOfflineDailyLogContextCache(),
+      ]);
       setQueue(qRes);
+      if (cached && cached.batches.length > 0) {
+        setUsingOfflineCache(true);
+        setBatches(cached.batches);
+        const targetBatchId = selectedBatchId ?? cached.batches[0]?.id ?? null;
+        if (targetBatchId && !selectedBatchId) {
+          setSelectedBatchId(targetBatchId);
+        }
+        if (targetBatchId) {
+          const targetBatch = cached.batches.find((b) => b.id === targetBatchId);
+          const whKey = targetBatch?.warehouseId ? String(targetBatch.warehouseId) : "";
+          setInventory(whKey ? (cached.inventoriesByWarehouse[whKey] ?? null) : null);
+          setLogs(cached.logsByBatch[String(targetBatchId)] ?? []);
+        }
+      }
     }
   }, [selectedBatchId]);
 
@@ -353,6 +384,16 @@ export function PoultryDailyLogScreen() {
         subtitle="Ikuti 4 langkah mudah di bawah ini. Bisa dipakai walau sinyal di kandang sedang susah."
         onRefresh={() => void loadData()}
       />
+
+      {/* Banner Mode Offline Cache */}
+      {usingOfflineCache ? (
+        <View className="rounded-2xl border border-border/80 bg-muted/60 p-3 flex-row items-center gap-2.5">
+          <CloudOff size={18} color="#64748B" />
+          <Text className="text-xs text-muted-foreground flex-1">
+            Mode Offline aktif — memakai daftar kandang &amp; stok pakan terakhir tersimpan di perangkat. Input tetap bisa diisi dan akan dikirim otomatis saat internet kembali.
+          </Text>
+        </View>
+      ) : null}
 
       {/* Banner Offline-First Queue */}
       {queue.length > 0 ? (

@@ -1,8 +1,17 @@
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isNetworkError, poultryApi } from "@/services/api";
+import type { LpBatch, LpDailyFarmLog, LpInventorySnapshot } from "./types";
 
 const STORAGE_KEY = "akuntra_poultry_daily_log_offline_queue_v1";
+const CONTEXT_CACHE_KEY = "akuntra_poultry_daily_log_context_cache_v1";
+
+export interface OfflineDailyLogContextCache {
+  cachedAt: string;
+  batches: LpBatch[];
+  inventoriesByWarehouse: Record<string, LpInventorySnapshot>;
+  logsByBatch: Record<string, LpDailyFarmLog[]>;
+}
 
 export interface OfflineDailyLogEntry {
   idempotencyKey: string;
@@ -13,21 +22,70 @@ export interface OfflineDailyLogEntry {
   lastError?: string;
 }
 
-async function readRaw(): Promise<string | null> {
+async function readKey(key: string): Promise<string | null> {
   if (Platform.OS === "web") {
     if (typeof window === "undefined" || !window.localStorage) return null;
-    return window.localStorage.getItem(STORAGE_KEY);
+    return window.localStorage.getItem(key);
   }
-  return AsyncStorage.getItem(STORAGE_KEY);
+  return AsyncStorage.getItem(key);
+}
+
+async function writeKey(key: string, val: string): Promise<void> {
+  if (Platform.OS === "web") {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(key, val);
+    return;
+  }
+  await AsyncStorage.setItem(key, val);
+}
+
+async function readRaw(): Promise<string | null> {
+  return readKey(STORAGE_KEY);
 }
 
 async function writeRaw(val: string): Promise<void> {
-  if (Platform.OS === "web") {
-    if (typeof window === "undefined" || !window.localStorage) return;
-    window.localStorage.setItem(STORAGE_KEY, val);
-    return;
+  await writeKey(STORAGE_KEY, val);
+}
+
+export async function getOfflineDailyLogContextCache(): Promise<OfflineDailyLogContextCache | null> {
+  try {
+    const raw = await readKey(CONTEXT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.batches)) return null;
+    return parsed as OfflineDailyLogContextCache;
+  } catch {
+    return null;
   }
-  await AsyncStorage.setItem(STORAGE_KEY, val);
+}
+
+export async function saveOfflineDailyLogContextCache(params: {
+  batches: LpBatch[];
+  warehouseId?: number | null;
+  inventory?: LpInventorySnapshot | null;
+  batchId?: number | null;
+  logs?: LpDailyFarmLog[];
+}): Promise<void> {
+  try {
+    const prev = await getOfflineDailyLogContextCache();
+    const inventoriesByWarehouse = { ...(prev?.inventoriesByWarehouse ?? {}) };
+    if (params.warehouseId && params.inventory) {
+      inventoriesByWarehouse[String(params.warehouseId)] = params.inventory;
+    }
+    const logsByBatch = { ...(prev?.logsByBatch ?? {}) };
+    if (params.batchId && Array.isArray(params.logs)) {
+      logsByBatch[String(params.batchId)] = params.logs.slice(0, 15);
+    }
+    const next: OfflineDailyLogContextCache = {
+      cachedAt: new Date().toISOString(),
+      batches: params.batches,
+      inventoriesByWarehouse,
+      logsByBatch,
+    };
+    await writeKey(CONTEXT_CACHE_KEY, JSON.stringify(next));
+  } catch {
+    // Abaikan error penyimpanan lokal agar tidak mengganggu alur utama
+  }
 }
 
 export function generateSyncKey(batchId: number, logDate: string): string {

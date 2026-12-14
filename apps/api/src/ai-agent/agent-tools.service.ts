@@ -696,7 +696,7 @@ export class AgentToolsService {
         function: {
           name: "get_poultry_summary",
           description:
-            "Ringkasan performa peternakan ayam layer (Layer Poultry): daftar batch aktif, strain, umur minggu, populasi hidup, HDP%, FCR, HPP/Kg (bila berhak), stok telur Grade A/B, serta estimasi sisa hari stok pakan (daysOfFeedLeft).",
+            "Ringkasan lengkap seluruh modul peternakan ayam layer (Layer Poultry): daftar batch aktif & selesai, strain, umur minggu, populasi hidup, mortalitas kumulatif, HDP%, FCR, gr/butir, HPP/Kg (bila berhak), stok telur Grade A/B, sisa hari stok pakan, antrean laporan kandang belum ditimbang, ringkasan PO & Surat Jalan B2B, serta Laba Rugi 1 Siklus.",
           parameters: {
             type: "object",
             properties: {
@@ -1401,30 +1401,54 @@ export class AgentToolsService {
         }
         const filterCode = str("batchCode")?.toUpperCase();
         const canSeePrice = can(role, "poultryBatches", "P");
-        const [batches, eggBalances, feedBalances] = await Promise.all([
-          this.prisma.main.lpBatch.findMany({
-            where: {
-              status: "ACTIVE",
-              ...(filterCode ? { batchCode: { contains: filterCode } } : {}),
-            },
-            include: {
-              dailyLogs: { orderBy: { logDate: "desc" }, take: 14 },
-              sortings: { orderBy: { sortingDate: "desc" }, take: 7 },
-            },
-            orderBy: { intakeDate: "desc" },
-            take: 10,
-          }),
-          this.prisma.main.lpEggInventoryBalance.findMany(),
-          this.prisma.main.lpFeedBalance.findMany({
-            include: { product: { select: { name: true, poultryItemType: true } } },
-          }),
-        ]);
+        const canSales = this.canLicensed(role, "poultrySales", "L");
+        const canAnalyticsPrice = can(role, "poultryAnalytics", "P");
+        const [batches, eggBalances, feedBalances, pendingSortCount, salesOrders, deliveryNotes] =
+          await Promise.all([
+            this.prisma.main.lpBatch.findMany({
+              where: {
+                ...(filterCode ? { batchCode: { contains: filterCode } } : {}),
+              },
+              include: {
+                dailyLogs: { orderBy: { logDate: "desc" }, take: 30 },
+                sortings: { orderBy: { sortingDate: "desc" }, take: 30 },
+                depletionEvents: { orderBy: { eventDate: "desc" }, take: 10 },
+                disposal: true,
+              },
+              orderBy: [{ status: "asc" }, { intakeDate: "desc" }],
+              take: 10,
+            }),
+            this.prisma.main.lpEggInventoryBalance.findMany(),
+            this.prisma.main.lpFeedBalance.findMany({
+              include: { product: { select: { name: true, poultryItemType: true } } },
+            }),
+            this.prisma.main.lpDailyFarmLog.count({ where: { status: "SUBMITTED" } }),
+            canSales
+              ? this.prisma.main.lpSalesOrder.findMany({
+                  include: { customer: { select: { name: true } } },
+                  orderBy: { poDate: "desc" },
+                  take: 10,
+                })
+              : Promise.resolve([]),
+            canSales
+              ? this.prisma.main.lpDeliveryNote.findMany({
+                  include: {
+                    salesOrder: {
+                      select: { poNumber: true, customer: { select: { name: true } } },
+                    },
+                  },
+                  orderBy: { sjDate: "desc" },
+                  take: 15,
+                })
+              : Promise.resolve([]),
+          ]);
 
-        const totalFeedStockKg = Math.round(
-          feedBalances
-            .filter((f) => f.product?.poultryItemType !== "OVK")
-            .reduce((s, f) => s + Number(f.qtyKg), 0) * 100,
-        ) / 100;
+        const totalFeedStockKg =
+          Math.round(
+            feedBalances
+              .filter((f) => f.product?.poultryItemType !== "OVK")
+              .reduce((s, f) => s + Number(f.qtyKg), 0) * 100,
+          ) / 100;
 
         const batchSummaries = batches.map((b) => {
           const latestLog = b.dailyLogs[0];
@@ -1435,14 +1459,29 @@ export class AgentToolsService {
               : 0;
           const daysOfFeedLeft =
             avgDailyFeed > 0 ? Math.round((totalFeedStockKg / avgDailyFeed) * 10) / 10 : null;
+          const totalMortalityRecent = b.dailyLogs.reduce((s, l) => s + l.mortalityCount, 0);
+          const growingCostRecent = Math.round(
+            b.sortings
+              .filter((x) => Number(x.totalWeightKg) <= 0)
+              .reduce((s, x) => s + Number(x.totalProdCost), 0),
+          );
+          const mortalityLossRecent = Math.round(
+            b.depletionEvents
+              .filter((e) => e.eventType === "ABNORMAL_MORTALITY")
+              .reduce((s, e) => s + Number(e.bookValueWrittenOff), 0),
+          );
           return {
             batchCode: b.batchCode,
+            status: b.status,
             strainType: b.strainType,
             coopName: b.coopName,
             ageWeeks: latestLog?.ageWeeks ?? b.weekIntake,
             cyclePhase: latestLog?.cyclePhase ?? "GROWING",
             initPopulation: b.initPopulation,
             livePopulation: b.livePopulation,
+            mortalityLoggedRecent: totalMortalityRecent,
+            latestLogDate: latestLog ? latestLog.logDate.toISOString().slice(0, 10) : null,
+            latestGoodEggs: latestLog?.totalGoodEggs ?? 0,
             latestHdpPct: latestLog ? Number(latestLog.hdpPct) : 0,
             latestFcr: latestSort ? Number(latestSort.dailyFcr) : 0,
             latestGramPerEgg: latestSort ? Number(latestSort.avgGramPerEgg) : 0,
@@ -1452,16 +1491,35 @@ export class AgentToolsService {
                   dailyAmortAmount: Number(b.dailyAmortAmount),
                   latestHppPerKg: latestSort ? Number(latestSort.lockedHppPerKg) : 0,
                   latestHppPerIkat: latestSort ? Number(latestSort.lockedHppPerIkat) : 0,
+                  growingPeriodCostRecent: growingCostRecent,
+                  mortalityLossRecent,
+                  finalAfkirGainLoss: b.disposal ? Number(b.disposal.gainLossAmount) : null,
                 }
               : {}),
           };
         });
 
+        const totalEggRevenue = canAnalyticsPrice
+          ? Math.round(deliveryNotes.reduce((s, d) => s + Number(d.totalInvoiceAmount), 0))
+          : undefined;
+        const totalEggCogs = canAnalyticsPrice
+          ? Math.round(deliveryNotes.reduce((s, d) => s + Number(d.cogsAmount), 0))
+          : undefined;
+        const arOutstanding = canAnalyticsPrice
+          ? Math.round(
+              deliveryNotes
+                .filter((d) => d.arStatus !== "PAID")
+                .reduce((s, d) => s + Number(d.totalInvoiceAmount), 0),
+            )
+          : undefined;
+
         return {
           label: "Ringkasan Peternakan Layer Poultry",
           allowed: true,
           data: {
-            activeBatchCount: batchSummaries.length,
+            activeBatchCount: batchSummaries.filter((b) => b.status === "ACTIVE").length,
+            totalBatchCount: batchSummaries.length,
+            pendingSortingLogsCount: pendingSortCount,
             batches: batchSummaries,
             eggInventory: eggBalances.map((e) => ({
               grade: e.gradeType,
@@ -1470,6 +1528,31 @@ export class AgentToolsService {
               ...(canSeePrice ? { movingAvgHppPerKg: Number(e.movingAvgHppPerKg) } : {}),
             })),
             totalFeedStockKg,
+            ...(canSales
+              ? {
+                  salesSummary: {
+                    recentPoCount: salesOrders.length,
+                    openPoCount: salesOrders.filter((p) => p.status !== "COMPLETED").length,
+                    recentDeliveryCount: deliveryNotes.length,
+                    ...(canAnalyticsPrice
+                      ? {
+                          recentEggSalesRevenue: totalEggRevenue,
+                          recentEggCogs: totalEggCogs,
+                          arOutstanding,
+                        }
+                      : {}),
+                    recentOrders: salesOrders.slice(0, 5).map((p) => ({
+                      poNumber: p.poNumber,
+                      customer: p.customer?.name ?? "-",
+                      status: p.status,
+                      deliveredGradeAIkat: Number(p.deliveredGradeAIkat),
+                      contractedGradeAIkat: Number(p.contractedGradeAIkat),
+                      deliveredGradeBIkat: Number(p.deliveredGradeBIkat),
+                      contractedGradeBIkat: Number(p.contractedGradeBIkat),
+                    })),
+                  },
+                }
+              : {}),
           },
         };
       }

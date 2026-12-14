@@ -937,6 +937,10 @@ export class AiAgentService {
       navLinks.push("`[Cek Stok](/stock)`");
     }
     navLinks.push("`[Buka Persetujuan](/approvals)`");
+    if (!this.entitlements || this.entitlements.isEnabled("layer_poultry")) {
+      navLinks.push("`[Peternakan Layer](/poultry)`");
+      navLinks.push("`[Analitik & Laba Rugi Siklus](/poultry/analytics)`");
+    }
     if (!this.entitlements || this.entitlements.isEnabled("crm")) {
       navLinks.push("`[Lihat Prospek](/leads)`");
     }
