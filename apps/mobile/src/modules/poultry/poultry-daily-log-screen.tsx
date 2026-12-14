@@ -3,7 +3,6 @@ import { AppState, Platform, Pressable, View } from "react-native";
 import {
   AlertTriangle,
   CheckSquare,
-  ClipboardList,
   CloudOff,
   Plus,
   RefreshCw,
@@ -31,6 +30,13 @@ import {
   getOfflineDailyLogQueue,
   type OfflineDailyLogEntry,
 } from "./offline-queue";
+import {
+  BigChoiceCard,
+  PoultryStepBar,
+  SummaryRow,
+  WizardFooterNav,
+  type WizardStepDef,
+} from "./poultry-ui";
 import { DEFAULT_CARE_CHECKLIST, num, todayWibIsoClient } from "./poultry-utils";
 import type { CareChecklistItem, LpBatch, LpDailyFarmLog, LpInventorySnapshot } from "./types";
 
@@ -43,8 +49,28 @@ interface FeedRowDraft {
   inputQty: string;
 }
 
+const DAILY_STEPS: WizardStepDef[] = [
+  {
+    title: "1. Kandang",
+    hint: "Pilih kandang yang mau dicatat hari ini, lalu pastikan tanggalnya sudah benar.",
+  },
+  {
+    title: "2. Telur",
+    hint: "Masukkan jumlah telur utuh dan retak dari panen pagi (10:00) dan sore (16:00). Jika ayam belum bertelur, biarkan 0.",
+  },
+  {
+    title: "3. Pakan",
+    hint: "Tekan tombol tambah pakan pagi/sore sesuai yang diambil dari gudang. Sistem otomatis mengecek sisa stok.",
+  },
+  {
+    title: "4. Perawatan",
+    hint: "Catat ayam mati/sakit, centang pekerjaan perawatan kandang, lalu cek ringkasan sebelum disimpan.",
+  },
+];
+
 export function PoultryDailyLogScreen() {
   const { toast } = useApp();
+  const [step, setStep] = React.useState(0);
   const [batches, setBatches] = React.useState<LpBatch[]>([]);
   const [selectedBatchId, setSelectedBatchId] = React.useState<number | null>(null);
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
@@ -99,21 +125,24 @@ export function PoultryDailyLogScreen() {
     }
   }, [selectedBatchId]);
 
-  const handleFlushQueue = React.useCallback(async (silent = false) => {
-    setSyncing(true);
-    try {
-      const res = await flushOfflineDailyLogQueue();
-      setQueue(res.remaining);
-      if (res.syncedCount > 0) {
-        toast(`${res.syncedCount} laporan offline berhasil disinkronkan ke server.`);
-        void loadData();
-      } else if (!silent && res.remaining.length > 0) {
-        toast("Masih offline atau ada laporan dengan catatan validasi.");
+  const handleFlushQueue = React.useCallback(
+    async (silent = false) => {
+      setSyncing(true);
+      try {
+        const res = await flushOfflineDailyLogQueue();
+        setQueue(res.remaining);
+        if (res.syncedCount > 0) {
+          toast(`${res.syncedCount} laporan offline berhasil dikirim ke server.`);
+          void loadData();
+        } else if (!silent && res.remaining.length > 0) {
+          toast("Belum tersambung internet atau ada laporan yang perlu dicek.");
+        }
+      } finally {
+        setSyncing(false);
       }
-    } finally {
-      setSyncing(false);
-    }
-  }, [loadData, toast]);
+    },
+    [loadData, toast],
+  );
 
   React.useEffect(() => {
     const t = setTimeout(() => {
@@ -122,7 +151,7 @@ export function PoultryDailyLogScreen() {
     return () => clearTimeout(t);
   }, [loadData]);
 
-  // Auto-sync ketika online kembali (Web: online event, Native: AppState active)
+  // Auto-sync ketika sinyal kembali
   React.useEffect(() => {
     if (Platform.OS === "web" && typeof window !== "undefined") {
       const onOnline = () => void handleFlushQueue(true);
@@ -141,9 +170,10 @@ export function PoultryDailyLogScreen() {
     [inventory],
   );
 
-  // Live Preview Metrik Kandang
+  // Hitungan Otomatis Real-Time
   const livePop = selectedBatch?.livePopulation ?? 0;
   const totalGoodEggs = Math.max(0, Math.round(num(s1GoodEggs)) + Math.round(num(s2GoodEggs)));
+  const totalBrokenEggs = Math.max(0, Math.round(num(s1BrokenEggs)) + Math.round(num(s2BrokenEggs)));
   const totalTrays = Math.floor(totalGoodEggs / 30);
   const remainderEggs = totalGoodEggs % 30;
   const hdpPct = livePop > 0 ? (totalGoodEggs / livePop) * 100 : 0;
@@ -161,11 +191,12 @@ export function PoultryDailyLogScreen() {
   const feedOverAlert = feedGramPerBird > 130;
   const feedUnderAlert = feedGramPerBird > 0 && feedGramPerBird < 95;
   const mortalityAlert = Math.round(num(mortalityCount)) > 5;
+  const checkedCareCount = careChecklist.filter((c) => c.done).length;
 
   const addFeedRow = (session: "PAGI" | "SORE") => {
     const firstProd = feedBalances[0]?.productId ?? selectedBatch?.feedProductId ?? 0;
     if (!firstProd) {
-      toast("Belum ada stok pakan di gudang batch ini. Lakukan penerimaan PO pakan dulu.");
+      toast("Stok pakan di gudang masih kosong. Terima kiriman pakan dulu di menu Penerimaan Barang.");
       return;
     }
     setFeedRows((prev) => [
@@ -187,9 +218,61 @@ export function PoultryDailyLogScreen() {
     );
   };
 
+  const handleNext = () => {
+    if (step === 0) {
+      if (!selectedBatch) {
+        toast("Pilih dulu kandang yang mau dicatat.");
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate.trim())) {
+        toast("Format tanggal harus TTTT-BB-HH (contoh: 2026-07-15).");
+        return;
+      }
+      setStep(1);
+      return;
+    }
+
+    if (step === 1) {
+      if (
+        num(s1GoodEggs) < 0 ||
+        num(s1BrokenEggs) < 0 ||
+        num(s2GoodEggs) < 0 ||
+        num(s2BrokenEggs) < 0
+      ) {
+        toast("Jumlah telur tidak boleh minus.");
+        return;
+      }
+      setStep(2);
+      return;
+    }
+
+    if (step === 2) {
+      // Validasi agar pemakaian pakan tidak melebihi stok gudang
+      const usedPerSku = new Map<number, number>();
+      for (const row of feedRows) {
+        const bal = feedBalances.find((f) => f.productId === row.productId);
+        const wPerSak = Number(bal?.product?.weightPerUnitKg ?? 50) || 50;
+        const qty = Math.max(0, num(row.inputQty));
+        const kg = row.inputUnit === "SAK" ? qty * wPerSak : qty;
+        usedPerSku.set(row.productId, (usedPerSku.get(row.productId) ?? 0) + kg);
+      }
+      for (const [prodId, usedKg] of usedPerSku.entries()) {
+        const bal = feedBalances.find((f) => f.productId === prodId);
+        if (bal && usedKg > Number(bal.qtyKg) + 0.0001) {
+          const nama = bal.product?.name || `Pakan #${prodId}`;
+          toast(
+            `Stok ${nama} di gudang tinggal ${fmtNum(Number(bal.qtyKg))} Kg, tidak cukup untuk ${fmtNum(usedKg)} Kg.`,
+          );
+          return;
+        }
+      }
+      setStep(3);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!selectedBatch) {
-      toast("Pilih batch kandang terlebih dahulu.");
+      toast("Pilih kandang terlebih dahulu.");
       return;
     }
     const idempKey = generateSyncKey(selectedBatch.id, logDate);
@@ -226,9 +309,22 @@ export function PoultryDailyLogScreen() {
       const res = await poultryApi.upsertDailyLog(payload);
       toast(
         res?.warnings?.length
-          ? `Tersimpan dengan peringatan: ${res.warnings[0]}`
-          : "Laporan harian kandang berhasil disimpan.",
+          ? `Laporan tersimpan. Catatan: ${res.warnings[0]}`
+          : "Laporan harian kandang berhasil disimpan!",
       );
+      setStep(0);
+      setFeedRows([]);
+      setS1GoodEggs("0");
+      setS1BrokenEggs("0");
+      setS2GoodEggs("0");
+      setS2BrokenEggs("0");
+      setMortalityCount("0");
+      setCullCount("0");
+      setSickCount("0");
+      setMortalityReason("");
+      setOvkCost("0");
+      setOvkNotes("");
+      setNotes("");
       void loadData();
     } catch (err: any) {
       if (isNetworkError(err)) {
@@ -240,7 +336,8 @@ export function PoultryDailyLogScreen() {
           payload,
         });
         setQueue(nextQ);
-        toast("Tersimpan lokal (offline). Akan disinkronkan otomatis saat sinyal kembali.");
+        toast("Tidak ada sinyal. Laporan disimpan di HP dan akan terkirim otomatis saat sinyal ada.");
+        setStep(0);
       } else {
         toast(err?.message || "Gagal menyimpan laporan harian.");
       }
@@ -252,8 +349,8 @@ export function PoultryDailyLogScreen() {
   return (
     <View className="gap-4 pb-8">
       <PageHeader
-        title="Pencatatan Harian Kandang (2x/Hari)"
-        subtitle="Input panen Sesi 10:00 & 16:00, pemberian pakan multi-SKU (Sak/Kg), kesehatan ayam & checklist perawatan."
+        title="Catat Panen, Pakan & Perawatan Kandang"
+        subtitle="Ikuti 4 langkah mudah di bawah ini. Bisa dipakai walau sinyal di kandang sedang susah."
         onRefresh={() => void loadData()}
       />
 
@@ -261,315 +358,509 @@ export function PoultryDailyLogScreen() {
       {queue.length > 0 ? (
         <View className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex-row flex-wrap items-center justify-between gap-3">
           <View className="flex-row items-center gap-2.5 flex-1 min-w-[200px]">
-            <CloudOff size={20} color="#F2B63C" />
+            <CloudOff size={22} color="#F2B63C" />
             <View className="flex-1 min-w-0">
-              <Text className="text-sm font-semibold text-foreground">
-                {queue.length} laporan menunggu sinkronisasi offline
+              <Text className="text-base font-bold text-foreground">
+                {queue.length} laporan tersimpan di HP (belum terkirim)
               </Text>
               <Text className="text-xs text-muted-foreground">
                 {queue[0]?.lastError
                   ? `Catatan: ${queue[0].lastError}`
-                  : "Data aman tersimpan di perangkat dan akan dikirim otomatis saat online."}
+                  : "Data aman. Akan terkirim otomatis saat internet tersambung."}
               </Text>
             </View>
           </View>
           <Button size="sm" disabled={syncing} onPress={() => void handleFlushQueue(false)}>
             <RefreshCw size={14} color="#FFFFFF" />
-            <Text>{syncing ? "Menyinkronkan..." : "Sinkronkan Sekarang"}</Text>
+            <Text>{syncing ? "Mengirim..." : "Kirim Sekarang"}</Text>
           </Button>
         </View>
       ) : null}
 
-      {/* Pilih Batch & Tanggal */}
-      <Panel title="1. Pilih Kandang / Batch & Tanggal" icon={ClipboardList}>
-        <View className="gap-3">
-          <View className="flex-row flex-wrap gap-2">
-            {batches.map((b) => (
-              <Chip
-                key={b.id}
-                label={`${b.batchCode} · ${b.coopName} (${fmtNum(b.livePopulation)} ekor)`}
-                active={selectedBatchId === b.id}
-                onPress={() => setSelectedBatchId(b.id)}
+      {/* Stepper 4 Langkah */}
+      <PoultryStepBar steps={DAILY_STEPS} current={step} onStepPress={(idx) => setStep(idx)} />
+
+      {/* LANGKAH 1: PILIH KANDANG & TANGGAL */}
+      {step === 0 ? (
+        <Panel title="Langkah 1: Pilih Kandang & Tanggal">
+          <View className="gap-4">
+            {batches.length === 0 ? (
+              <EmptyState
+                title="Belum ada kelompok ayam aktif"
+                text="Minta admin menambahkan ayam baru terlebih dahulu di menu Peternakan."
               />
-            ))}
-          </View>
-          <FormField label="Tanggal Pencatatan (WIB · YYYY-MM-DD)" required>
-            <Input value={logDate} onChangeText={setLogDate} placeholder="2026-07-15" className="max-w-xs" />
-          </FormField>
-        </View>
-      </Panel>
-
-      {/* Panen Telur 2x Sehari */}
-      <Panel
-        title="2. Panen Telur 2x Sehari (Sesi 10:00 & 16:00)"
-        subtitle={`Live: ${fmtNum(totalGoodEggs)} butir = ${totalTrays} Tray + ${remainderEggs} Butir · HDP ${hdpPct.toFixed(1)}%`}
-      >
-        <View className="gap-3">
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[150px] rounded-xl border border-border/70 bg-background/50 p-3 gap-2">
-              <Text className="text-sm font-semibold text-primary">Sesi Pagi (10:00)</Text>
-              <FormField label="Telur Utuh (Butir)">
-                <Input value={s1GoodEggs} onChangeText={setS1GoodEggs} keyboardType="numeric" />
-              </FormField>
-              <FormField label="Telur Retak (Butir)">
-                <Input value={s1BrokenEggs} onChangeText={setS1BrokenEggs} keyboardType="numeric" />
-              </FormField>
-            </View>
-            <View className="flex-1 min-w-[150px] rounded-xl border border-border/70 bg-background/50 p-3 gap-2">
-              <Text className="text-sm font-semibold text-primary">Sesi Sore (16:00)</Text>
-              <FormField label="Telur Utuh (Butir)">
-                <Input value={s2GoodEggs} onChangeText={setS2GoodEggs} keyboardType="numeric" />
-              </FormField>
-              <FormField label="Telur Retak (Butir)">
-                <Input value={s2BrokenEggs} onChangeText={setS2BrokenEggs} keyboardType="numeric" />
-              </FormField>
-            </View>
-          </View>
-        </View>
-      </Panel>
-
-      {/* Pemberian Pakan Multi-SKU (Sak <-> Kg) + Stock Lock */}
-      <Panel
-        title="3. Pemberian Pakan dari Inventory (Sak ↔ Kg)"
-        subtitle={`Total Pakan: ${totalFeedKg.toFixed(2)} Kg · ${feedGramPerBird.toFixed(1)} gr/ekor`}
-        right={
-          <View className="flex-row flex-wrap gap-2">
-            <Button size="sm" variant="outline" onPress={() => addFeedRow("PAGI")}>
-              <Plus size={14} />
-              <Text>Pakan Pagi (08:00)</Text>
-            </Button>
-            <Button size="sm" variant="outline" onPress={() => addFeedRow("SORE")}>
-              <Plus size={14} />
-              <Text>Pakan Sore (16:00)</Text>
-            </Button>
-          </View>
-        }
-      >
-        <View className="gap-3">
-          {feedOverAlert ? (
-            <View className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 flex-row items-center gap-2">
-              <AlertTriangle size={16} color="#EF5350" />
-              <Text className="text-xs font-medium text-red-500 flex-1">
-                PERINGATAN: Konsumsi pakan {feedGramPerBird.toFixed(1)} gr/ekor melebihi batas 130 gr/ekor!
-              </Text>
-            </View>
-          ) : feedUnderAlert ? (
-            <View className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 flex-row items-center gap-2">
-              <AlertTriangle size={16} color="#F2B63C" />
-              <Text className="text-xs font-medium text-amber-600 flex-1">
-                Konsumsi pakan rendah ({feedGramPerBird.toFixed(1)} gr/ekor &lt; 95 gr/ekor). Cek kesehatan ayam.
-              </Text>
-            </View>
-          ) : null}
-
-          {feedRows.length === 0 ? (
-            <Text className="text-xs text-muted-foreground">
-              Klik tombol + Pakan Pagi (08:00) atau + Pakan Sore (16:00) untuk memilih produk pakan dari inventory (mis. Dedek 5 Kg/Sak atau Layer 50 Kg/Sak).
-            </Text>
-          ) : (
-            feedRows.map((row) => {
-              const bal = feedBalances.find((f) => f.productId === row.productId);
-              const wPerSak = Number(bal?.product?.weightPerUnitKg ?? 50) || 50;
-              const calcKg = row.inputUnit === "SAK" ? num(row.inputQty) * wPerSak : num(row.inputQty);
-              const availKg = Number(bal?.qtyKg ?? 0);
-              const overStock = calcKg > availKg + 0.0001;
-
-              return (
-                <View
-                  key={row.id}
-                  className="rounded-xl border border-border/70 bg-background/50 p-3 gap-2"
-                >
-                  <View className="flex-row flex-wrap items-center justify-between gap-2">
-                    <Text className="text-xs font-semibold text-primary">
-                      Sesi {row.session} ({row.fedAtTime}) · Stok Tersedia: {availKg.toFixed(1)} Kg ({(availKg / wPerSak).toFixed(1)} Sak)
-                    </Text>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onPress={() => setFeedRows((prev) => prev.filter((r) => r.id !== row.id))}
-                    >
-                      <Trash2 size={14} color="#EF5350" />
-                    </Button>
-                  </View>
-
-                  <View className="flex-row flex-wrap gap-1.5">
-                    {feedBalances.map((fb) => (
-                      <Chip
-                        key={fb.productId}
-                        label={`${fb.product?.name ?? fb.productId} (${Number(fb.product?.weightPerUnitKg ?? 50)} Kg/Sak)`}
-                        active={row.productId === fb.productId}
-                        onPress={() =>
-                          setFeedRows((prev) =>
-                            prev.map((r) => (r.id === row.id ? { ...r, productId: fb.productId } : r)),
-                          )
-                        }
-                      />
-                    ))}
-                  </View>
-
-                  <View className="flex-row flex-wrap items-end gap-2">
-                    <View className="w-24">
-                      <FormField label="Jam">
-                        <Input
-                          value={row.fedAtTime}
-                          onChangeText={(v) =>
-                            setFeedRows((prev) =>
-                              prev.map((r) => (r.id === row.id ? { ...r, fedAtTime: v } : r)),
-                            )
-                          }
-                        />
-                      </FormField>
-                    </View>
-                    <View className="w-28">
-                      <FormField label="Jumlah">
-                        <Input
-                          value={row.inputQty}
-                          onChangeText={(v) =>
-                            setFeedRows((prev) =>
-                              prev.map((r) => (r.id === row.id ? { ...r, inputQty: v } : r)),
-                            )
-                          }
-                          keyboardType="decimal-pad"
-                        />
-                      </FormField>
-                    </View>
-                    <View className="flex-row gap-1.5 pb-1">
-                      <Chip
-                        label="SAK"
-                        active={row.inputUnit === "SAK"}
-                        onPress={() =>
-                          setFeedRows((prev) =>
-                            prev.map((r) => (r.id === row.id ? { ...r, inputUnit: "SAK" } : r)),
-                          )
-                        }
-                      />
-                      <Chip
-                        label="KG"
-                        active={row.inputUnit === "KG"}
-                        onPress={() =>
-                          setFeedRows((prev) =>
-                            prev.map((r) => (r.id === row.id ? { ...r, inputUnit: "KG" } : r)),
-                          )
-                        }
-                      />
-                    </View>
-                    <Text className={overStock ? "text-xs font-bold text-red-500 pb-2" : "text-xs text-muted-foreground pb-2"}>
-                      = {calcKg.toFixed(2)} Kg {overStock ? "(Melebihi stok!)" : ""}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })
-          )}
-        </View>
-      </Panel>
-
-      {/* Kesehatan Ayam, Mortalitas & OVK */}
-      <Panel title="4. Mortalitas, Ayam Sakit (Karantina) & Biaya OVK">
-        <View className="gap-3">
-          {mortalityAlert ? (
-            <View className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 flex-row items-center gap-2">
-              <AlertTriangle size={16} color="#EF5350" />
-              <Text className="text-xs font-medium text-red-500 flex-1">
-                ALERT: Mortalitas &gt; 5 ekor! Sistem akan mengirim notifikasi WA ke Supervisor/Owner saat disimpan.
-              </Text>
-            </View>
-          ) : null}
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[110px]">
-              <FormField label="Mati (Ekor)">
-                <Input value={mortalityCount} onChangeText={setMortalityCount} keyboardType="numeric" />
-              </FormField>
-            </View>
-            <View className="flex-1 min-w-[110px]">
-              <FormField label="Afkir Harian (Ekor)">
-                <Input value={cullCount} onChangeText={setCullCount} keyboardType="numeric" />
-              </FormField>
-            </View>
-            <View className="flex-1 min-w-[110px]">
-              <FormField label="Ayam Sakit / Karantina">
-                <Input value={sickCount} onChangeText={setSickCount} keyboardType="numeric" />
-              </FormField>
-            </View>
-            <View className="flex-1 min-w-[140px]">
-              <FormField label="Biaya OVK / Vitamin (Rp)">
-                <Input value={ovkCost} onChangeText={setOvkCost} keyboardType="numeric" />
-              </FormField>
-            </View>
-          </View>
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[180px]">
-              <FormField label="Indikasi / Penyebab Sakit atau Mati">
-                <Input value={mortalityReason} onChangeText={setMortalityReason} placeholder="Contoh: Heat stress / ND / normal" />
-              </FormField>
-            </View>
-            <View className="flex-1 min-w-[180px]">
-              <FormField label="Catatan OVK / Kandang">
-                <Input value={ovkNotes} onChangeText={setOvkNotes} placeholder="Contoh: Vitamin elektrolit air minum" />
-              </FormField>
-            </View>
-          </View>
-        </View>
-      </Panel>
-
-      {/* Checklist Perawatan Kandang Harian */}
-      <Panel title="5. Checklist Perawatan Kandang Harian" subtitle="Tap untuk menandai pekerjaan rutin kandang selesai">
-        <View className="gap-2">
-          {careChecklist.map((item) => (
-            <Pressable
-              key={item.key}
-              onPress={() => toggleChecklist(item.key)}
-              className="flex-row items-center gap-3 rounded-xl border border-border/70 bg-background/50 p-3 min-h-[44px]"
-            >
-              {item.done ? (
-                <CheckSquare size={20} color="#01A481" />
-              ) : (
-                <Square size={20} color="#647A8C" />
-              )}
-              <View className="flex-1 min-w-0">
-                <Text className={item.done ? "text-sm font-semibold text-primary line-through" : "text-sm font-medium text-foreground"}>
-                  {item.label}
-                </Text>
-                {item.time ? (
-                  <Text className="text-xs text-muted-foreground">Jadwal: {item.time} WIB</Text>
-                ) : null}
+            ) : (
+              <View className="gap-2.5">
+                {batches.map((b) => (
+                  <BigChoiceCard
+                    key={b.id}
+                    active={selectedBatchId === b.id}
+                    title={`${b.coopName} — ${b.batchCode}`}
+                    badge={`Umur ${b.currentAgeWeeks ?? b.weekIntake} Mgg`}
+                    subtitle={`Ayam hidup: ${fmtNum(b.livePopulation)} ekor`}
+                    onPress={() => setSelectedBatchId(b.id)}
+                  />
+                ))}
               </View>
-            </Pressable>
-          ))}
-          <FormField label="Catatan Tambahan Harian">
-            <Input value={notes} onChangeText={setNotes} placeholder="Kondisi kandang hari ini..." />
-          </FormField>
-          <View className="pt-2">
-            <Button disabled={submitting} onPress={() => void handleSubmit()} className="min-h-[44px]">
-              <Text>{submitting ? "Menyimpan..." : "Simpan Laporan Harian Kandang"}</Text>
-            </Button>
+            )}
+
+            <FormField label="Tanggal Laporan (Format: TTTT-BB-HH)" required>
+              <Input
+                className="h-10 text-sm max-w-xs"
+                value={logDate}
+                onChangeText={setLogDate}
+                placeholder="2026-07-15"
+              />
+            </FormField>
+          </View>
+        </Panel>
+      ) : null}
+
+      {/* LANGKAH 2: AMBIL TELUR (PAGI & SORE) */}
+      {step === 1 ? (
+        <Panel
+          title="Langkah 2: Catat Hasil Panen Telur"
+          subtitle={`Kandang: ${selectedBatch?.coopName ?? "-"} (${fmtNum(livePop)} ekor hidup)`}
+        >
+          <View className="gap-4">
+            <View className="flex-row flex-wrap gap-3">
+              <View className="flex-1 min-w-[230px] rounded-2xl border border-border/80 bg-background/60 p-4 gap-3">
+                <Text className="text-base font-bold text-primary">Panen Pagi (Jam 10:00)</Text>
+                <FormField label="Telur Utuh / Bagus (Butir)">
+                  <Input
+                    className="h-10 text-sm font-semibold"
+                    value={s1GoodEggs}
+                    onChangeText={setS1GoodEggs}
+                    keyboardType="numeric"
+                  />
+                </FormField>
+                <FormField label="Telur Retak / Pecah (Butir)">
+                  <Input
+                    className="h-10 text-sm"
+                    value={s1BrokenEggs}
+                    onChangeText={setS1BrokenEggs}
+                    keyboardType="numeric"
+                  />
+                </FormField>
+              </View>
+
+              <View className="flex-1 min-w-[230px] rounded-2xl border border-border/80 bg-background/60 p-4 gap-3">
+                <Text className="text-base font-bold text-primary">Panen Sore (Jam 16:00)</Text>
+                <FormField label="Telur Utuh / Bagus (Butir)">
+                  <Input
+                    className="h-10 text-sm font-semibold"
+                    value={s2GoodEggs}
+                    onChangeText={setS2GoodEggs}
+                    keyboardType="numeric"
+                  />
+                </FormField>
+                <FormField label="Telur Retak / Pecah (Butir)">
+                  <Input
+                    className="h-10 text-sm"
+                    value={s2BrokenEggs}
+                    onChangeText={setS2BrokenEggs}
+                    keyboardType="numeric"
+                  />
+                </FormField>
+              </View>
+            </View>
+
+            {/* Ringkasan Telur */}
+            <View className="rounded-xl border border-primary/40 bg-primary/10 p-3 gap-0.5">
+              <Text className="text-xs font-semibold text-primary uppercase">
+                Total Telur Utuh Hari Ini
+              </Text>
+              <Text className="text-base font-bold text-foreground">
+                {fmtNum(totalGoodEggs)} Butir ({totalTrays} Tray + {remainderEggs} Butir)
+              </Text>
+              <Text className="text-xs text-muted-foreground">
+                Sekitar {hdpPct.toFixed(1)}% ayam bertelur hari ini • Telur retak: {fmtNum(totalBrokenEggs)} butir
+              </Text>
+            </View>
+          </View>
+        </Panel>
+      ) : null}
+
+      {/* LANGKAH 3: KASIH MAKAN AYAM (PAKAN DARI GUDANG) */}
+      {step === 2 ? (
+        <Panel
+          title="Langkah 3: Kasih Makan Ayam (Ambil dari Gudang)"
+          subtitle="Stok pakan akan otomatis berkurang saat gudang selesai menimbang."
+        >
+          <View className="gap-4">
+            {/* Info Stok Gudang Saat Ini */}
+            <View className="rounded-2xl border border-border/80 bg-muted/40 p-3.5 gap-2">
+              <Text className="text-sm font-bold text-foreground">Sisa Stok Pakan di Gudang:</Text>
+              {feedBalances.length === 0 ? (
+                <Text className="text-sm text-muted-foreground">
+                  Belum ada stok pakan di gudang ini.
+                </Text>
+              ) : (
+                <View className="flex-row flex-wrap gap-2">
+                  {feedBalances.map((f) => {
+                    const wSak = Number(f.product?.weightPerUnitKg ?? 50) || 50;
+                    const estSak = Number(f.qtyKg) / wSak;
+                    return (
+                      <View
+                        key={f.id}
+                        className="rounded-xl border border-border bg-card px-3 py-2"
+                      >
+                        <Text className="text-sm font-bold text-foreground">
+                          {f.product?.name || `Pakan #${f.productId}`}
+                        </Text>
+                        <Text className="text-xs text-primary font-semibold">
+                          Sisa {fmtNum(Number(f.qtyKg))} Kg (sekitar {estSak.toFixed(1)} Sak @ {wSak} Kg)
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
+            {/* Tombol Tambah Pakan Pagi / Sore */}
+            <View className="flex-row flex-wrap gap-2">
+              <Button size="sm" variant="outline" onPress={() => addFeedRow("PAGI")}>
+                <Plus size={14} />
+                <Text>Tambah Pakan Pagi (08:00)</Text>
+              </Button>
+              <Button size="sm" variant="outline" onPress={() => addFeedRow("SORE")}>
+                <Plus size={14} />
+                <Text>Tambah Pakan Sore (16:00)</Text>
+              </Button>
+            </View>
+
+            {/* Daftar Baris Pakan */}
+            {feedRows.length === 0 ? (
+              <View className="rounded-xl border border-dashed border-border p-4">
+                <Text className="text-sm text-muted-foreground text-center">
+                  Tekan tombol di atas untuk mencatat pakan pagi atau sore yang diberikan ke ayam.
+                </Text>
+              </View>
+            ) : (
+              <View className="gap-3">
+                {feedRows.map((row) => {
+                  const bal = feedBalances.find((f) => f.productId === row.productId);
+                  const wPerSak = Number(bal?.product?.weightPerUnitKg ?? 50) || 50;
+                  const qtyNum = Math.max(0, num(row.inputQty));
+                  const rowKg = row.inputUnit === "SAK" ? qtyNum * wPerSak : qtyNum;
+                  const overStock = bal ? rowKg > Number(bal.qtyKg) + 0.0001 : false;
+
+                  return (
+                    <View
+                      key={row.id}
+                      className={`rounded-2xl border p-4 gap-3 ${
+                        overStock
+                          ? "border-destructive bg-destructive/10"
+                          : "border-border/80 bg-card"
+                      }`}
+                    >
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-base font-bold text-primary">
+                          Pakan {row.session === "PAGI" ? "Pagi" : "Sore"} (Jam {row.fedAtTime})
+                        </Text>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => setFeedRows((prev) => prev.filter((r) => r.id !== row.id))}
+                        >
+                          <Trash2 size={16} color="#DC2626" />
+                          <Text className="text-xs text-destructive">Hapus</Text>
+                        </Button>
+                      </View>
+
+                      <FormField label="Pilih Jenis Pakan">
+                        <View className="flex-row flex-wrap gap-2">
+                          {feedBalances.map((f) => (
+                            <Chip
+                              key={f.productId}
+                              active={row.productId === f.productId}
+                              label={f.product?.name || `Pakan #${f.productId}`}
+                              onPress={() =>
+                                setFeedRows((prev) =>
+                                  prev.map((r) =>
+                                    r.id === row.id ? { ...r, productId: f.productId } : r,
+                                  ),
+                                )
+                              }
+                            />
+                          ))}
+                        </View>
+                      </FormField>
+
+                      <View className="flex-row flex-wrap items-end gap-3">
+                        <View className="min-w-[140px]">
+                          <FormField label="Satuan">
+                            <View className="flex-row gap-2">
+                              <Chip
+                                active={row.inputUnit === "SAK"}
+                                label={`SAK (${wPerSak} Kg)`}
+                                onPress={() =>
+                                  setFeedRows((prev) =>
+                                    prev.map((r) =>
+                                      r.id === row.id ? { ...r, inputUnit: "SAK" } : r,
+                                    ),
+                                  )
+                                }
+                              />
+                              <Chip
+                                active={row.inputUnit === "KG"}
+                                label="KG"
+                                onPress={() =>
+                                  setFeedRows((prev) =>
+                                    prev.map((r) =>
+                                      r.id === row.id ? { ...r, inputUnit: "KG" } : r,
+                                    ),
+                                  )
+                                }
+                              />
+                            </View>
+                          </FormField>
+                        </View>
+
+                        <View className="flex-1 min-w-[140px]">
+                          <FormField label={`Jumlah (${row.inputUnit})`}>
+                            <Input
+                              className="h-10 text-sm font-semibold"
+                              keyboardType="numeric"
+                              value={row.inputQty}
+                              onChangeText={(val) =>
+                                setFeedRows((prev) =>
+                                  prev.map((r) => (r.id === row.id ? { ...r, inputQty: val } : r)),
+                                )
+                              }
+                            />
+                          </FormField>
+                        </View>
+                      </View>
+
+                      <Text className={overStock ? "text-sm font-bold text-destructive" : "text-sm font-semibold text-foreground"}>
+                        = {fmtNum(rowKg)} Kg {overStock ? "(Melebihi sisa stok di gudang!)" : ""}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* Ringkasan Takaran Pakan */}
+            <View className="rounded-2xl border border-border/80 bg-background/60 p-4 gap-1">
+              <Text className="text-base font-bold text-foreground">
+                Total Pakan Hari Ini: {fmtNum(totalFeedKg)} Kg ({feedGramPerBird.toFixed(1)} gram / ekor)
+              </Text>
+              {feedOverAlert ? (
+                <View className="flex-row items-center gap-2 mt-1">
+                  <AlertTriangle size={16} color="#D97706" />
+                  <Text className="text-sm text-amber-600 font-semibold flex-1">
+                    Pakan terlihat lebih banyak dari standar (di atas 130 gram/ekor). Cek kembali takarannya.
+                  </Text>
+                </View>
+              ) : null}
+              {feedUnderAlert ? (
+                <View className="flex-row items-center gap-2 mt-1">
+                  <AlertTriangle size={16} color="#D97706" />
+                  <Text className="text-sm text-amber-600 font-semibold flex-1">
+                    Pakan terlihat lebih sedikit dari standar (di bawah 95 gram/ekor).
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </Panel>
+      ) : null}
+
+      {/* LANGKAH 4: KESEHATAN, PERAWATAN & RINGKASAN SIMPAN */}
+      {step === 3 ? (
+        <View className="gap-4">
+          <Panel title="Langkah 4A: Kondisi Ayam & Obat/Vitamin">
+            <View className="gap-3">
+              <View className="flex-row flex-wrap gap-3">
+                <View className="flex-1 min-w-[130px]">
+                  <FormField label="Ayam Mati (Ekor)">
+                    <Input
+                      className="h-10 text-sm"
+                      keyboardType="numeric"
+                      value={mortalityCount}
+                      onChangeText={setMortalityCount}
+                    />
+                  </FormField>
+                </View>
+                <View className="flex-1 min-w-[130px]">
+                  <FormField label="Ayam Afkir (Ekor)">
+                    <Input
+                      className="h-10 text-sm"
+                      keyboardType="numeric"
+                      value={cullCount}
+                      onChangeText={setCullCount}
+                    />
+                  </FormField>
+                </View>
+                <View className="flex-1 min-w-[130px]">
+                  <FormField label="Ayam Sakit (Ekor)">
+                    <Input
+                      className="h-10 text-sm"
+                      keyboardType="numeric"
+                      value={sickCount}
+                      onChangeText={setSickCount}
+                    />
+                  </FormField>
+                </View>
+              </View>
+
+              {mortalityAlert ? (
+                <View className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 flex-row items-center gap-2">
+                  <AlertTriangle size={18} color="#DC2626" />
+                  <Text className="text-sm font-semibold text-destructive flex-1">
+                    Ayam mati lebih dari 5 ekor! Peringatan akan otomatis dikirim ke manajer kandang.
+                  </Text>
+                </View>
+              ) : null}
+
+              <FormField label="Penyebab Ayam Mati / Sakit (Bila Ada)">
+                <Input
+                  className="h-10 text-sm"
+                  placeholder="Contoh: Cuaca panas, lemas, atau kosongkan bila normal"
+                  value={mortalityReason}
+                  onChangeText={setMortalityReason}
+                />
+              </FormField>
+
+              <View className="flex-row flex-wrap gap-3">
+                <View className="flex-1 min-w-[160px]">
+                  <FormField label="Biaya Obat / Vitamin Hari Ini (Rp)">
+                    <Input
+                      className="h-10 text-sm"
+                      keyboardType="numeric"
+                      value={ovkCost}
+                      onChangeText={setOvkCost}
+                    />
+                  </FormField>
+                </View>
+                <View className="flex-1 min-w-[180px]">
+                  <FormField label="Nama Obat / Vitamin (Opsional)">
+                    <Input
+                      className="h-10 text-sm"
+                      placeholder="Contoh: Vita Stress"
+                      value={ovkNotes}
+                      onChangeText={setOvkNotes}
+                    />
+                  </FormField>
+                </View>
+              </View>
+            </View>
+          </Panel>
+
+          <Panel
+            title="Langkah 4B: Centang Perawatan Kandang Hari Ini"
+            subtitle={`Sudah dicentang: ${checkedCareCount} dari ${careChecklist.length} tugas`}
+          >
+            <View className="gap-2.5">
+              {careChecklist.map((item) => (
+                <Pressable
+                  key={item.key}
+                  onPress={() => toggleChecklist(item.key)}
+                  className={`rounded-xl border px-3 py-2.5 flex-row items-center gap-2.5 ${
+                    item.done
+                      ? "border-primary bg-primary/10"
+                      : "border-border/80 bg-background/60"
+                  }`}
+                >
+                  {item.done ? (
+                    <CheckSquare size={18} color="#01A481" />
+                  ) : (
+                    <Square size={18} color="#64748B" />
+                  )}
+                  <Text
+                    className={
+                      item.done
+                        ? "text-sm font-semibold text-primary flex-1"
+                        : "text-sm text-foreground flex-1"
+                    }
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              ))}
+
+              <FormField label="Catatan Tambahan (Opsional)">
+                <Input
+                  className="h-10 text-sm"
+                  placeholder="Tulis catatan bila ada hal penting di kandang"
+                  value={notes}
+                  onChangeText={setNotes}
+                />
+              </FormField>
+            </View>
+          </Panel>
+
+          {/* Ringkasan Cek Dulu Sebelum Simpan */}
+          <View className="rounded-2xl border border-primary/40 bg-primary/5 p-4 gap-1">
+            <Text className="text-base font-bold text-primary mb-2">
+              Cek Dulu Sebelum Simpan
+            </Text>
+            <SummaryRow
+              label="Kandang & Tanggal"
+              value={`${selectedBatch?.coopName ?? "-"} • ${logDate}`}
+              highlight
+            />
+            <SummaryRow
+              label="Total Telur Utuh"
+              value={`${fmtNum(totalGoodEggs)} butir (${totalTrays} Tray + ${remainderEggs} Butir)`}
+              highlight
+            />
+            <SummaryRow label="Telur Retak" value={`${fmtNum(totalBrokenEggs)} butir`} />
+            <SummaryRow
+              label="Total Pakan Diberikan"
+              value={`${fmtNum(totalFeedKg)} Kg (${feedGramPerBird.toFixed(1)} gr/ekor)`}
+              highlight
+            />
+            <SummaryRow
+              label="Ayam Mati / Afkir / Sakit"
+              value={`${Math.round(num(mortalityCount))} mati • ${Math.round(num(cullCount))} afkir • ${Math.round(num(sickCount))} sakit`}
+            />
+            <SummaryRow
+              label="Perawatan Kandang"
+              value={`${checkedCareCount} dari ${careChecklist.length} pekerjaan selesai`}
+            />
           </View>
         </View>
-      </Panel>
+      ) : null}
 
-      {/* Riwayat Log Terakhir */}
-      <Panel title="Riwayat Log Harian" subtitle={`${logs.length} log tercatat`}>
+      {/* Tombol Kembali / Lanjut / Simpan Besar */}
+      <WizardFooterNav
+        step={step}
+        totalSteps={DAILY_STEPS.length}
+        onBack={() => setStep((s) => Math.max(0, s - 1))}
+        onNext={handleNext}
+        onSubmit={() => void handleSubmit()}
+        submitting={submitting}
+        submitLabel="Simpan Laporan Hari Ini"
+      />
+
+      {/* Riwayat Laporan Terakhir */}
+      <Panel
+        title="Riwayat Laporan Kandang Terakhir"
+        subtitle="Laporan berstatus SUBMITTED siap ditimbang oleh petugas gudang."
+      >
         {logs.length === 0 ? (
-          <EmptyState title="Belum ada log harian" text="Isi form di atas untuk mencatat panen dan pakan hari ini." />
+          <EmptyState
+            title="Belum ada laporan harian"
+            text="Laporan yang sudah disimpan untuk kandang ini akan tampil di sini."
+          />
         ) : (
-          <View className="gap-2">
-            {logs.slice(0, 15).map((l) => (
+          <View className="gap-2.5">
+            {logs.slice(0, 8).map((l) => (
               <View
                 key={l.id}
-                className="rounded-xl border border-border/70 bg-background/50 p-3 flex-row flex-wrap items-center justify-between gap-2"
+                className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2"
               >
-                <View className="flex-1 min-w-[200px]">
+                <View className="min-w-0 flex-1">
                   <View className="flex-row flex-wrap items-center gap-2">
-                    <Text className="text-sm font-semibold text-foreground">
-                      {tanggal(l.logDate)} · W{l.ageWeeks}
-                    </Text>
-                    <StatusBadge status={l.status === "SORTED_LOCKED" ? "SELESAI" : "AKTIF"} />
+                    <Text className="text-base font-bold text-foreground">{tanggal(l.logDate)}</Text>
+                    <StatusBadge status={l.status} />
                   </View>
-                  <Text className="text-xs text-muted-foreground mt-0.5">
-                    Telur: {fmtNum(l.totalGoodEggs)} btr ({l.totalTrays} Tray + {l.remainderEggs}) · HDP {Number(l.hdpPct).toFixed(1)}% · Pakan {Number(l.totalFeedKg).toFixed(1)} Kg ({Number(l.feedGramPerBird).toFixed(1)} gr/ekor)
-                  </Text>
-                  <Text className="text-xs text-muted-foreground">
-                    Mati: {l.mortalityCount} · Sakit: {l.sickCount} · Populasi Akhir: {fmtNum(l.livePopulationEnd)}
+                  <Text className="text-sm text-muted-foreground mt-1">
+                    Telur: {fmtNum(l.totalGoodEggs)} butir • Pakan: {fmtNum(Number(l.totalFeedKg))} Kg • Mati: {l.mortalityCount} ekor
                   </Text>
                 </View>
               </View>
