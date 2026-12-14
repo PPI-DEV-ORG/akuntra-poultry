@@ -258,6 +258,43 @@ export class PoultryAnalyticsService {
     const remainingBookValue =
       batch.status === "CLOSED" ? 0 : round(Math.max(0, netOriginalCost - netAccumAmort));
 
+    // Ringkasan 3 Fase Siklus (Pembesaran, Adaptasi, Puncak)
+    const calcPhaseAvgHdp = (phaseKey: string) => {
+      const logsInPhase = batch.dailyLogs.filter((l) => l.cyclePhase === phaseKey);
+      if (logsInPhase.length === 0) return 0;
+      return round2(
+        logsInPhase.reduce((s, l) => s + Number(l.hdpPct), 0) / logsInPhase.length,
+      );
+    };
+    const phaseSummary = [
+      {
+        phase: "GROWING",
+        label: "Pullet Masuk & Adaptasi Awal",
+        weekRange: `W${batch.weekIntake} – W${Math.max(batch.weekIntake, batch.weekAdaptStart - 1)}`,
+        amortActive: false,
+        amortNote: canSeePrice ? "Rp 0 (Belum Bertelur)" : "Belum Aktif",
+        avgHdpPct: calcPhaseAvgHdp("GROWING"),
+      },
+      {
+        phase: "ADAPTATION",
+        label: "Masa Adaptasi Bertelur",
+        weekRange: `W${batch.weekAdaptStart} – W${batch.weekAdaptEnd}`,
+        amortActive: false,
+        amortNote: canSeePrice ? "Rp 0 (Sesuai Kebijakan)" : "Belum Aktif",
+        avgHdpPct: calcPhaseAvgHdp("ADAPTATION"),
+      },
+      {
+        phase: "PEAK_PRODUCTIVE",
+        label: "Masa Puncak & Produktif",
+        weekRange: `W${batch.weekPeakStart} – W${batch.weekPeakEnd}`,
+        amortActive: true,
+        amortNote: canSeePrice
+          ? `Rp ${Math.round(Number(batch.dailyAmortAmount)).toLocaleString("id-ID")} / hari`
+          : "Aktif",
+        avgHdpPct: calcPhaseAvgHdp("PEAK_PRODUCTIVE"),
+      },
+    ];
+
     return {
       batch: {
         id: batch.id,
@@ -316,6 +353,7 @@ export class PoultryAnalyticsService {
           : {}),
       },
       weeklyRollup,
+      phaseSummary,
       profitAndLoss: canSeePrice
         ? {
             totalEggSalesRevenue,

@@ -305,6 +305,14 @@ export interface LpBatchAnalytics {
     totalProdCost?: number;
     hppPerKg?: number;
   }[];
+  phaseSummary?: {
+    phase: string;
+    label: string;
+    weekRange: string;
+    amortActive: boolean;
+    amortNote: string;
+    avgHdpPct: number;
+  }[];
   profitAndLoss: {
     totalEggSalesRevenue: number;
     totalEggCogs: number;

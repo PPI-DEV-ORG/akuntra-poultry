@@ -35,22 +35,22 @@ import type { LpDeliveryNote, LpSalesOrder } from "./types";
 
 const PO_STEPS: WizardStepDef[] = [
   {
-    title: "1. Pembeli & Tempo",
+    title: "Pembeli & Tempo",
     hint: "Pilih nama pembeli telur, tanggal pesanan, batas waktu ambil (maks 10 hari), dan batas bayar (maks 7 hari).",
   },
   {
-    title: "2. Jumlah & Cek",
+    title: "Jumlah & Cek",
     hint: "Isi jumlah Ikat dan harga per Kg untuk Grade A / Grade B, lalu periksa kembali sebelum disimpan.",
   },
 ];
 
 const SJ_STEPS: WizardStepDef[] = [
   {
-    title: "1. Barang Dikirim",
+    title: "Barang Dikirim",
     hint: "Pilih gudang asal, jenis telur (Grade A atau B), dan berapa Ikat yang naik ke truk pengiriman.",
   },
   {
-    title: "2. Cek & Terbitkan",
+    title: "Cek & Terbitkan",
     hint: "Periksa ulang berat (Kg), tanggal jatuh tempo bayar, dan total tagihan sebelum Surat Jalan diterbitkan.",
   },
 ];
@@ -407,13 +407,13 @@ export function PoultrySalesScreen() {
                     </View>
                   </FormField>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[160px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Tanggal Pesan (TTTT-BB-HH)" required>
                         <Input className="h-10 text-sm" value={poDate} onChangeText={setPoDate} />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[130px]">
+                    <View className="flex-1">
                       <FormField label="Batas Ambil (Maks 10 Hr)">
                         <Input
                           className="h-10 text-sm"
@@ -423,7 +423,7 @@ export function PoultrySalesScreen() {
                         />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[130px]">
+                    <View className="flex-1">
                       <FormField label="Batas Bayar (0–7 Hr)" required>
                         <Input
                           className="h-10 text-sm"
@@ -439,8 +439,8 @@ export function PoultrySalesScreen() {
 
               {poStep === 1 ? (
                 <View className="gap-3">
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[160px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Jumlah Grade A (Ikat)">
                         <Input
                           className="h-10 text-sm font-semibold"
@@ -450,7 +450,7 @@ export function PoultrySalesScreen() {
                         />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[160px]">
+                    <View className="flex-1">
                       <FormField label="Harga Grade A / Kg (Rp)">
                         <Input
                           className="h-10 text-sm"
@@ -462,8 +462,8 @@ export function PoultrySalesScreen() {
                     </View>
                   </View>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[160px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Jumlah Grade B (Ikat)">
                         <Input
                           className="h-10 text-sm font-semibold"
@@ -473,7 +473,7 @@ export function PoultrySalesScreen() {
                         />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[160px]">
+                    <View className="flex-1">
                       <FormField label="Harga Grade B / Kg (Rp)">
                         <Input
                           className="h-10 text-sm"
@@ -575,13 +575,13 @@ export function PoultrySalesScreen() {
                     </View>
                   </FormField>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[160px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Tanggal Kirim (TTTT-BB-HH)" required>
                         <Input className="h-10 text-sm" value={sjDate} onChangeText={setSjDate} />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[160px]">
+                    <View className="flex-1">
                       <FormField label="Jumlah Dikirim (Ikat @ 15 Kg)" required>
                         <Input
                           className="h-10 text-sm font-semibold"

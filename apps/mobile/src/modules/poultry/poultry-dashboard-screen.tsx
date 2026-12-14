@@ -13,6 +13,7 @@ import {
   Package,
   Plus,
   Scale,
+  Search,
   ShoppingBag,
 } from "lucide-react-native";
 import {
@@ -37,6 +38,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { hasUserPermission } from "@/constants/modules";
+import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { number as fmtNum, rupiah, tanggal } from "@/lib/format";
 import { api, poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
@@ -73,6 +75,7 @@ const SETUP_STEPS: WizardStepDef[] = [
 
 export function PoultryDashboardScreen() {
   const router = useRouter();
+  const { isMobile } = useBreakpoint();
   const { user, toast } = useApp();
   const canCreateBatch = hasUserPermission(user, "poultry-batches", "C");
   const canUpdateBatch = hasUserPermission(user, "poultry-batches", "U");
@@ -85,6 +88,8 @@ export function PoultryDashboardScreen() {
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [batchQuery, setBatchQuery] = React.useState("");
+  const [batchStatusFilter, setBatchStatusFilter] = React.useState<"ALL" | "ACTIVE" | "CLOSED">("ALL");
 
   // Dialog states
   const [setupOpen, setSetupOpen] = React.useState(false);
@@ -186,6 +191,18 @@ export function PoultryDashboardScreen() {
   );
 
   const activeBatches = batches.filter((b) => b.status === "ACTIVE");
+  const filteredBatches = React.useMemo(() => {
+    const q = batchQuery.trim().toLowerCase();
+    return batches.filter((b) => {
+      if (batchStatusFilter !== "ALL" && b.status !== batchStatusFilter) return false;
+      if (!q) return true;
+      return (
+        b.batchCode.toLowerCase().includes(q) ||
+        b.coopName.toLowerCase().includes(q) ||
+        String(b.strainType ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [batchQuery, batchStatusFilter, batches]);
   const totalLiveBirds = activeBatches.reduce((s, b) => s + Number(b.livePopulation || 0), 0);
   const totalDailyAmort = activeBatches.reduce((s, b) => s + Number(b.dailyAmortAmount || 0), 0);
   const eggAIkat = Number(inventory?.eggs?.find((e) => e.gradeType === "GRADE_A")?.qtyIkat ?? 0);
@@ -393,7 +410,7 @@ export function PoultryDashboardScreen() {
         subtitle="Pilih pekerjaan harian di bawah sesuai urutan agar tidak ada langkah yang terlewat."
         onRefresh={() => void loadAll()}
         action={
-          <View className="flex-row flex-wrap gap-2">
+          <>
             {canCreateBatch ? (
               <Button size="sm" variant="outline" onPress={() => setCoopOpen(true)}>
                 <Plus size={14} />
@@ -412,7 +429,7 @@ export function PoultryDashboardScreen() {
                 <Text>Tambah Ayam Baru</Text>
               </Button>
             ) : null}
-          </View>
+          </>
         }
       />
 
@@ -421,14 +438,18 @@ export function PoultryDashboardScreen() {
         title="Mau Kerjakan Apa Hari Ini?"
         subtitle="Ikuti urutan 1 sampai 4 untuk kegiatan harian kandang dan gudang."
       >
-        <View className="flex-row flex-wrap gap-3">
+        <View className={isMobile ? "gap-2.5" : "flex-row flex-wrap gap-3"}>
           {dailyWorkflowCards.map((item) => {
             const IconComp = item.icon;
             return (
               <Pressable
                 key={item.step}
                 onPress={() => router.push(item.route as any)}
-                className="min-w-[210px] flex-1 rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
+                className={
+                  isMobile
+                    ? "w-full rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
+                    : "min-w-[210px] flex-1 rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
+                }
               >
                 <View className="flex-row items-center justify-between">
                   <View className="size-6 rounded-full bg-primary items-center justify-center">
@@ -487,6 +508,36 @@ export function PoultryDashboardScreen() {
         title="Daftar Kelompok Ayam di Kandang"
         subtitle="Klik tombol di tiap kandang untuk mencatat panen harian atau mengatur jadwal ayam."
       >
+        {/* Search & Filter Status Batch */}
+        <View className={isMobile ? "gap-2.5 mb-3" : "flex-row flex-wrap items-center justify-between gap-2.5 mb-3"}>
+          <View className={isMobile ? "w-full flex-row items-center rounded-xl border border-border/80 bg-background px-3" : "flex-1 min-w-[220px] max-w-sm flex-row items-center rounded-xl border border-border/80 bg-background px-3"}>
+            <Search size={15} color="#64748B" />
+            <Input
+              className="flex-1 h-9 border-0 bg-transparent text-sm px-2 min-w-0"
+              placeholder="Cari kode batch, kandang, atau jenis..."
+              value={batchQuery}
+              onChangeText={setBatchQuery}
+            />
+          </View>
+          <View className="flex-row flex-wrap gap-1.5">
+            <Chip
+              label={`Semua (${batches.length})`}
+              active={batchStatusFilter === "ALL"}
+              onPress={() => setBatchStatusFilter("ALL")}
+            />
+            <Chip
+              label={`Aktif (${activeBatches.length})`}
+              active={batchStatusFilter === "ACTIVE"}
+              onPress={() => setBatchStatusFilter("ACTIVE")}
+            />
+            <Chip
+              label={`Selesai (${batches.length - activeBatches.length})`}
+              active={batchStatusFilter === "CLOSED"}
+              onPress={() => setBatchStatusFilter("CLOSED")}
+            />
+          </View>
+        </View>
+
         {loading ? (
           <Text className="text-sm text-muted-foreground py-4">Sedang memuat data kandang...</Text>
         ) : batches.length === 0 ? (
@@ -494,9 +545,14 @@ export function PoultryDashboardScreen() {
             title="Belum ada kelompok ayam"
             text="Tekan tombol hijau 'Tambah Ayam Baru' di pojok kanan atas untuk memulai."
           />
+        ) : filteredBatches.length === 0 ? (
+          <EmptyState
+            title="Batch tidak ditemukan"
+            text="Coba ubah kata kunci pencarian atau filter status di atas."
+          />
         ) : (
           <View className="gap-3">
-            {batches.map((b) => (
+            {filteredBatches.map((b) => (
               <View
                 key={b.id}
                 className="rounded-2xl border border-border/80 bg-card p-4 gap-3"
@@ -508,7 +564,7 @@ export function PoultryDashboardScreen() {
                       <StatusBadge status={b.status} />
                       <Chip
                         active
-                        label={`Umur ${b.currentAgeWeeks ?? b.weekIntake} Minggu • ${formatPhaseLabel(b.currentCyclePhase ?? "PEMBESARAN")}`}
+                        label={`Minggu ${b.currentAgeWeeks ?? b.weekIntake} • ${formatPhaseLabel(b.currentCyclePhase ?? "PEMBESARAN")}`}
                       />
                     </View>
                     <Text className="text-xs text-muted-foreground mt-1">
@@ -518,8 +574,8 @@ export function PoultryDashboardScreen() {
                   </View>
                 </View>
 
-                <View className="flex-row flex-wrap gap-4 border-t border-border/60 pt-2.5">
-                  <View className="min-w-[130px]">
+                <View className="flex-row flex-wrap gap-x-4 gap-y-2.5 border-t border-border/60 pt-2.5">
+                  <View className={isMobile ? "w-[46%] min-w-0" : "min-w-[130px]"}>
                     <Text className="text-xs text-muted-foreground">Jumlah Ayam Hidup</Text>
                     <Text className="text-sm font-bold text-foreground">
                       {fmtNum(b.livePopulation)} ekor
@@ -531,16 +587,16 @@ export function PoultryDashboardScreen() {
 
                   {canSeePrice ? (
                     <>
-                      <View className="min-w-[140px]">
+                      <View className={isMobile ? "w-[46%] min-w-0" : "min-w-[140px]"}>
                         <Text className="text-xs text-muted-foreground">Total Modal Beli Ayam</Text>
                         <Text className="text-sm font-bold text-foreground">
                           {rupiah(b.totalPulletCost ?? 0)}
                         </Text>
                         <Text className="text-xs text-muted-foreground">
-                          Susut {rupiah(b.dailyAmortAmount)} / hari
+                          Susut {rupiah(b.dailyAmortAmount)} / hr
                         </Text>
                       </View>
-                      <View className="min-w-[140px]">
+                      <View className={isMobile ? "w-[46%] min-w-0" : "min-w-[140px]"}>
                         <Text className="text-xs text-muted-foreground">Sudah Disusutkan</Text>
                         <Text className="text-sm font-bold text-foreground">
                           {rupiah(b.accumulatedAmort)}
@@ -550,50 +606,57 @@ export function PoultryDashboardScreen() {
                   ) : null}
                 </View>
 
-                {/* Tombol Aksi */}
-                <View className="flex-row flex-wrap gap-2 pt-1">
-                  {b.status === "ACTIVE" ? (
+                {/* Tombol Aksi Proporsional (Penuh di Mobile, Inline di Desktop) */}
+                {b.status === "ACTIVE" ? (
+                  <View className={isMobile ? "gap-2 pt-1 w-full" : "flex-row flex-wrap gap-2 pt-1"}>
                     <Button
                       size="sm"
+                      className={isMobile ? "w-full h-9" : ""}
                       onPress={() => router.push("/poultry/daily-logs" as any)}
                     >
                       <ClipboardList size={14} color="#FFFFFF" />
-                      <Text>Catat Panen & Pakan</Text>
+                      <Text>Catat Panen &amp; Pakan</Text>
                     </Button>
-                  ) : null}
-                  {b.status === "ACTIVE" && canUpdateBatch ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onPress={() => {
-                        setScheduleBatch(b);
-                        setEdAdaptStart(String(b.weekAdaptStart));
-                        setEdAdaptEnd(String(b.weekAdaptEnd));
-                        setEdPeakStart(String(b.weekPeakStart));
-                        setEdPeakEnd(String(b.weekPeakEnd));
-                        setEdReason("");
-                      }}
-                    >
-                      <CalendarClock size={14} />
-                      <Text>Ubah Jadwal Umur</Text>
-                    </Button>
-                  ) : null}
-                  {b.status === "ACTIVE" && canApproveDepletion ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onPress={() => {
-                        setDepletionBatch(b);
-                        setDepDate(todayWibIsoClient());
-                        setDepBirds("100");
-                        setDepReason("");
-                      }}
-                    >
-                      <AlertTriangle size={14} color="#D97706" />
-                      <Text>Ayam Sakit / Jual Afkir</Text>
-                    </Button>
-                  ) : null}
-                </View>
+                    {canUpdateBatch || canApproveDepletion ? (
+                      <View className={isMobile ? "flex-row gap-2 w-full" : "flex-row flex-wrap gap-2"}>
+                        {canUpdateBatch ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={isMobile ? "flex-1 h-auto min-h-[36px] py-1.5 px-2" : ""}
+                            onPress={() => {
+                              setScheduleBatch(b);
+                              setEdAdaptStart(String(b.weekAdaptStart));
+                              setEdAdaptEnd(String(b.weekAdaptEnd));
+                              setEdPeakStart(String(b.weekPeakStart));
+                              setEdPeakEnd(String(b.weekPeakEnd));
+                              setEdReason("");
+                            }}
+                          >
+                            <CalendarClock size={14} />
+                            <Text className="text-xs sm:text-sm text-center shrink">Ubah Jadwal</Text>
+                          </Button>
+                        ) : null}
+                        {canApproveDepletion ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={isMobile ? "flex-1 h-auto min-h-[36px] py-1.5 px-2" : ""}
+                            onPress={() => {
+                              setDepletionBatch(b);
+                              setDepDate(todayWibIsoClient());
+                              setDepBirds("100");
+                              setDepReason("");
+                            }}
+                          >
+                            <AlertTriangle size={14} color="#D97706" />
+                            <Text className="text-xs sm:text-sm text-center shrink">Sakit / Afkir</Text>
+                          </Button>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             ))}
           </View>
@@ -699,8 +762,8 @@ export function PoultryDashboardScreen() {
               {/* LANGKAH 2: JUMLAH & HARGA */}
               {setupStep === 1 ? (
                 <View className="gap-3">
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[200px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Jumlah Ayam Masuk (Ekor)">
                         <Input
                           className="h-10 text-sm"
@@ -710,7 +773,7 @@ export function PoultryDashboardScreen() {
                         />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[200px]">
+                    <View className="flex-1">
                       <FormField label="Harga Beli per Ekor (Rp)">
                         <Input
                           className="h-10 text-sm"
@@ -722,8 +785,8 @@ export function PoultryDashboardScreen() {
                     </View>
                   </View>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[200px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Perkiraan Ayam Tersisa saat Afkir (Ekor)">
                         <Input
                           className="h-10 text-sm"
@@ -733,7 +796,7 @@ export function PoultryDashboardScreen() {
                         />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[200px]">
+                    <View className="flex-1">
                       <FormField label="Perkiraan Harga Jual Ayam Afkir (Rp/Ekor)">
                         <Input
                           className="h-10 text-sm"
@@ -768,8 +831,8 @@ export function PoultryDashboardScreen() {
                     </View>
                   </FormField>
 
-                  <View className="flex-row flex-wrap gap-3">
-                    <View className="flex-1 min-w-[200px]">
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
                       <FormField label="Stok Pakan Awal di Gudang (Kg, opsional)">
                         <Input
                           className="h-10 text-sm"
@@ -779,7 +842,7 @@ export function PoultryDashboardScreen() {
                         />
                       </FormField>
                     </View>
-                    <View className="flex-1 min-w-[200px]">
+                    <View className="flex-1">
                       <FormField label="Harga Pakan Awal (Rp/Kg)">
                         <Input
                           className="h-10 text-sm"
@@ -794,9 +857,9 @@ export function PoultryDashboardScreen() {
                   {/* Pengaturan Lanjutan Tersembunyi (Umur Minggu) */}
                   <Pressable
                     onPress={() => setShowAdvancedWeeks((prev) => !prev)}
-                    className="flex-row items-center justify-between rounded-xl border border-border/70 bg-muted/40 px-4 py-3"
+                    className="flex-row items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/40 px-3.5 py-2.5"
                   >
-                    <Text className="text-sm font-semibold text-foreground">
+                    <Text className="flex-1 text-xs sm:text-sm font-semibold text-foreground">
                       Pengaturan Jadwal Umur Minggu (Standar: Adaptasi W17–W24, Puncak W25–W110)
                     </Text>
                     {showAdvancedWeeks ? <ChevronUp size={18} /> : <ChevronDown size={18} />}

@@ -43,7 +43,7 @@ export function PoultryStepBar({
               key={s.title}
               disabled={!clickable}
               onPress={() => clickable && onStepPress?.(idx)}
-              className={`flex-1 rounded-lg border px-2 py-1.5 items-center gap-1 ${
+              className={`flex-1 min-w-0 rounded-lg border px-1.5 py-1.5 items-center gap-1 ${
                 active
                   ? "border-primary bg-primary/12"
                   : done
@@ -180,7 +180,7 @@ export function WizardFooterNav({
   return (
     <View className="flex-row flex-wrap items-center justify-between gap-2 pt-1">
       {!isFirst ? (
-        <Button size="sm" variant="outline" onPress={onBack}>
+        <Button size="sm" variant="outline" className="h-auto min-h-[36px] py-1.5" onPress={onBack}>
           <ChevronLeft size={15} />
           <Text>Kembali</Text>
         </Button>
@@ -188,13 +188,22 @@ export function WizardFooterNav({
         <View />
       )}
       {isLast ? (
-        <Button size="sm" disabled={submitting} onPress={onSubmit}>
+        <Button
+          size="sm"
+          disabled={submitting}
+          onPress={onSubmit}
+          className="h-auto min-h-[36px] max-w-full py-1.5 px-3"
+        >
           <Check size={15} color="#FFFFFF" />
-          <Text>{submitting ? "Menyimpan..." : submitLabel}</Text>
+          <Text className="text-center shrink">{submitting ? "Menyimpan..." : submitLabel}</Text>
         </Button>
       ) : (
-        <Button size="sm" onPress={onNext}>
-          <Text>{nextLabel}</Text>
+        <Button
+          size="sm"
+          onPress={onNext}
+          className="h-auto min-h-[36px] max-w-full py-1.5 px-3"
+        >
+          <Text className="text-center shrink">{nextLabel}</Text>
           <ChevronRight size={15} color="#FFFFFF" />
         </Button>
       )}
@@ -215,13 +224,13 @@ export function SummaryRow({
   highlight?: boolean;
 }) {
   return (
-    <View className="flex-row flex-wrap items-center justify-between gap-2 border-b border-border/50 py-1.5">
-      <Text className="text-xs text-muted-foreground">{label}</Text>
+    <View className="flex-row flex-wrap items-start justify-between gap-x-3 gap-y-0.5 border-b border-border/50 py-1.5">
+      <Text className="text-xs text-muted-foreground flex-1 min-w-[120px]">{label}</Text>
       <Text
         className={
           highlight
-            ? "text-sm font-semibold text-primary"
-            : "text-xs font-medium text-foreground"
+            ? "text-sm font-semibold text-primary text-right shrink"
+            : "text-xs font-medium text-foreground text-right shrink"
         }
       >
         {value}

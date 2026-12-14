@@ -1,7 +1,17 @@
 import * as React from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import { BarChart3, Download, Flag } from "lucide-react-native";
+import {
+  Activity,
+  BarChart3,
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  Egg,
+  Flag,
+  Package,
+  Scale,
+} from "lucide-react-native";
 import {
   Chip,
   EmptyState,
@@ -12,6 +22,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { SearchableSelect } from "@/components/akuntra/dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,14 +35,37 @@ import {
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { hasUserPermission } from "@/constants/modules";
+import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { number as fmtNum, rupiah } from "@/lib/format";
 import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { formatPhaseLabel, num, todayWibIsoClient } from "./poultry-utils";
 import type { LpBatch, LpBatchAnalytics } from "./types";
 
+function describeFcr(fcr: number): string {
+  if (fcr <= 0) return "Belum ada data timbangan telur";
+  if (fcr <= 2.15) return "Standar Ideal Layer: 2,00 – 2,15 (Sangat Efisien)";
+  if (fcr <= 2.35) return "Cukup Efisien (pantau takaran pakan)";
+  return "Di atas standar (> 2,35 · perlu evaluasi pakan)";
+}
+
+function describeEggWeight(gr: number): string {
+  if (gr <= 0) return "Belum ada data timbangan telur";
+  if (gr >= 60) return "Kategori Telur Jumbo / Grade A Prima";
+  if (gr >= 55) return "Kategori Telur Standar / Grade A";
+  return "Kategori Telur Kecil (< 55 gr/butir)";
+}
+
+function describeFeedPerBird(gr: number): string {
+  if (gr <= 0) return "Belum ada data pemberian pakan";
+  if (gr > 130) return "Batas Waspada: > 130 gr/ekor (Melebihi standar)";
+  if (gr < 95) return "Di bawah standar (< 95 gr/ekor)";
+  return "Batas Waspada: > 130 gr/ekor (Aman)";
+}
+
 export function PoultryAnalyticsScreen() {
   const params = useLocalSearchParams<{ batchId?: string }>();
+  const { isMobile } = useBreakpoint();
   const { user, toast } = useApp();
   const canExport = hasUserPermission(user, "poultry-analytics", "E");
   const canCloseAfkir = hasUserPermission(user, "poultry-analytics", "V");
@@ -45,8 +79,8 @@ export function PoultryAnalyticsScreen() {
   const [loading, setLoading] = React.useState(true);
   const [exporting, setExporting] = React.useState(false);
 
-  // Modal Afkir Final W110
-  const [afkirOpen, setAfkirOpen] = React.useState(false);
+  // Form Inline + Konfirmasi Afkir Final W110
+  const [confirmAfkirOpen, setConfirmAfkirOpen] = React.useState(false);
   const [disposalDate, setDisposalDate] = React.useState(todayWibIsoClient());
   const [buyerName, setBuyerName] = React.useState("Pengepul Ayam Afkir");
   const [actualBirdsSold, setActualBirdsSold] = React.useState("0");
@@ -97,12 +131,21 @@ export function PoultryAnalyticsScreen() {
     }
   };
 
-  const handleCloseAfkir = async () => {
+  const handleRequestAfkirConfirm = () => {
     if (!analytics) return;
     if (!buyerName.trim()) {
-      toast("Nama pembeli afkir wajib diisi.");
+      toast("Nama pembeli / pengepul afkir wajib diisi.");
       return;
     }
+    if (Math.round(num(actualBirdsSold)) <= 0) {
+      toast("Jumlah ayam hidup yang dijual afkir harus lebih dari 0.");
+      return;
+    }
+    setConfirmAfkirOpen(true);
+  };
+
+  const handleCloseAfkir = async () => {
+    if (!analytics) return;
     setSubmitting(true);
     try {
       await poultryApi.closeAfkir(analytics.batch.id, {
@@ -113,8 +156,8 @@ export function PoultryAnalyticsScreen() {
         settlementMode,
         notes: afkirNotes.trim() || undefined,
       });
-      toast(`Siklus ${analytics.batch.batchCode} ditutup (EVT-05 diposting, saldo 1510 & 1511 = Rp 0).`);
-      setAfkirOpen(false);
+      toast(`Siklus ${analytics.batch.batchCode} resmi ditutup & saldo aset ayam dinolkan.`);
+      setConfirmAfkirOpen(false);
       void loadBatchesAndAnalytics();
     } catch (e: any) {
       toast(e?.message || "Gagal menutup siklus Afkir.");
@@ -123,87 +166,505 @@ export function PoultryAnalyticsScreen() {
     }
   };
 
+  const totalEggStockKg =
+    Number(analytics?.kpi?.eggStockGradeAKg ?? 0) +
+    Number(analytics?.kpi?.eggStockGradeBKg ?? 0);
+  const totalEggStockIkat = totalEggStockKg / 15;
+  const depletionPct = analytics
+    ? Math.max(0, 100 - Number(analytics.kpi.survivalRatePct ?? 100))
+    : 0;
   const estRevenue = Math.round(num(actualBirdsSold) * num(actualPricePerBird));
   const remBookVal = Number(analytics?.kpi?.remainingBookValue ?? 0);
   const estGainLoss = estRevenue - remBookVal;
 
+  const fallbackPhaseSummary = analytics
+    ? [
+        {
+          phase: "GROWING",
+          label: "Pullet Masuk & Adaptasi Awal",
+          weekRange: `W${analytics.batch.weekIntake} – W${Math.max(analytics.batch.weekIntake, analytics.batch.weekAdaptStart - 1)}`,
+          amortActive: false,
+          amortNote: canSeePrice ? "Rp 0 (Belum Bertelur)" : "Belum Aktif",
+          avgHdpPct: 0,
+        },
+        {
+          phase: "ADAPTATION",
+          label: "Masa Adaptasi Bertelur",
+          weekRange: `W${analytics.batch.weekAdaptStart} – W${analytics.batch.weekAdaptEnd}`,
+          amortActive: false,
+          amortNote: canSeePrice ? "Rp 0 (Sesuai Kebijakan)" : "Belum Aktif",
+          avgHdpPct: 0,
+        },
+        {
+          phase: "PEAK_PRODUCTIVE",
+          label: "Masa Puncak & Produktif",
+          weekRange: `W${analytics.batch.weekPeakStart} – W${analytics.batch.weekPeakEnd}`,
+          amortActive: true,
+          amortNote: canSeePrice
+            ? `${rupiah(analytics.kpi.dailyAmortAmount ?? 0)} / hari`
+            : "Aktif",
+          avgHdpPct: analytics.kpi.avgHdpPct,
+        },
+      ]
+    : [];
+  const phaseRows =
+    analytics?.phaseSummary && analytics.phaseSummary.length > 0
+      ? analytics.phaseSummary
+      : fallbackPhaseSummary;
+
+  const batchLabel = (b: LpBatch) =>
+    `${b.batchCode} · ${b.coopName} (${b.status === "ACTIVE" ? `W${b.currentAgeWeeks ?? b.weekIntake}` : "CLOSED"})`;
+  const selectedBatchObj = batches.find((b) => b.id === selectedBatchId) ?? null;
+  const batchOptions = batches.map(batchLabel);
+
   return (
     <View className="gap-4 pb-8">
       <PageHeader
-        title="Analitik Performa & Penutupan Afkir (W110)"
-        subtitle="Rapor KPI teknis (HDP%, FCR, gr/Butir), rekap mingguan W13–W110, Laba Rugi 1 Siklus & Export Excel."
+        title="Laporan & Analitik Siklus Batch"
+        subtitle="Rapor performa teknis kandang, stok gudang, laba rugi 1 siklus, ekspor Excel, dan penutupan afkir W110."
         onRefresh={() => void loadBatchesAndAnalytics()}
         action={
-          <View className="flex-row flex-wrap gap-2">
-            {canExport && analytics ? (
-              <Button size="sm" variant="outline" disabled={exporting} onPress={() => void handleExportExcel()}>
-                <Download size={15} />
-                <Text>{exporting ? "Mengekspor..." : "Export Excel 1 Siklus"}</Text>
-              </Button>
-            ) : null}
-            {canCloseAfkir && analytics?.batch.status === "ACTIVE" ? (
-              <Button size="sm" onPress={() => setAfkirOpen(true)}>
-                <Flag size={15} color="#FFFFFF" />
-                <Text>Eksekusi Afkir W110</Text>
-              </Button>
-            ) : null}
-          </View>
+          canExport && analytics ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={exporting}
+              onPress={() => void handleExportExcel()}
+            >
+              <Download size={14} />
+              <Text>{exporting ? "Mengekspor..." : "Export Excel 1 Siklus"}</Text>
+            </Button>
+          ) : null
         }
       />
 
-      {/* Pilih Batch */}
-      <View className="flex-row flex-wrap gap-2">
-        {batches.map((b) => (
-          <Chip
-            key={b.id}
-            label={`${b.batchCode} (${b.status === "ACTIVE" ? `W${b.currentAgeWeeks ?? b.weekIntake}` : "CLOSED"})`}
-            active={selectedBatchId === b.id}
-            onPress={() => setSelectedBatchId(b.id)}
-          />
-        ))}
+      {/* Filter Pilih Batch (Dropdown Select) */}
+      <View className="rounded-xl border border-border/80 bg-card p-3 flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <View className={isMobile ? "w-full min-w-0" : "w-80"}>
+          <FormField label="Pilih Batch Ayam">
+            <SearchableSelect
+              value={selectedBatchObj ? batchLabel(selectedBatchObj) : undefined}
+              options={batchOptions}
+              placeholder="Pilih batch ayam..."
+              onChange={(val) => {
+                const found = batches.find((b) => batchLabel(b) === val);
+                if (found) setSelectedBatchId(found.id);
+              }}
+            />
+          </FormField>
+        </View>
+        {selectedBatchObj ? (
+          <View className="w-full sm:flex-1 min-w-0 flex-row items-center gap-2">
+            <StatusBadge status={selectedBatchObj.status} />
+            <Text className="flex-1 min-w-0 text-xs text-muted-foreground leading-4">
+              {selectedBatchObj.coopName}
+              {selectedBatchObj.strainType ? ` · ${selectedBatchObj.strainType}` : ""} ·{" "}
+              {fmtNum(selectedBatchObj.livePopulation)} / {fmtNum(selectedBatchObj.initPopulation)} ekor
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {!analytics && !loading ? (
-        <EmptyState title="Belum ada Batch Poultry" text="Buat batch pullet di menu Dashboard Poultry terlebih dahulu." />
+        <EmptyState
+          title="Belum ada Batch Poultry"
+          text="Buat kelompok ayam baru di menu Peternakan terlebih dahulu."
+        />
       ) : analytics ? (
         <>
+          {/* Top 5 KPI Ringkasan Lengkap (Style Akuntra) */}
           <KpiRow>
             <KpiCard
-              label="Rata-Rata HDP%"
-              value={`${analytics.kpi.avgHdpPct.toFixed(1)}%`}
-              hint="Standar Puncak: 90%–94%"
-              icon={BarChart3}
+              label="Status & Umur Batch"
+              value={`Minggu ${analytics.kpi.currentAgeWeeks}`}
+              hint={`${formatPhaseLabel(analytics.kpi.currentCyclePhase)} · ${fmtNum(analytics.batch.livePopulation)} / ${fmtNum(analytics.batch.initPopulation)} ekor`}
+              icon={Egg}
               tone="info"
             />
+            {canSeePrice ? (
+              <KpiCard
+                label="Amortisasi Ayam / Hari"
+                value={rupiah(analytics.kpi.dailyAmortAmount ?? 0)}
+                hint={`Aktif W${analytics.batch.weekPeakStart}–W${analytics.batch.weekPeakEnd} (${analytics.batch.productiveDays} Hr)`}
+                icon={CalendarClock}
+                tone="info"
+              />
+            ) : null}
             <KpiCard
-              label="FCR & Gram/Butir"
-              value={`${analytics.kpi.avgFcr.toFixed(2)}`}
-              hint={`${analytics.kpi.avgGramPerEgg.toFixed(2)} gr/butir (Prima > 60 gr)`}
-              icon={BarChart3}
-              tone="info"
-            />
-            <KpiCard
-              label="Survival Rate"
-              value={`${analytics.kpi.survivalRatePct.toFixed(1)}%`}
-              hint={`${fmtNum(analytics.batch.livePopulation)} / ${fmtNum(analytics.batch.initPopulation)} ekor · ${formatPhaseLabel(analytics.kpi.currentCyclePhase)}`}
-              icon={BarChart3}
+              label="Performa FCR & gr/Butir"
+              value={`FCR ${analytics.kpi.avgFcr.toFixed(2)} | ${analytics.kpi.avgGramPerEgg.toFixed(1)} gr`}
+              hint={`Pakan: ${analytics.kpi.avgFeedGramPerBird.toFixed(1)} gr/ekor · HDP: ${analytics.kpi.avgHdpPct.toFixed(1)}%`}
+              icon={Activity}
               tone="success"
             />
             {canSeePrice ? (
               <KpiCard
-                label="HPP Terbaru / Kg"
-                value={rupiah(analytics.kpi.latestHppPerKg)}
-                hint={`Per Ikat: ${rupiah(analytics.kpi.latestHppPerIkat)} · Nilai Buku: ${rupiah(analytics.kpi.remainingBookValue)}`}
-                icon={BarChart3}
+                label="HPP Terkunci (Kg / Ikat / Btr)"
+                value={`${rupiah(analytics.kpi.latestHppPerKg ?? 0)} / Kg`}
+                hint={`${rupiah(analytics.kpi.latestHppPerIkat ?? 0)}/Ikat · ${rupiah(analytics.kpi.latestHppPerEgg ?? 0)}/Btr`}
+                icon={Scale}
                 tone="warning"
               />
             ) : null}
+            <KpiCard
+              label={canSeePrice ? "Stok Telur & Piutang" : "Stok Telur Gudang"}
+              value={`${totalEggStockIkat.toFixed(1)} Ikat (${totalEggStockKg.toFixed(0)} Kg)`}
+              hint={
+                canSeePrice
+                  ? `Piutang Berjalan: ${rupiah(analytics.kpi.arOutstanding ?? 0)}`
+                  : `Grade A: ${analytics.kpi.eggStockGradeAKg.toFixed(0)} Kg · B: ${analytics.kpi.eggStockGradeBKg.toFixed(0)} Kg`
+              }
+              icon={Package}
+              tone="success"
+            />
           </KpiRow>
+
+          {/* Grid 2 Kolom: Rapor KPI Teknis & 3 Fase (Kiri) + Penutupan Siklus Afkir W110 (Kanan) */}
+          <View className={isMobile ? "gap-4" : "flex-row gap-4 items-start"}>
+            {/* Kiri: Rapor Performa Teknis & Ringkasan 3 Fase */}
+            <View className={isMobile ? "w-full" : "flex-1"}>
+              <Panel
+                title="Rapor Performa Teknis Batch (KPI Layer)"
+                subtitle={`${analytics.batch.batchCode} · ${analytics.batch.coopName}`}
+                icon={BarChart3}
+              >
+                <View className="gap-4">
+                  {/* 4 Kartu KPI Teknis (Grid 2x2 proporsional) */}
+                  <View className="gap-2.5">
+                    <View className={isMobile ? "gap-2.5" : "flex-row gap-2.5"}>
+                      <View className="flex-1 rounded-xl border border-border/70 bg-background/60 p-3.5 gap-1">
+                        <Text className="text-[11px] font-semibold uppercase text-muted-foreground">
+                          Feed Conversion Ratio (FCR)
+                        </Text>
+                        <Text className="text-lg font-bold text-primary">
+                          {analytics.kpi.avgFcr.toFixed(2)}
+                        </Text>
+                        <Text className="text-xs text-muted-foreground leading-4">
+                          {describeFcr(analytics.kpi.avgFcr)}
+                        </Text>
+                      </View>
+
+                      <View className="flex-1 rounded-xl border border-border/70 bg-background/60 p-3.5 gap-1">
+                        <Text className="text-[11px] font-semibold uppercase text-muted-foreground">
+                          Berat Rata-Rata per Butir
+                        </Text>
+                        <Text className="text-lg font-bold text-foreground">
+                          {analytics.kpi.avgGramPerEgg.toFixed(2)} gram
+                        </Text>
+                        <Text className="text-xs text-muted-foreground leading-4">
+                          {describeEggWeight(analytics.kpi.avgGramPerEgg)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View className={isMobile ? "gap-2.5" : "flex-row gap-2.5"}>
+                      <View className="flex-1 rounded-xl border border-border/70 bg-background/60 p-3.5 gap-1">
+                        <Text className="text-[11px] font-semibold uppercase text-muted-foreground">
+                          Konsumsi Pakan / Ekor
+                        </Text>
+                        <Text
+                          className={
+                            analytics.kpi.avgFeedGramPerBird > 130
+                              ? "text-lg font-bold text-destructive"
+                              : "text-lg font-bold text-foreground"
+                          }
+                        >
+                          {analytics.kpi.avgFeedGramPerBird.toFixed(1)} gr/ekor
+                        </Text>
+                        <Text className="text-xs text-muted-foreground leading-4">
+                          {describeFeedPerBird(analytics.kpi.avgFeedGramPerBird)}
+                        </Text>
+                      </View>
+
+                      <View className="flex-1 rounded-xl border border-border/70 bg-background/60 p-3.5 gap-1">
+                        <Text className="text-[11px] font-semibold uppercase text-muted-foreground">
+                          Hen-Day Production (HDP%)
+                        </Text>
+                        <Text className="text-lg font-bold text-primary">
+                          {analytics.kpi.avgHdpPct.toFixed(1)}%
+                        </Text>
+                        <Text className="text-xs text-muted-foreground leading-4">
+                          Deplesi (Mati) Kumulatif: {depletionPct.toFixed(1)}% ({fmtNum(analytics.kpi.totalMortality)} ekor)
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Ringkasan 3 Fase Siklus Batch (Card di Mobile, Tabel 4 Kolom di Desktop) */}
+                  {isMobile ? (
+                    <View className="gap-2">
+                      {phaseRows.map((p) => {
+                        const isCurrent = analytics.kpi.currentCyclePhase === p.phase;
+                        return (
+                          <View
+                            key={p.phase}
+                            className={`rounded-xl border p-3 gap-1 ${
+                              isCurrent
+                                ? "border-primary/40 bg-primary/10"
+                                : "border-border/70 bg-background/60"
+                            }`}
+                          >
+                            <View className="flex-row items-center justify-between gap-2">
+                              <Text
+                                className={
+                                  isCurrent
+                                    ? "flex-1 text-xs font-bold text-primary"
+                                    : "flex-1 text-xs font-semibold text-foreground"
+                                }
+                              >
+                                {p.label}
+                              </Text>
+                              <Text className="text-[11px] font-medium text-muted-foreground shrink-0">
+                                {p.weekRange}
+                              </Text>
+                            </View>
+                            <View className="flex-row items-center justify-between gap-2 pt-0.5">
+                              <Text className="flex-1 text-xs text-muted-foreground">
+                                Susut: {p.amortNote}
+                              </Text>
+                              <Text className="text-xs font-bold text-foreground shrink-0">
+                                HDP {p.avgHdpPct.toFixed(1)}%
+                              </Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : (
+                    <View className="rounded-xl border border-border/70 overflow-hidden">
+                      <View className="flex-row bg-muted/60 px-3 py-2 border-b border-border/70">
+                        <Text className="flex-[1.5] text-[11px] font-semibold text-muted-foreground">
+                          Fase Siklus Batch
+                        </Text>
+                        <Text className="w-20 text-[11px] font-semibold text-muted-foreground">
+                          Minggu
+                        </Text>
+                        <Text className="flex-1 text-[11px] font-semibold text-muted-foreground">
+                          Status Amortisasi
+                        </Text>
+                        <Text className="w-16 text-right text-[11px] font-semibold text-muted-foreground">
+                          Avg HDP
+                        </Text>
+                      </View>
+                      {phaseRows.map((p) => {
+                        const isCurrent = analytics.kpi.currentCyclePhase === p.phase;
+                        return (
+                          <View
+                            key={p.phase}
+                            className={`flex-row items-center px-3 py-2.5 border-b border-border/50 last:border-b-0 ${
+                              isCurrent ? "bg-primary/10" : "bg-card"
+                            }`}
+                          >
+                            <Text
+                              className={
+                                isCurrent
+                                  ? "flex-[1.5] text-xs font-bold text-primary pr-2"
+                                  : "flex-[1.5] text-xs font-medium text-foreground pr-2"
+                              }
+                            >
+                              {p.label}
+                            </Text>
+                            <Text className="w-20 text-xs text-muted-foreground">
+                              {p.weekRange}
+                            </Text>
+                            <Text
+                              className={
+                                p.amortActive
+                                  ? "flex-1 text-xs font-semibold text-foreground pr-2"
+                                  : "flex-1 text-xs text-muted-foreground pr-2"
+                              }
+                            >
+                              {p.amortNote}
+                            </Text>
+                            <Text className="w-16 text-right text-xs font-bold text-foreground">
+                              {p.avgHdpPct.toFixed(1)}%
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              </Panel>
+            </View>
+
+            {/* Kanan: Panel Penutupan Siklus Afkir W110 */}
+            {canCloseAfkir || analytics.batch.status === "CLOSED" ? (
+              <View className={isMobile ? "w-full" : "flex-1"}>
+                <Panel
+                  title={`Penutupan Siklus: Ayam Afkir (W${analytics.batch.weekPeakEnd})`}
+                  subtitle={
+                    analytics.batch.status === "CLOSED"
+                      ? "Siklus batch ini sudah resmi ditutup"
+                      : "Jual seluruh sisa ayam produktif & nolkan saldo aset biologis"
+                  }
+                  icon={Flag}
+                >
+                  {analytics.batch.status === "CLOSED" ? (
+                    <View className="rounded-xl border border-primary/40 bg-primary/10 p-3.5 gap-2">
+                      <View className="flex-row items-center gap-2">
+                        <CheckCircle2 size={16} color="#01A481" />
+                        <Text className="text-sm font-bold text-primary">
+                          Batch {analytics.batch.batchCode} Sudah Ditutup (CLOSED)
+                        </Text>
+                      </View>
+                      <Text className="text-xs text-muted-foreground">
+                        Saldo Aset Biologis (1510) dan Akumulasi Amortisasi (1511) untuk batch ini sudah dinolkan ke Rp 0.
+                      </Text>
+                      {analytics.profitAndLoss ? (
+                        <View className="border-t border-border/60 pt-2 gap-1">
+                          <View className="flex-row justify-between">
+                            <Text className="text-xs text-muted-foreground">Hasil Jual Afkir Final</Text>
+                            <Text className="text-xs font-semibold text-foreground">
+                              {rupiah(analytics.profitAndLoss.finalAfkirRevenue)}
+                            </Text>
+                          </View>
+                          <View className="flex-row justify-between">
+                            <Text className="text-xs text-muted-foreground">Laba / (Rugi) Afkir Final</Text>
+                            <Text className="text-xs font-bold text-primary">
+                              {rupiah(analytics.profitAndLoss.finalAfkirGainLoss)}
+                            </Text>
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <View className="gap-3">
+                      <View className="rounded-xl border border-border/70 bg-muted/40 p-3">
+                        <Text className="text-xs text-muted-foreground leading-4">
+                          Sistem otomatis membandingkan hasil jual aktual ayam afkir dengan nilai buku sisa aset di neraca, lalu mencatat Laba/Rugi Pelepasan Aset Biologis dan menolkan saldo batch.
+                        </Text>
+                      </View>
+
+                      <View className="flex-col sm:flex-row gap-2.5">
+                        <View className="flex-1">
+                          <FormField label="Sisa Ayam Hidup (Ekor)" required>
+                            <Input
+                              className="h-10 text-sm"
+                              value={actualBirdsSold}
+                              onChangeText={setActualBirdsSold}
+                              keyboardType="numeric"
+                            />
+                          </FormField>
+                        </View>
+                        <View className="flex-1">
+                          <FormField label="Harga Jual Afkir / Ekor (Rp)" required>
+                            <Input
+                              className="h-10 text-sm"
+                              value={actualPricePerBird}
+                              onChangeText={setActualPricePerBird}
+                              keyboardType="numeric"
+                            />
+                          </FormField>
+                        </View>
+                      </View>
+
+                      <View className="flex-col sm:flex-row gap-2.5">
+                        <View className="flex-1">
+                          <FormField label="Tanggal Afkir (TTTT-BB-HH)" required>
+                            <Input
+                              className="h-10 text-sm"
+                              value={disposalDate}
+                              onChangeText={setDisposalDate}
+                            />
+                          </FormField>
+                        </View>
+                        <View className="flex-1">
+                          <FormField label="Pembeli / Pengepul" required>
+                            <Input
+                              className="h-10 text-sm"
+                              value={buyerName}
+                              onChangeText={setBuyerName}
+                            />
+                          </FormField>
+                        </View>
+                      </View>
+
+                      <FormField label="Metode Pembayaran">
+                        <View className="flex-row flex-wrap gap-2">
+                          <Chip
+                            label="Tunai / Transfer"
+                            active={settlementMode === "CASH"}
+                            onPress={() => setSettlementMode("CASH")}
+                          />
+                          <Chip
+                            label="Piutang (Auto Faktur)"
+                            active={settlementMode === "RECEIVABLE"}
+                            onPress={() => setSettlementMode("RECEIVABLE")}
+                          />
+                        </View>
+                      </FormField>
+
+                      {/* Tabel Komponen Penutupan Buku W110 */}
+                      {canSeePrice ? (
+                        <View className="rounded-xl border border-border/70 overflow-hidden">
+                          <View className="flex-row justify-between gap-2 bg-muted/60 px-3 py-2 border-b border-border/70">
+                            <Text className="flex-1 min-w-0 text-[11px] font-semibold text-muted-foreground">
+                              Komponen Penutupan Buku W{analytics.batch.weekPeakEnd}
+                            </Text>
+                            <Text className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                              Nilai (Rp)
+                            </Text>
+                          </View>
+                          <View className="flex-row items-center justify-between gap-2 px-3 py-2 border-b border-border/50 bg-card">
+                            <Text className="flex-1 min-w-0 text-xs text-muted-foreground">
+                              Nilai Buku Sisa Aset Ayam
+                            </Text>
+                            <Text className="shrink-0 text-right text-xs font-semibold text-foreground">
+                              {rupiah(remBookVal)}
+                            </Text>
+                          </View>
+                          <View className="flex-row items-center justify-between gap-2 px-3 py-2 border-b border-border/50 bg-card">
+                            <Text className="flex-1 min-w-0 text-xs text-muted-foreground">
+                              Hasil Penjualan Ayam Afkir
+                            </Text>
+                            <Text className="shrink-0 text-right text-xs font-semibold text-foreground">
+                              {rupiah(estRevenue)}
+                            </Text>
+                          </View>
+                          <View className="flex-row items-center justify-between gap-2 px-3 py-2.5 bg-primary/10">
+                            <Text className="flex-1 min-w-0 text-xs font-bold text-foreground">
+                              Selisih Untung / (Rugi) Afkir
+                            </Text>
+                            <Text
+                              className={
+                                estGainLoss >= 0
+                                  ? "shrink-0 text-right text-xs font-bold text-primary"
+                                  : "shrink-0 text-right text-xs font-bold text-destructive"
+                              }
+                            >
+                              {estGainLoss >= 0 ? "+" : ""}
+                              {rupiah(estGainLoss)}
+                            </Text>
+                          </View>
+                        </View>
+                      ) : null}
+
+                      <Button
+                        size="sm"
+                        className="h-auto min-h-[38px] w-full py-2 px-3"
+                        disabled={submitting}
+                        onPress={handleRequestAfkirConfirm}
+                      >
+                        <Flag size={14} color="#FFFFFF" />
+                        <Text className="text-center shrink">
+                          Eksekusi Afkir &amp; Tutup Siklus
+                        </Text>
+                      </Button>
+                    </View>
+                  )}
+                </Panel>
+              </View>
+            ) : null}
+          </View>
 
           {/* Laporan Laba Rugi 1 Siklus */}
           {analytics.profitAndLoss ? (
-            <Panel title="Laporan Laba Rugi 1 Siklus Batch" subtitle={`Status Batch: ${analytics.batch.status}`}>
-              <View className="gap-2">
+            <Panel
+              title="Laporan Laba Rugi 1 Siklus Batch"
+              subtitle={`Status Batch: ${analytics.batch.status}`}
+            >
+              <View className="gap-1.5">
                 {[
                   ["Penjualan Telur (Grade A & B)", analytics.profitAndLoss.totalEggSalesRevenue],
                   ["HPP Telur Terjual (5110)", -analytics.profitAndLoss.totalEggCogs],
@@ -216,18 +677,24 @@ export function PoultryAnalyticsScreen() {
                 ].map(([label, val, bold]) => (
                   <View
                     key={String(label)}
-                    className="flex-row items-center justify-between border-b border-border/50 py-1.5"
+                    className="flex-row items-center justify-between gap-3 border-b border-border/50 py-1.5"
                   >
-                    <Text className={bold ? "text-sm font-bold text-foreground" : "text-sm text-muted-foreground"}>
+                    <Text
+                      className={
+                        bold
+                          ? "flex-1 min-w-0 text-sm font-bold text-foreground"
+                          : "flex-1 min-w-0 text-xs text-muted-foreground"
+                      }
+                    >
                       {String(label)}
                     </Text>
                     <Text
                       className={
                         bold
-                          ? "text-sm font-bold text-primary"
+                          ? "shrink-0 text-right text-sm font-bold text-primary"
                           : Number(val) < 0
-                            ? "text-sm font-medium text-red-500"
-                            : "text-sm font-medium text-foreground"
+                            ? "shrink-0 text-right text-xs font-medium text-destructive"
+                            : "shrink-0 text-right text-xs font-medium text-foreground"
                       }
                     >
                       {rupiah(Number(val))}
@@ -244,29 +711,38 @@ export function PoultryAnalyticsScreen() {
             subtitle={`${analytics.weeklyRollup.length} minggu tercatat`}
           >
             {analytics.weeklyRollup.length === 0 ? (
-              <EmptyState title="Belum ada data mingguan" text="Catat log harian kandang & sortir gudang untuk melihat tren mingguan." />
+              <EmptyState
+                title="Belum ada data mingguan"
+                text="Catat laporan harian kandang & timbang sortir gudang untuk melihat tren mingguan."
+              />
             ) : (
               <View className="gap-2">
                 {analytics.weeklyRollup.map((w) => (
                   <View
                     key={w.week}
-                    className="rounded-xl border border-border/70 bg-background/50 p-3 flex-row flex-wrap items-center justify-between gap-2"
+                    className="rounded-xl border border-border/70 bg-background/50 p-3 flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
-                    <View className="min-w-[140px]">
-                      <View className="flex-row items-center gap-2">
+                    <View className="min-w-0 flex-1">
+                      <View className="flex-row flex-wrap items-center gap-2">
                         <Text className="text-sm font-bold text-foreground">W{w.week}</Text>
-                        <StatusBadge status={w.phase === "PEAK_PRODUCTIVE" ? "AKTIF" : "DRAFT"} />
+                        <Text className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                          {formatPhaseLabel(w.phase)}
+                        </Text>
                       </View>
-                      <Text className="text-xs text-muted-foreground">
+                      <Text className="text-xs text-muted-foreground mt-0.5">
                         Pop: {fmtNum(w.endPopulation)} · Mati: {w.mortality} · {w.daysLogged} hr
                       </Text>
                     </View>
                     <View className="flex-row flex-wrap gap-3">
                       <Text className="text-xs text-foreground">HDP: {w.avgHdpPct.toFixed(1)}%</Text>
-                      <Text className="text-xs text-foreground">Telur: {w.eggWeightKg.toFixed(1)} Kg</Text>
+                      <Text className="text-xs text-foreground">
+                        Telur: {w.eggWeightKg.toFixed(1)} Kg
+                      </Text>
                       <Text className="text-xs text-foreground">FCR: {w.fcr.toFixed(2)}</Text>
                       {canSeePrice && w.hppPerKg ? (
-                        <Text className="text-xs font-semibold text-primary">HPP: {rupiah(w.hppPerKg)}/Kg</Text>
+                        <Text className="text-xs font-semibold text-primary">
+                          HPP: {rupiah(w.hppPerKg)}/Kg
+                        </Text>
                       ) : null}
                     </View>
                   </View>
@@ -277,61 +753,53 @@ export function PoultryAnalyticsScreen() {
         </>
       ) : null}
 
-      {/* Modal Eksekusi Afkir W110 (EVT-05) */}
-      <Dialog open={afkirOpen} onOpenChange={setAfkirOpen}>
-        <DialogContent>
+      {/* Dialog Konfirmasi Sebelum Eksekusi Afkir W110 */}
+      <Dialog open={confirmAfkirOpen} onOpenChange={setConfirmAfkirOpen}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Eksekusi Afkir Final W110 — {analytics?.batch.batchCode}</DialogTitle>
+            <DialogTitle>Konfirmasi Penutupan Siklus — {analytics?.batch.batchCode}</DialogTitle>
             <DialogDescription>
-              Menutup batch (status CLOSED) dan memposting EVT-05 agar saldo Aset Biologis (1510) & Akum. Amortisasi (1511) menjadi tepat Rp 0.
+              Tindakan ini akan menutup batch secara permanen (status CLOSED) dan menolkan saldo Aset Biologis (1510) serta Akumulasi Amortisasi (1511).
             </DialogDescription>
           </DialogHeader>
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            <View className="gap-3 py-2">
-              <FormField label="Tanggal Afkir (YYYY-MM-DD)" required>
-                <Input value={disposalDate} onChangeText={setDisposalDate} />
-              </FormField>
-              <FormField label="Nama Pembeli / Pengepul" required>
-                <Input value={buyerName} onChangeText={setBuyerName} />
-              </FormField>
-              <View className="flex-row gap-2">
-                <View className="flex-1">
-                  <FormField label="Jumlah Ekor Terjual" required>
-                    <Input value={actualBirdsSold} onChangeText={setActualBirdsSold} keyboardType="numeric" />
-                  </FormField>
-                </View>
-                <View className="flex-1">
-                  <FormField label="Harga Jual / Ekor (Rp)" required>
-                    <Input value={actualPricePerBird} onChangeText={setActualPricePerBird} keyboardType="numeric" />
-                  </FormField>
-                </View>
-              </View>
-              <FormField label="Metode Pembayaran">
-                <View className="flex-row gap-2">
-                  <Chip label="Tunai / Bank" active={settlementMode === "CASH"} onPress={() => setSettlementMode("CASH")} />
-                  <Chip label="Piutang (Auto InvoiceOut)" active={settlementMode === "RECEIVABLE"} onPress={() => setSettlementMode("RECEIVABLE")} />
-                </View>
-              </FormField>
-              <FormField label="Catatan Penutupan">
-                <Input value={afkirNotes} onChangeText={setAfkirNotes} placeholder="Opsional..." />
-              </FormField>
-              <View className="rounded-xl border border-primary/40 bg-primary/10 p-3 gap-1">
-                <Text className="text-xs font-semibold text-primary">Live Preview EVT-05 (Penutupan Siklus)</Text>
-                <Text className="text-xs text-foreground">
-                  Hasil Jual Afkir: {rupiah(estRevenue)} · Nilai Buku Sisa: {rupiah(remBookVal)}
+          <View className="gap-2 py-2">
+            <FormField label="Catatan Penutupan (Opsional)">
+              <Input
+                className="h-10 text-sm"
+                value={afkirNotes}
+                onChangeText={setAfkirNotes}
+                placeholder="Contoh: Dijual seluruhnya ke pengepul"
+              />
+            </FormField>
+            <View className="rounded-xl border border-border/70 bg-muted/40 p-3 gap-1">
+              <Text className="text-xs text-foreground">
+                Pembeli: <Text className="font-semibold">{buyerName}</Text> ({settlementMode === "CASH" ? "Tunai" : "Piutang"})
+              </Text>
+              <Text className="text-xs text-foreground">
+                Terjual: <Text className="font-semibold">{fmtNum(Math.round(num(actualBirdsSold)))} ekor</Text> @ {rupiah(num(actualPricePerBird))} ={" "}
+                <Text className="font-bold text-primary">{rupiah(estRevenue)}</Text>
+              </Text>
+              {canSeePrice ? (
+                <Text className="text-xs font-semibold text-foreground">
+                  Estimasi {estGainLoss >= 0 ? "Laba" : "Rugi"} Afkir: {rupiah(estGainLoss)}
                 </Text>
-                <Text className={estGainLoss >= 0 ? "text-sm font-bold text-primary" : "text-sm font-bold text-red-500"}>
-                  {estGainLoss >= 0 ? "Laba" : "Rugi"} Pelepasan Aset Biologis: {rupiah(estGainLoss)}
-                </Text>
-              </View>
+              ) : null}
             </View>
-          </ScrollView>
+          </View>
           <DialogFooter>
-            <Button variant="outline" onPress={() => setAfkirOpen(false)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => setConfirmAfkirOpen(false)}
+            >
               <Text>Batal</Text>
             </Button>
-            <Button disabled={submitting} onPress={() => void handleCloseAfkir()}>
-              <Text>{submitting ? "Memproses..." : "Tutup Siklus & Posting EVT-05"}</Text>
+            <Button
+              size="sm"
+              disabled={submitting}
+              onPress={() => void handleCloseAfkir()}
+            >
+              <Text>{submitting ? "Memproses..." : "Ya, Tutup Siklus Sekarang"}</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -28,15 +28,15 @@ import type { LpDailyFarmLog, LpInventorySnapshot, LpWarehouseSorting } from "./
 
 const SORTING_STEPS: WizardStepDef[] = [
   {
-    title: "1. Pilih Laporan",
+    title: "Pilih Laporan",
     hint: "Pilih laporan panen dari kandang yang siap ditimbang oleh petugas gudang.",
   },
   {
-    title: "2. Timbang Telur",
+    title: "Timbang",
     hint: "Masukkan hasil timbangan telur Grade A dan Grade B dalam satuan Ikat (standar 1 Ikat = 15 Kg).",
   },
   {
-    title: "3. Cek & Kunci",
+    title: "Cek & Kunci",
     hint: "Periksa ulang angka timbangan. Setelah disimpan, stok telur masuk gudang dan pakan terpotong otomatis.",
   },
 ];
@@ -259,8 +259,8 @@ export function PoultrySortingScreen() {
 
                 {!closeWithoutEggs ? (
                   <View className="gap-3">
-                    <View className="flex-row flex-wrap gap-3">
-                      <View className="flex-1 min-w-[160px]">
+                    <View className="flex-col sm:flex-row gap-3">
+                      <View className="flex-1">
                         <FormField label="Telur Grade A (Ikat)" required>
                           <Input
                             className="h-10 text-sm font-semibold"
@@ -270,7 +270,7 @@ export function PoultrySortingScreen() {
                           />
                         </FormField>
                       </View>
-                      <View className="flex-1 min-w-[160px]">
+                      <View className="flex-1">
                         <FormField label="Telur Grade B (Ikat)">
                           <Input
                             className="h-10 text-sm font-semibold"
@@ -280,7 +280,7 @@ export function PoultrySortingScreen() {
                           />
                         </FormField>
                       </View>
-                      <View className="w-32">
+                      <View className="w-full sm:w-32">
                         <FormField label="Berat per Ikat (Kg)">
                           <Input
                             className="h-10 text-sm"
@@ -376,8 +376,8 @@ export function PoultrySortingScreen() {
             submitting={submitting}
             submitLabel={
               closeWithoutEggs
-                ? "Simpan & Kunci Biaya Harian"
-                : "Simpan & Masukkan ke Stok Gudang"
+                ? "Kunci Biaya Harian"
+                : "Simpan & Masuk Stok"
             }
           />
         </View>

@@ -17,6 +17,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { SearchableSelect } from "@/components/akuntra/dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
@@ -31,7 +32,6 @@ import {
   type OfflineDailyLogEntry,
 } from "./offline-queue";
 import {
-  BigChoiceCard,
   PoultryStepBar,
   SummaryRow,
   WizardFooterNav,
@@ -51,19 +51,19 @@ interface FeedRowDraft {
 
 const DAILY_STEPS: WizardStepDef[] = [
   {
-    title: "1. Kandang",
+    title: "Kandang",
     hint: "Pilih kandang yang mau dicatat hari ini, lalu pastikan tanggalnya sudah benar.",
   },
   {
-    title: "2. Telur",
+    title: "Telur",
     hint: "Masukkan jumlah telur utuh dan retak dari panen pagi (10:00) dan sore (16:00). Jika ayam belum bertelur, biarkan 0.",
   },
   {
-    title: "3. Pakan",
+    title: "Pakan",
     hint: "Tekan tombol tambah pakan pagi/sore sesuai yang diambil dari gudang. Sistem otomatis mengecek sisa stok.",
   },
   {
-    title: "4. Perawatan",
+    title: "Perawatan",
     hint: "Catat ayam mati/sakit, centang pekerjaan perawatan kandang, lalu cek ringkasan sebelum disimpan.",
   },
 ];
@@ -383,35 +383,65 @@ export function PoultryDailyLogScreen() {
       {/* LANGKAH 1: PILIH KANDANG & TANGGAL */}
       {step === 0 ? (
         <Panel title="Langkah 1: Pilih Kandang & Tanggal">
-          <View className="gap-4">
+          <View className="gap-3.5">
             {batches.length === 0 ? (
               <EmptyState
                 title="Belum ada kelompok ayam aktif"
                 text="Minta admin menambahkan ayam baru terlebih dahulu di menu Peternakan."
               />
             ) : (
-              <View className="gap-2.5">
-                {batches.map((b) => (
-                  <BigChoiceCard
-                    key={b.id}
-                    active={selectedBatchId === b.id}
-                    title={`${b.coopName} — ${b.batchCode}`}
-                    badge={`Umur ${b.currentAgeWeeks ?? b.weekIntake} Mgg`}
-                    subtitle={`Ayam hidup: ${fmtNum(b.livePopulation)} ekor`}
-                    onPress={() => setSelectedBatchId(b.id)}
-                  />
-                ))}
+              <View className="flex-col sm:flex-row gap-3">
+                <View className="flex-1">
+                  <FormField label="Pilih Kandang / Batch Ayam" required>
+                    <SearchableSelect
+                      value={
+                        selectedBatch
+                          ? `${selectedBatch.coopName} — ${selectedBatch.batchCode} (Umur ${selectedBatch.currentAgeWeeks ?? selectedBatch.weekIntake} Mgg)`
+                          : undefined
+                      }
+                      options={batches.map(
+                        (b) =>
+                          `${b.coopName} — ${b.batchCode} (Umur ${b.currentAgeWeeks ?? b.weekIntake} Mgg)`,
+                      )}
+                      placeholder="Pilih kandang / batch..."
+                      onChange={(val) => {
+                        const found = batches.find(
+                          (b) =>
+                            `${b.coopName} — ${b.batchCode} (Umur ${b.currentAgeWeeks ?? b.weekIntake} Mgg)` ===
+                            val,
+                        );
+                        if (found) setSelectedBatchId(found.id);
+                      }}
+                    />
+                  </FormField>
+                </View>
+
+                <View className="sm:w-56">
+                  <FormField label="Tanggal Laporan (TTTT-BB-HH)" required>
+                    <Input
+                      className="h-10 text-sm"
+                      value={logDate}
+                      onChangeText={setLogDate}
+                      placeholder="2026-07-15"
+                    />
+                  </FormField>
+                </View>
               </View>
             )}
 
-            <FormField label="Tanggal Laporan (Format: TTTT-BB-HH)" required>
-              <Input
-                className="h-10 text-sm max-w-xs"
-                value={logDate}
-                onChangeText={setLogDate}
-                placeholder="2026-07-15"
-              />
-            </FormField>
+            {selectedBatch ? (
+              <View className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 flex-row flex-wrap items-center justify-between gap-2">
+                <Text className="text-xs font-semibold text-foreground">
+                  {selectedBatch.coopName} · {selectedBatch.batchCode}
+                </Text>
+                <Text className="text-xs text-muted-foreground">
+                  Umur {selectedBatch.currentAgeWeeks ?? selectedBatch.weekIntake} Minggu · Ayam hidup:{" "}
+                  <Text className="font-semibold text-primary">
+                    {fmtNum(selectedBatch.livePopulation)} ekor
+                  </Text>
+                </Text>
+              </View>
+            ) : null}
           </View>
         </Panel>
       ) : null}
@@ -423,8 +453,8 @@ export function PoultryDailyLogScreen() {
           subtitle={`Kandang: ${selectedBatch?.coopName ?? "-"} (${fmtNum(livePop)} ekor hidup)`}
         >
           <View className="gap-4">
-            <View className="flex-row flex-wrap gap-3">
-              <View className="flex-1 min-w-[230px] rounded-2xl border border-border/80 bg-background/60 p-4 gap-3">
+            <View className="flex-col sm:flex-row gap-3">
+              <View className="flex-1 rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
                 <Text className="text-base font-bold text-primary">Panen Pagi (Jam 10:00)</Text>
                 <FormField label="Telur Utuh / Bagus (Butir)">
                   <Input
@@ -444,7 +474,7 @@ export function PoultryDailyLogScreen() {
                 </FormField>
               </View>
 
-              <View className="flex-1 min-w-[230px] rounded-2xl border border-border/80 bg-background/60 p-4 gap-3">
+              <View className="flex-1 rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
                 <Text className="text-base font-bold text-primary">Panen Sore (Jam 16:00)</Text>
                 <FormField label="Telur Utuh / Bagus (Butir)">
                   <Input
@@ -519,12 +549,12 @@ export function PoultryDailyLogScreen() {
             </View>
 
             {/* Tombol Tambah Pakan Pagi / Sore */}
-            <View className="flex-row flex-wrap gap-2">
-              <Button size="sm" variant="outline" onPress={() => addFeedRow("PAGI")}>
+            <View className="flex-col sm:flex-row gap-2">
+              <Button size="sm" variant="outline" className="h-auto min-h-[38px] py-2" onPress={() => addFeedRow("PAGI")}>
                 <Plus size={14} />
                 <Text>Tambah Pakan Pagi (08:00)</Text>
               </Button>
-              <Button size="sm" variant="outline" onPress={() => addFeedRow("SORE")}>
+              <Button size="sm" variant="outline" className="h-auto min-h-[38px] py-2" onPress={() => addFeedRow("SORE")}>
                 <Plus size={14} />
                 <Text>Tambah Pakan Sore (16:00)</Text>
               </Button>
@@ -588,10 +618,10 @@ export function PoultryDailyLogScreen() {
                         </View>
                       </FormField>
 
-                      <View className="flex-row flex-wrap items-end gap-3">
-                        <View className="min-w-[140px]">
+                      <View className="flex-col sm:flex-row sm:items-end gap-3">
+                        <View className="sm:w-auto">
                           <FormField label="Satuan">
-                            <View className="flex-row gap-2">
+                            <View className="flex-row flex-wrap gap-2">
                               <Chip
                                 active={row.inputUnit === "SAK"}
                                 label={`SAK (${wPerSak} Kg)`}
@@ -618,7 +648,7 @@ export function PoultryDailyLogScreen() {
                           </FormField>
                         </View>
 
-                        <View className="flex-1 min-w-[140px]">
+                        <View className="flex-1">
                           <FormField label={`Jumlah (${row.inputUnit})`}>
                             <Input
                               className="h-10 text-sm font-semibold"
@@ -674,8 +704,8 @@ export function PoultryDailyLogScreen() {
         <View className="gap-4">
           <Panel title="Langkah 4A: Kondisi Ayam & Obat/Vitamin">
             <View className="gap-3">
-              <View className="flex-row flex-wrap gap-3">
-                <View className="flex-1 min-w-[130px]">
+              <View className="flex-col sm:flex-row gap-3">
+                <View className="flex-1">
                   <FormField label="Ayam Mati (Ekor)">
                     <Input
                       className="h-10 text-sm"
@@ -685,7 +715,7 @@ export function PoultryDailyLogScreen() {
                     />
                   </FormField>
                 </View>
-                <View className="flex-1 min-w-[130px]">
+                <View className="flex-1">
                   <FormField label="Ayam Afkir (Ekor)">
                     <Input
                       className="h-10 text-sm"
@@ -695,7 +725,7 @@ export function PoultryDailyLogScreen() {
                     />
                   </FormField>
                 </View>
-                <View className="flex-1 min-w-[130px]">
+                <View className="flex-1">
                   <FormField label="Ayam Sakit (Ekor)">
                     <Input
                       className="h-10 text-sm"
@@ -725,8 +755,8 @@ export function PoultryDailyLogScreen() {
                 />
               </FormField>
 
-              <View className="flex-row flex-wrap gap-3">
-                <View className="flex-1 min-w-[160px]">
+              <View className="flex-col sm:flex-row gap-3">
+                <View className="flex-1">
                   <FormField label="Biaya Obat / Vitamin Hari Ini (Rp)">
                     <Input
                       className="h-10 text-sm"
@@ -736,7 +766,7 @@ export function PoultryDailyLogScreen() {
                     />
                   </FormField>
                 </View>
-                <View className="flex-1 min-w-[180px]">
+                <View className="flex-1">
                   <FormField label="Nama Obat / Vitamin (Opsional)">
                     <Input
                       className="h-10 text-sm"

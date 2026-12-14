@@ -132,7 +132,7 @@ export function PageHeader({
           {subtitle ? <Text className="text-text-secondary text-sm" numberOfLines={2}>{subtitle}</Text> : null}
           {status ? <View className="mt-1 self-start"><StatusBadge status={status} /></View> : null}
         </View>
-        <View className="w-full sm:w-auto max-w-full flex-row flex-wrap items-center gap-2">
+        <View className="w-full sm:w-auto max-w-full min-w-0 flex-row flex-wrap items-center gap-2">
           {showRefresh ? (
             <Button variant="outline" size="sm" disabled={refreshing} onPress={handleRefresh} className="h-9">
               <RefreshCw size={14} color={colors.text} />
@@ -407,11 +407,11 @@ export function Chip({ label, active, onPress }: { label: string; active?: boole
     <Pressable
       onPress={onPress}
       className={cn(
-        "min-h-[36px] justify-center rounded-full border px-3",
+        "min-h-[36px] max-w-full justify-center rounded-full border px-3 py-1",
         active ? "border-primary bg-primary/15" : "border-border bg-card",
       )}
     >
-      <Text className={cn("text-sm", active ? "text-primary font-medium" : "text-text-secondary")}>{label}</Text>
+      <Text className={cn("text-xs sm:text-sm shrink", active ? "text-primary font-medium" : "text-text-secondary")}>{label}</Text>
     </Pressable>
   );
 }
