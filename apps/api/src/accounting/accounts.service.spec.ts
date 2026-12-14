@@ -31,6 +31,7 @@ describe("AccountsService (Edit COA Guard)", () => {
             return null;
           }),
           count: vi.fn().mockResolvedValue(0),
+          create: vi.fn().mockImplementation(async ({ data }: any) => ({ id: 11, ...data })),
           update: vi.fn().mockImplementation(async ({ where, data }: any) => ({
             ...baseAccount,
             code: where.code,
@@ -107,6 +108,30 @@ describe("AccountsService (Edit COA Guard)", () => {
   it("menolak jika parentCode sama dengan kode akun sendiri", async () => {
     await expect(
       service.update(baseAccount.code, { parentCode: baseAccount.code }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("berhasil membuat akun baru dengan parent valid dan menolak parent yang tidak ditemukan", async () => {
+    const created = await service.create({
+      code: "1000.10",
+      name: "Bank Mandiri Baru",
+      category: "Aset Lancar",
+      normalBalance: "DEBIT",
+      parentCode: "1000",
+      isCash: true,
+      isPostable: true,
+    });
+    expect(created.code).toBe("1000.10");
+    expect(created.parentCode).toBe("1000");
+
+    await expect(
+      service.create({
+        code: "9999.01",
+        name: "Akun Salah Parent",
+        category: "Beban Operasional",
+        normalBalance: "DEBIT",
+        parentCode: "9999",
+      }),
     ).rejects.toThrow(BadRequestException);
   });
 });

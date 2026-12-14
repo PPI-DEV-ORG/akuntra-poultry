@@ -30,8 +30,9 @@ export class CreateCoaAccountDto {
   normalBalance!: "DEBIT" | "KREDIT";
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
-  parentCode?: string;
+  parentCode?: string | null;
 
   @IsOptional()
   @IsBoolean()

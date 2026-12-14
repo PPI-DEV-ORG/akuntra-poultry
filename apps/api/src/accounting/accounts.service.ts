@@ -35,22 +35,35 @@ export class AccountsService {
     name: string;
     category: string;
     normalBalance: "DEBIT" | "KREDIT";
-    parentCode?: string;
+    parentCode?: string | null;
     isPostable?: boolean;
     isCash?: boolean;
   }) {
+    const code = data.code.trim();
+    const name = data.name.trim();
+    const parentCode = data.parentCode?.trim() || null;
+
     const existing = await (this.prisma.main as any).coaAccount.findUnique({
-      where: { code: data.code },
+      where: { code },
     });
-    if (existing) throw new BadRequestException(`Kode akun ${data.code} sudah digunakan.`);
+    if (existing) throw new BadRequestException(`Kode akun ${code} sudah digunakan.`);
+
+    if (parentCode) {
+      const parentExists = await (this.prisma.main as any).coaAccount.findUnique({
+        where: { code: parentCode },
+      });
+      if (!parentExists) {
+        throw new BadRequestException(`Akun induk dengan kode ${parentCode} tidak ditemukan.`);
+      }
+    }
 
     return (this.prisma.main as any).coaAccount.create({
       data: {
-        code: data.code,
-        name: data.name,
+        code,
+        name,
         category: data.category,
         normalBalance: data.normalBalance,
-        parentCode: data.parentCode || null,
+        parentCode,
         isPostable: data.isPostable ?? true,
         isCash: data.isCash ?? false,
         isSystem: false,

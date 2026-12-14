@@ -410,6 +410,24 @@ export default function AccountingScreen() {
       return;
     }
 
+    try {
+      await api("POST", "/accounting/journals/manual", {
+        date: mjDate,
+        memo: mjDesc.trim(),
+        refNo: mjRef.trim() || undefined,
+        lines: mjLines.map((l, idx) => ({
+          accountCode: l.kodeAkun,
+          lineNo: idx + 1,
+          debit: Number(l.debit) || 0,
+          credit: Number(l.kredit) || 0,
+          memo: l.keterangan || mjDesc.trim(),
+        })),
+      });
+    } catch (err: any) {
+      toast(err?.message || "Gagal menyimpan jurnal manual ke server.", "danger");
+      return;
+    }
+
     const nextId = `MJ-${Date.now()}`;
     const newJournal: ManualJournal = {
       id: nextId,
@@ -431,28 +449,6 @@ export default function AccountingScreen() {
     setManualJournals(nextList);
     saveManualJournals(nextList);
 
-    // Optimistically prepend to serverJournalLines for instant UI update
-    if (serverJournalLines) {
-      const optimisticLines: JournalLine[] = mjLines.map((l, idx) => {
-        const acc = allAccountsMap[l.kodeAkun];
-        return {
-          id: `${nextId}-${idx}`,
-          journalNo: newJournal.journalNo || `JM-${nextId}`,
-          tanggal: mjDate,
-          refNo: mjRef.trim() || "-",
-          sumber: "MANUAL",
-          keterangan: l.keterangan || mjDesc.trim(),
-          project: "-",
-          kodeAkun: l.kodeAkun,
-          namaAkun: acc?.name || l.kodeAkun,
-          debit: Number(l.debit) || 0,
-          kredit: Number(l.kredit) || 0,
-          manualJournalId: nextId,
-        };
-      });
-      setServerJournalLines((prev) => (prev ? [...optimisticLines, ...prev] : optimisticLines));
-    }
-
     setManualModalOpen(false);
     setMjDesc("");
     setMjRef("");
@@ -461,26 +457,7 @@ export default function AccountingScreen() {
       { kodeAkun: "3101", keterangan: "", debit: 0, kredit: 0 },
     ]);
 
-    try {
-      await Promise.allSettled([
-        api("POST", "/manual-journals", newJournal),
-        api("POST", "/accounting/journals/manual", {
-          date: mjDate,
-          memo: mjDesc.trim(),
-          refNo: mjRef.trim() || undefined,
-          lines: mjLines.map((l, idx) => ({
-            accountCode: l.kodeAkun,
-            lineNo: idx + 1,
-            debit: Number(l.debit) || 0,
-            credit: Number(l.kredit) || 0,
-            memo: l.keterangan || mjDesc.trim(),
-          })),
-        }),
-      ]);
-    } finally {
-      await refreshAccountingData();
-    }
-
+    await refreshAccountingData();
     toast("Ayat jurnal manual berhasil disimpan ke buku besar akuntansi.", "success");
   };
 
@@ -608,11 +585,12 @@ export default function AccountingScreen() {
       return false;
     }
 
+    const prefix = code.includes(".") ? code.split(".")[0] : undefined;
     const inferredParent =
       values.parentCode && values.parentCode !== "-"
         ? values.parentCode
-        : code.includes(".")
-          ? code.split(".")[0]
+        : prefix && allAccountsMap[prefix]
+          ? prefix
           : undefined;
 
     const isCashAccount =
@@ -620,6 +598,25 @@ export default function AccountingScreen() {
       code.startsWith("1000.") ||
       (values.category === "Aset Lancar" &&
         (name.toLowerCase().includes("bank") || name.toLowerCase().includes("kas")));
+
+    const accountPayload: Record<string, unknown> = {
+      code,
+      name,
+      category: values.category,
+      normalBalance: values.normalBalance,
+      isCash: isCashAccount,
+      isPostable: true,
+    };
+    if (inferredParent) {
+      accountPayload.parentCode = inferredParent;
+    }
+
+    try {
+      await api("POST", "/accounting/accounts", accountPayload);
+    } catch (err: any) {
+      toast(err?.message || `Gagal menyimpan akun [${code}] ke server.`, "danger");
+      return false;
+    }
 
     const newAcc: CoaAccount = {
       code,
@@ -634,26 +631,7 @@ export default function AccountingScreen() {
     const next = [...customAccounts, newAcc];
     setCustomAccounts(next);
     saveCustomCoa(next);
-
-    const accountPayload = {
-      code,
-      name,
-      category: values.category,
-      normalBalance: values.normalBalance,
-      parentCode: inferredParent || null,
-      isCash: isCashAccount,
-      isPostable: true,
-      status: "AKTIF",
-    };
-
-    try {
-      await Promise.allSettled([
-        api("POST", "/accounting/accounts", accountPayload),
-        api("POST", "/coa-accounts", accountPayload),
-      ]);
-    } finally {
-      await refreshAccountingData();
-    }
+    await refreshAccountingData();
 
     toast(`Akun [${code}] ${name} berhasil ditambahkan ke COA.`, "success");
     return true;
