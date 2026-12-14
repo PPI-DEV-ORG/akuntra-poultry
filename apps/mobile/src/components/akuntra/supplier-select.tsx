@@ -11,7 +11,7 @@ import {
   ChevronDown,
 } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NativeTextInput } from "@/components/ui/native-text-input";
 import { Text } from "@/components/ui/text";
 import {
   Dialog,
@@ -100,7 +100,7 @@ export function SupplierSelect({
   placeholder = "Pilih Pemasok...",
   error,
   onAddNew,
-  addNewLabel = "+ Tambah Pemasok Baru",
+  addNewLabel = "Tambah Pemasok Baru",
   allowClear = true,
 }: SupplierSelectProps) {
   const { isMobile } = useBreakpoint();
@@ -139,7 +139,7 @@ export function SupplierSelect({
         .catch(() => {});
     }
     return () => { active = false; };
-  }, [data.suppliers]);
+  }, [data.suppliers, open]);
 
   const suppliers: Row[] = React.useMemo(() => {
     if (data.suppliers && data.suppliers.length > 0) return data.suppliers;
@@ -254,14 +254,16 @@ export function SupplierSelect({
 
           {/* Search bar & Quick Add Action */}
           <View className="flex-col sm:flex-row gap-2 mt-2">
-            <View className="bg-input border-border h-10 flex-row items-center gap-2 rounded-lg border px-3 flex-1">
+            <View className="bg-input border-border h-11 flex-row items-center gap-2 rounded-lg border px-3 sm:flex-1">
               <Search size={16} color={colors.muted} />
-              <Input
+              <NativeTextInput
                 value={q}
                 onChangeText={setQ}
                 placeholder="Cari berdasarkan nama pemasok, barang/tag, kota, atau termin..."
+                placeholderTextColor={colors.muted}
                 autoFocus
-                className="h-9 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent outline-none ring-0 web:focus-visible:ring-0 web:focus-visible:outline-none"
+                className="flex-1 h-full text-sm text-foreground bg-transparent p-0"
+                style={Platform.select({ web: { outlineStyle: "none" } as any })}
               />
             </View>
             {onAddNew ? (
@@ -275,7 +277,7 @@ export function SupplierSelect({
                 }}
               >
                 <Plus size={15} color={colors.primary} />
-                <Text className="text-xs font-semibold text-primary">{addNewLabel}</Text>
+                <Text className="text-xs font-semibold text-primary">{addNewLabel.replace(/^\+\s*/, "")}</Text>
               </Button>
             ) : null}
           </View>

@@ -9,7 +9,7 @@ import {
   X,
 } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NativeTextInput } from "@/components/ui/native-text-input";
 import { Text } from "@/components/ui/text";
 import {
   Dialog,
@@ -155,13 +155,15 @@ export function DraftReceivingSelect({
           {/* Search bar */}
           <View className="bg-input border-border h-10 flex-row items-center gap-2 rounded-lg border px-3 mt-2">
             <Search size={16} color={colors.muted} />
-            <Input
-              value={q}
-              onChangeText={setQ}
-              placeholder="Cari nomor penerimaan, supplier, ref request/PO, atau barang..."
-              autoFocus
-              className="h-9 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent outline-none ring-0 web:focus-visible:ring-0 web:focus-visible:outline-none"
-            />
+            <NativeTextInput
+                value={q}
+                onChangeText={setQ}
+                placeholder="Cari nomor penerimaan, supplier, ref request/PO, atau barang..."
+                placeholderTextColor={colors.muted}
+                autoFocus
+                className="flex-1 h-full text-sm text-foreground bg-transparent p-0"
+                style={Platform.select({ web: { outlineStyle: "none" } as any })}
+              />
             {q ? (
               <Pressable onPress={() => setQ("")} className="p-1">
                 <X size={16} color={colors.muted} />

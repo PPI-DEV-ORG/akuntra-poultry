@@ -2,7 +2,7 @@ import * as React from "react";
 import { View, Pressable, ScrollView, Platform } from "react-native";
 import { Search, ChevronDown, Check, Package, Tag } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NativeTextInput } from "@/components/ui/native-text-input";
 import { Text } from "@/components/ui/text";
 import {
   Dialog,
@@ -216,14 +216,16 @@ export function AssetSelect({
 
           {/* Search Bar */}
           <View className="p-3 sm:p-4 border-b border-border/70 bg-muted/20">
-            <View className="flex-row items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5">
+            <View className="h-10 flex-row items-center gap-2 rounded-lg border border-border bg-card px-3">
               <Search size={16} color={colors.muted} />
-              <Input
+              <NativeTextInput
                 value={q}
                 onChangeText={setQ}
                 placeholder="Cari kode aset, nama, merk, model, lokasi, departemen..."
+                placeholderTextColor={colors.muted}
                 autoFocus
-                className="h-8 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent outline-none ring-0 web:focus-visible:ring-0 web:focus-visible:outline-none"
+                className="flex-1 h-full text-sm text-foreground bg-transparent p-0"
+                style={Platform.select({ web: { outlineStyle: "none" } as any })}
               />
             </View>
           </View>
