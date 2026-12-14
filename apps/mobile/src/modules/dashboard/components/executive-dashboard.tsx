@@ -29,9 +29,11 @@ import { colors } from "@/tokens";
 import { rupiah, rupiahShort } from "@/lib/format";
 import { formatAuditAction } from "@/lib/audit-format";
 import { ROLE_LABEL, type Role } from "@/constants/modules";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { useApp } from "@/store/app-store";
 import { DashboardGreeting } from "./dashboard-greeting";
 import { ProjectOverviewCard } from "./project-overview-card";
+import { PoultryOverviewSection } from "./poultry-overview-section";
 import { QuickActionsCard } from "./quick-actions-card";
 import { PendingValuationCard } from "./pending-valuation-banner";
 import { getLastMonths } from "../types";
@@ -54,6 +56,9 @@ export function ExecutiveDashboard({
   const router = useRouter();
   const role = user.role as Role;
   const { can } = useApp();
+  const showProjects = isPackageEnabled("projects");
+  const showCrm = isPackageEnabled("crm");
+  const showPoultry = isPackageEnabled("layer_poultry");
   // Pendapatan & piutang = laporan keuangan -> hanya peran dengan hak Buku Besar
   const seeFinance = can("accounting", "L");
   const pendingRequests = (data["purchase-requests"] ?? []).filter((r: any) =>
@@ -203,23 +208,27 @@ export function ExecutiveDashboard({
     <View className="gap-6">
       <DashboardGreeting name={user.name} roleTitle={ROLE_LABEL[role as Role] ?? user.role} />
 
-      {/* Row 1: Top 4 KPI Cards Eksekutif */}
+      {/* Row 1: Top KPI Cards Eksekutif */}
       <KpiRow>
-        <KpiCard
-          label="Proyek Berjalan"
-          value={String(activeProjects.length)}
-          hint={`${data.projects.length} total proyek terdaftar`}
-          icon={FolderKanban}
-          onPress={() => router.push("/projects")}
-        />
-        <KpiCard
-          label="Active Pipeline"
-          value={rupiahShort(pipelineVal)}
-          hint={`Win Rate: ${winRate}%`}
-          tone="info"
-          icon={TrendingUp}
-          onPress={() => router.push("/leads")}
-        />
+        {showProjects ? (
+          <KpiCard
+            label="Proyek Berjalan"
+            value={String(activeProjects.length)}
+            hint={`${data.projects.length} total proyek terdaftar`}
+            icon={FolderKanban}
+            onPress={() => router.push("/projects")}
+          />
+        ) : null}
+        {showCrm ? (
+          <KpiCard
+            label="Active Pipeline"
+            value={rupiahShort(pipelineVal)}
+            hint={`Win Rate: ${winRate}%`}
+            tone="info"
+            icon={TrendingUp}
+            onPress={() => router.push("/leads")}
+          />
+        ) : null}
         <KpiCard
           label="Pending Approvals"
           value={String(pendingApprovals.length)}
@@ -249,6 +258,9 @@ export function ExecutiveDashboard({
         )}
       </KpiRow>
 
+      {/* Ringkasan Layer Poultry (Batch & Laporan Kandang) */}
+      {showPoultry ? <PoultryOverviewSection isMobile={isMobile} /> : null}
+
       {/* Row 2: Wave Chart Tren Arus Kas & Donut Chart Kesehatan Proyek */}
       <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
         {seeFinance ? (
@@ -265,28 +277,30 @@ export function ExecutiveDashboard({
           </ChartCard>
         ) : null}
 
-        <ChartCard
-          title="Distribusi Status Proyek"
-          subtitle="Kondisi kesehatan portofolio proyek aktif & selesai"
-        >
-          {data.projects.length > 0 && projectDonutData.length > 0 ? (
-            <PieChart
-              data={projectDonutData}
-              donut={true}
-              centerValue={`${data.projects.length}`}
-              centerLabel="Proyek"
-              format={(n) => `${n}`}
-            />
-          ) : (
-            <View className="py-10 items-center justify-center text-center">
-              <FolderKanban size={32} className="text-muted-foreground/40 mb-2" />
-              <Text className="text-xs font-semibold text-foreground">Belum Ada Proyek Terdaftar</Text>
-              <Text className="text-[11px] text-muted-foreground mt-0.5">
-                Total 0 proyek di database sistem.
-              </Text>
-            </View>
-          )}
-        </ChartCard>
+        {showProjects ? (
+          <ChartCard
+            title="Distribusi Status Proyek"
+            subtitle="Kondisi kesehatan portofolio proyek aktif & selesai"
+          >
+            {data.projects.length > 0 && projectDonutData.length > 0 ? (
+              <PieChart
+                data={projectDonutData}
+                donut={true}
+                centerValue={`${data.projects.length}`}
+                centerLabel="Proyek"
+                format={(n) => `${n}`}
+              />
+            ) : (
+              <View className="py-10 items-center justify-center text-center">
+                <FolderKanban size={32} className="text-muted-foreground/40 mb-2" />
+                <Text className="text-xs font-semibold text-foreground">Belum Ada Proyek Terdaftar</Text>
+                <Text className="text-[11px] text-muted-foreground mt-0.5">
+                  Total 0 proyek di database sistem.
+                </Text>
+              </View>
+            )}
+          </ChartCard>
+        ) : null}
       </View>
 
       {/* Row 3: Line Chart Performa Target & Donut Chart Pengeluaran */}
@@ -333,9 +347,11 @@ export function ExecutiveDashboard({
 
       {/* Row 4: BarChart Pendapatan vs Faktur & Funnel Leads */}
       <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
-        <ChartCard title="Funnel Konversi Penjualan" subtitle="Pergerakan dari Prospecting ke Won">
-          <Funnel data={funnelData} />
-        </ChartCard>
+        {showCrm ? (
+          <ChartCard title="Funnel Konversi Penjualan" subtitle="Pergerakan dari Prospecting ke Won">
+            <Funnel data={funnelData} />
+          </ChartCard>
+        ) : null}
 
         {seeFinance ? (
           <ChartCard title="Perbandingan Tagihan vs Terbayar" subtitle="Pola penagihan 4 bulan terakhir">
@@ -353,12 +369,14 @@ export function ExecutiveDashboard({
 
       {/* Main Grid: Project Overview & Antrean Persetujuan */}
       <View className={isMobile ? "gap-6" : "flex-row gap-6 items-start"}>
-        <View className={isMobile ? "w-full" : "flex-[1.5]"}>
-          <ProjectOverviewCard
-            projects={activeProjects.slice(0, 4)}
-            onViewAll={() => router.push("/projects")}
-          />
-        </View>
+        {showProjects ? (
+          <View className={isMobile ? "w-full" : "flex-[1.5]"}>
+            <ProjectOverviewCard
+              projects={activeProjects.slice(0, 4)}
+              onViewAll={() => router.push("/projects")}
+            />
+          </View>
+        ) : null}
 
         <View className={isMobile ? "w-full" : "flex-1"}>
           <Panel
@@ -423,34 +441,36 @@ export function ExecutiveDashboard({
 
       {/* Risky Projects & Audit Log */}
       <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
-        <Panel
-          title="Proyek Perhatian Khusus"
-          subtitle="Terlambat atau belum lunas"
-          className={isMobile ? "w-full" : "flex-1 min-w-[300px]"}
-        >
-          {riskyProjects.length > 0 ? (
-            riskyProjects.slice(0, 3).map((p: any) => (
-              <Pressable
-                key={p.id}
-                onPress={() => router.push(`/projects/${p.id}` as any)}
-                className="border-border/60 flex-row items-center justify-between border-b py-3 last:border-b-0"
-              >
-                <View className="flex-1 pr-2">
-                  <Text className="text-sm font-semibold">{p.nama}</Text>
-                  <Text className="text-muted-foreground text-xs mt-0.5">{p.customer}</Text>
-                </View>
-                <View className="items-end gap-1">
-                  <StatusBadge status={p.status} />
-                  <Text className="text-warning text-xs font-medium">{p.pembayaran}</Text>
-                </View>
-              </Pressable>
-            ))
-          ) : (
-            <Text className="text-muted-foreground text-xs py-4 text-center">
-              Seluruh proyek berjalan tepat waktu dan dalam kondisi baik.
-            </Text>
-          )}
-        </Panel>
+        {showProjects ? (
+          <Panel
+            title="Proyek Perhatian Khusus"
+            subtitle="Terlambat atau belum lunas"
+            className={isMobile ? "w-full" : "flex-1 min-w-[300px]"}
+          >
+            {riskyProjects.length > 0 ? (
+              riskyProjects.slice(0, 3).map((p: any) => (
+                <Pressable
+                  key={p.id}
+                  onPress={() => router.push(`/projects/${p.id}` as any)}
+                  className="border-border/60 flex-row items-center justify-between border-b py-3 last:border-b-0"
+                >
+                  <View className="flex-1 pr-2">
+                    <Text className="text-sm font-semibold">{p.nama}</Text>
+                    <Text className="text-muted-foreground text-xs mt-0.5">{p.customer}</Text>
+                  </View>
+                  <View className="items-end gap-1">
+                    <StatusBadge status={p.status} />
+                    <Text className="text-warning text-xs font-medium">{p.pembayaran}</Text>
+                  </View>
+                </Pressable>
+              ))
+            ) : (
+              <Text className="text-muted-foreground text-xs py-4 text-center">
+                Seluruh proyek berjalan tepat waktu dan dalam kondisi baik.
+              </Text>
+            )}
+          </Panel>
+        ) : null}
 
         <Panel
           title="Aktivitas Lintas Divisi"

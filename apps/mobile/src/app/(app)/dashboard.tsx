@@ -11,6 +11,7 @@ import { FinanceDashboard } from "@/modules/dashboard/components/finance-dashboa
 import { HrDashboard } from "@/modules/dashboard/components/hr-dashboard";
 import { GudangDashboard } from "@/modules/dashboard/components/gudang-dashboard";
 import { SeDashboard } from "@/modules/dashboard/components/se-dashboard";
+import { KandangDashboard } from "@/modules/dashboard/components/kandang-dashboard";
 import { CustomRoleDashboard } from "@/modules/dashboard/components/custom-role-dashboard";
 
 export default function DashboardScreen() {
@@ -69,6 +70,8 @@ export default function DashboardScreen() {
     content = <GudangDashboard user={user} data={data} isMobile={isMobile} />;
   } else if (role === "se") {
     content = <SeDashboard user={user} data={data} isMobile={isMobile} />;
+  } else if (role === "kandang") {
+    content = <KandangDashboard user={user} isMobile={isMobile} />;
   } else {
     content = (
       <CustomRoleDashboard

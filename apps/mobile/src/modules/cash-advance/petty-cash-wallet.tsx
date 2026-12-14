@@ -11,6 +11,7 @@ import { DatePicker, ProjectSelect, SearchableSelect } from "@/components/akuntr
 import { UserSelect } from "@/components/akuntra/document-select";
 import { FileUploader } from "@/components/akuntra/file-uploader";
 import { useApp } from "@/store/app-store";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { api } from "@/services/api";
 import { colors } from "@/tokens";
 import { formatThousands, rupiah, tanggal } from "@/lib/format";
@@ -243,7 +244,7 @@ function SpendInner({
             <SearchableSelect value={category} options={categories.map((c: any) => String(c.nama || c.name))} onChange={setCategory} placeholder="Pilih kategori" />
           </FormField>
         ) : null}
-        {!selectedAdvance ? (
+        {!selectedAdvance && isPackageEnabled("projects") ? (
           <FormField label="Proyek (opsional)" hint="Isi bila biaya ini untuk proyek tertentu — masuk ke laba-rugi proyek">
             <ProjectSelect
               value={project?.name}

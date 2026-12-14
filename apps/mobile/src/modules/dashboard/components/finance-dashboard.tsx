@@ -10,8 +10,10 @@ import { api } from "@/services/api";
 import { colors } from "@/tokens";
 import { rupiah, rupiahShort } from "@/lib/format";
 import { ROLE_LABEL, type Role } from "@/constants/modules";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { DashboardGreeting } from "./dashboard-greeting";
 import { ProjectOverviewCard } from "./project-overview-card";
+import { PoultryOverviewSection } from "./poultry-overview-section";
 import { QuickActionsCard } from "./quick-actions-card";
 import { PendingValuationCard } from "./pending-valuation-banner";
 import { getLastMonths } from "../types";
@@ -39,6 +41,8 @@ export function FinanceDashboard({ user, data, approvals, isMobile }: FinanceDas
     };
   }, []);
   const role = user.role;
+  const showProjects = isPackageEnabled("projects");
+  const showPoultry = isPackageEnabled("layer_poultry");
 
   const pendingApprovals = approvals.filter((a: any) => a.status === "Menunggu");
   const validInvoices = (data.invoices ?? []).filter(
@@ -230,13 +234,17 @@ export function FinanceDashboard({ user, data, approvals, isMobile }: FinanceDas
         />
       </KpiRow>
 
+      {showPoultry ? <PoultryOverviewSection isMobile={isMobile} /> : null}
+
       <View className={isMobile ? "gap-6" : "flex-row gap-6 items-start"}>
-        <View className={isMobile ? "w-full" : "flex-[1.5]"}>
-          <ProjectOverviewCard
-            projects={data.projects.slice(0, 4)}
-            onViewAll={() => router.push("/projects")}
-          />
-        </View>
+        {showProjects ? (
+          <View className={isMobile ? "w-full" : "flex-[1.5]"}>
+            <ProjectOverviewCard
+              projects={data.projects.slice(0, 4)}
+              onViewAll={() => router.push("/projects")}
+            />
+          </View>
+        ) : null}
 
         <View className={isMobile ? "w-full" : "flex-1"}>
           <Panel

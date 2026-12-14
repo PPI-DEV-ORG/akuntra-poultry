@@ -35,6 +35,7 @@ import {
 } from "@/components/akuntra/dialogs";
 import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
 import { api } from "@/services/api";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { useApp } from "@/store/app-store";
 import { colors } from "@/tokens";
 import {
@@ -973,11 +974,13 @@ function CreateSalesOrderForm({
                   <Input value={nomorPoClient} onChangeText={setNomorPoClient} placeholder="Contoh: PO-CUST/102/2026" />
                 </FormField>
               </View>
-              <View className="flex-1">
-                <FormField label="Proyek" hint={lockedFromQuotation && projectId ? "Otomatis dari penawaran" : "Opsional"}>
-                  <ProjectSelect projectId={projectId} allowClear onChange={(p) => setProjectId(p ? String(p.id) : "")} placeholder="Tanpa proyek" />
-                </FormField>
-              </View>
+              {isPackageEnabled("projects") ? (
+                <View className="flex-1">
+                  <FormField label="Proyek" hint={lockedFromQuotation && projectId ? "Otomatis dari penawaran" : "Opsional"}>
+                    <ProjectSelect projectId={projectId} allowClear onChange={(p) => setProjectId(p ? String(p.id) : "")} placeholder="Tanpa proyek" />
+                  </FormField>
+                </View>
+              ) : null}
             </View>
             <View className="flex-row gap-3">
               <View className="flex-1">

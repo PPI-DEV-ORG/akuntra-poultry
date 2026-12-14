@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/akuntra/status-badge";
 import { SerialItemPickerModal } from "@/components/akuntra/serial-item-picker";
 import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
 import { useApp } from "@/store/app-store";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { api } from "@/services/api";
 import { colors } from "@/tokens";
 import type { QuotationItem } from "@/modules/quotation/types";
@@ -1000,15 +1001,17 @@ export default function NewDeliveryNoteScreen() {
             />
           </FormField>
 
-          <FormField label="Terkait Project (Opsional)" hint="Pilih project jika penugasan ini untuk pekerjaan proyek tertentu">
-            <ProjectSelect
-              projectId={activeProject?.id}
-              value={activeProject ? (activeProject.nama || activeProject.name) : (selectedProject !== "-" ? selectedProject : undefined)}
-              onChange={handleSelectProject}
-              placeholder="Pilih project jika ada..."
-              allowClear
-            />
-          </FormField>
+          {isPackageEnabled("projects") ? (
+            <FormField label="Terkait Project (Opsional)" hint="Pilih project jika penugasan ini untuk pekerjaan proyek tertentu">
+              <ProjectSelect
+                projectId={activeProject?.id}
+                value={activeProject ? (activeProject.nama || activeProject.name) : (selectedProject !== "-" ? selectedProject : undefined)}
+                onChange={handleSelectProject}
+                placeholder="Pilih project jika ada..."
+                allowClear
+              />
+            </FormField>
+          ) : null}
         </View>
       </Panel>
 

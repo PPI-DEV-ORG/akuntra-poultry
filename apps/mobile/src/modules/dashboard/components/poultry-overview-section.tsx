@@ -1,0 +1,261 @@
+import * as React from "react";
+import { Pressable, View } from "react-native";
+import { useRouter } from "expo-router";
+import {
+  AlertTriangle,
+  CalendarClock,
+  ClipboardList,
+  Egg,
+  Package,
+  Scale,
+} from "lucide-react-native";
+import {
+  Chip,
+  EmptyState,
+  KpiCard,
+  KpiRow,
+  Panel,
+  StatusBadge,
+} from "@/components/akuntra/basics";
+import { Button } from "@/components/ui/button";
+import { Text } from "@/components/ui/text";
+import { hasUserPermission } from "@/constants/modules";
+import { number as fmtNum, rupiah, tanggal } from "@/lib/format";
+import { poultryApi } from "@/services/api";
+import { useApp } from "@/store/app-store";
+import { formatPhaseLabel } from "@/modules/poultry/poultry-utils";
+import type {
+  LpBatch,
+  LpDailyFarmLog,
+  LpInventorySnapshot,
+} from "@/modules/poultry/types";
+
+interface PoultryOverviewSectionProps {
+  isMobile: boolean;
+  /** Jika true, sembunyikan KPI strip (mis. untuk tampilan ringkas) */
+  compact?: boolean;
+}
+
+/**
+ * Ringkasan Peternakan Layer Poultry untuk Dashboard Admin, Bos, Finance, dan Gudang.
+ * Menampilkan Batch Aktif, Laporan Kandang Terbaru, serta Stok Telur & Pakan.
+ */
+export function PoultryOverviewSection({
+  isMobile,
+  compact = false,
+}: PoultryOverviewSectionProps) {
+  const router = useRouter();
+  const { user } = useApp();
+  const canSeePrice = hasUserPermission(user, "poultry-batches", "P");
+  const canSort = hasUserPermission(user, "poultry-sorting", "C");
+
+  const [batches, setBatches] = React.useState<LpBatch[]>([]);
+  const [logs, setLogs] = React.useState<LpDailyFarmLog[]>([]);
+  const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    let alive = true;
+    const t = setTimeout(() => {
+      void Promise.all([
+        poultryApi.listBatches().catch(() => []),
+        poultryApi.listDailyLogs().catch(() => []),
+        poultryApi.getInventory().catch(() => null),
+      ])
+        .then(([bRes, lRes, invRes]) => {
+          if (!alive) return;
+          setBatches(Array.isArray(bRes) ? bRes : []);
+          setLogs(Array.isArray(lRes) ? lRes : []);
+          setInventory(invRes);
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+    }, 0);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, []);
+
+  const activeBatches = batches.filter((b) => b.status === "ACTIVE");
+  const totalLiveBirds = activeBatches.reduce(
+    (s, b) => s + Number(b.livePopulation || 0),
+    0,
+  );
+  const totalDailyAmort = activeBatches.reduce(
+    (s, b) => s + Number(b.dailyAmortAmount || 0),
+    0,
+  );
+  const eggAIkat = Number(
+    inventory?.eggs?.find((e) => e.gradeType === "GRADE_A")?.qtyIkat ?? 0,
+  );
+  const eggBIkat = Number(
+    inventory?.eggs?.find((e) => e.gradeType === "GRADE_B")?.qtyIkat ?? 0,
+  );
+  const totalFeedKg = Number(inventory?.summary?.totalFeedStockKg ?? 0);
+  const daysOfFeedLeft = inventory?.summary?.daysOfFeedLeft ?? null;
+  const pendingSortingCount = logs.filter((l) => l.status === "SUBMITTED").length;
+
+  return (
+    <View className="gap-4">
+      {!compact ? (
+        <KpiRow>
+          <KpiCard
+            label="Batch & Ayam Aktif"
+            value={`${activeBatches.length} Batch`}
+            hint={`${fmtNum(totalLiveBirds)} ekor hidup`}
+            icon={Egg}
+            tone="info"
+            onPress={() => router.push("/poultry" as any)}
+          />
+          <KpiCard
+            label="Stok Telur Gudang"
+            value={`${(eggAIkat + eggBIkat).toFixed(1)} Ikat`}
+            hint={`Grade A: ${eggAIkat.toFixed(1)} · Grade B: ${eggBIkat.toFixed(1)}`}
+            icon={Package}
+            tone="success"
+            onPress={() => router.push("/poultry/sorting" as any)}
+          />
+          <KpiCard
+            label="Stok Pakan Gudang"
+            value={`${fmtNum(Math.round(totalFeedKg))} Kg`}
+            hint={
+              daysOfFeedLeft != null
+                ? `Cukup sekitar ${daysOfFeedLeft} hari`
+                : "Belum ada estimasi hari"
+            }
+            icon={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? AlertTriangle : Package}
+            tone={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? "danger" : "info"}
+            onPress={() => router.push("/poultry/sorting" as any)}
+          />
+          {canSeePrice ? (
+            <KpiCard
+              label="Biaya Susut Ayam / Hr"
+              value={rupiah(totalDailyAmort)}
+              hint={`${pendingSortingCount} laporan siap ditimbang`}
+              icon={CalendarClock}
+              tone={pendingSortingCount > 0 ? "warning" : "info"}
+              onPress={() => router.push("/poultry/analytics" as any)}
+            />
+          ) : (
+            <KpiCard
+              label="Menunggu Ditimbang"
+              value={`${pendingSortingCount} Laporan`}
+              hint="Laporan kandang siap sortir gudang"
+              icon={Scale}
+              tone={pendingSortingCount > 0 ? "warning" : "info"}
+              onPress={() => router.push("/poultry/sorting" as any)}
+            />
+          )}
+        </KpiRow>
+      ) : null}
+
+      <View className={isMobile ? "gap-4" : "flex-row gap-4 items-start"}>
+        {/* Panel 1: Ringkasan Batch Aktif */}
+        <View className={isMobile ? "w-full" : "flex-1"}>
+          <Panel
+            title="Batch & Kandang Aktif"
+            subtitle="Status kelompok ayam yang sedang berjalan"
+            icon={Egg}
+            right={
+              <Button variant="ghost" size="sm" onPress={() => router.push("/poultry" as any)}>
+                <Text className="text-primary text-xs font-semibold">Kelola Batch</Text>
+              </Button>
+            }
+          >
+            {loading ? (
+              <Text className="text-xs text-muted-foreground py-4">Memuat data batch...</Text>
+            ) : activeBatches.length === 0 ? (
+              <EmptyState
+                title="Belum ada batch aktif"
+                text="Tambahkan kelompok ayam baru di menu Peternakan untuk memulai."
+              />
+            ) : (
+              <View className="gap-2.5">
+                {activeBatches.slice(0, 5).map((b) => (
+                  <Pressable
+                    key={b.id}
+                    onPress={() => router.push("/poultry" as any)}
+                    className="rounded-xl border border-border/70 bg-background/60 p-3 gap-1"
+                  >
+                    <View className="flex-row flex-wrap items-center justify-between gap-2">
+                      <Text className="text-sm font-bold text-foreground">
+                        {b.batchCode} · {b.coopName}
+                      </Text>
+                      <Chip
+                        active
+                        label={`W${b.currentAgeWeeks ?? b.weekIntake} · ${formatPhaseLabel(b.currentCyclePhase ?? "PEMBESARAN")}`}
+                      />
+                    </View>
+                    <Text className="text-xs text-muted-foreground">
+                      Populasi: {fmtNum(b.livePopulation)} / {fmtNum(b.initPopulation)} ekor
+                      {canSeePrice && b.dailyAmortAmount
+                        ? ` · Susut ${rupiah(b.dailyAmortAmount)}/hr`
+                        : ""}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </Panel>
+        </View>
+
+        {/* Panel 2: Laporan Harian Kandang Terbaru */}
+        <View className={isMobile ? "w-full" : "flex-1"}>
+          <Panel
+            title="Laporan Kandang Terbaru"
+            subtitle="Panen telur, pakan terpakai & mortalitas harian"
+            icon={ClipboardList}
+            right={
+              <Button
+                variant="ghost"
+                size="sm"
+                onPress={() =>
+                  router.push((canSort && pendingSortingCount > 0 ? "/poultry/sorting" : "/poultry/daily-logs") as any)
+                }
+              >
+                <Text className="text-primary text-xs font-semibold">
+                  {canSort && pendingSortingCount > 0
+                    ? `Timbang (${pendingSortingCount})`
+                    : "Lihat Semua"}
+                </Text>
+              </Button>
+            }
+          >
+            {loading ? (
+              <Text className="text-xs text-muted-foreground py-4">Memuat laporan kandang...</Text>
+            ) : logs.length === 0 ? (
+              <EmptyState
+                title="Belum ada laporan kandang"
+                text="Laporan harian dari anak kandang akan tampil otomatis di sini."
+              />
+            ) : (
+              <View className="gap-2">
+                {logs.slice(0, 5).map((l) => (
+                  <Pressable
+                    key={l.id}
+                    onPress={() =>
+                      router.push((l.status === "SUBMITTED" && canSort ? "/poultry/sorting" : "/poultry/daily-logs") as any)
+                    }
+                    className="rounded-xl border border-border/70 bg-background/60 p-3 gap-1"
+                  >
+                    <View className="flex-row flex-wrap items-center justify-between gap-2">
+                      <Text className="text-sm font-semibold text-foreground">
+                        {l.batch?.batchCode ?? `Batch #${l.batchId}`} · {tanggal(l.logDate)}
+                      </Text>
+                      <StatusBadge status={l.status} />
+                    </View>
+                    <Text className="text-xs text-muted-foreground">
+                      Telur: {fmtNum(l.totalGoodEggs)} btr ({l.totalTrays} tray) · Pakan: {fmtNum(Number(l.totalFeedKg))} Kg · Mati: {l.mortalityCount} ekor
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </Panel>
+        </View>
+      </View>
+    </View>
+  );
+}

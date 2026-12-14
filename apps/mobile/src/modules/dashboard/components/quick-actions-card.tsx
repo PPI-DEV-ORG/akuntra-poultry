@@ -18,6 +18,9 @@ import {
   Briefcase,
   ListChecks,
   UserCheck,
+  Egg,
+  Scale,
+  ShoppingBag,
   type LucideIcon,
 } from "lucide-react-native";
 import { useApp } from "@/store/app-store";
@@ -33,6 +36,9 @@ const has = (m: string, a: ActionCode) => (can: Can) => can(m, a);
  * maksimal 6 supaya tidak ramai.
  */
 const ACTIONS: QuickAction[] = [
+  { label: "Catat Panen & Pakan", icon: Egg, href: "/poultry/daily-logs", show: has("poultry-daily-logs", "C") },
+  { label: "Timbang & Sortir Telur", icon: Scale, href: "/poultry/sorting", show: has("poultry-sorting", "C") },
+  { label: "Jual & Kirim Telur", icon: ShoppingBag, href: "/poultry/sales", show: has("poultry-sales", "C") },
   { label: "Persetujuan", icon: ClipboardCheck, href: "/approvals", show: has("approvals", "V") },
   { label: "Proyek", icon: Briefcase, href: "/projects", show: has("projects", "U") },
   { label: "Tugas Saya", icon: ListChecks, href: "/tasks", show: has("tasks", "U") },

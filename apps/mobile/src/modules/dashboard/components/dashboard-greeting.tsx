@@ -33,7 +33,7 @@ export function DashboardGreeting({ name, roleTitle }: { name: string; roleTitle
             Welcome back, {name}.
           </Text>
           <Text className="text-muted-foreground text-sm md:text-base mt-1">
-            Here&apos;s what happening with your projects today ({roleTitle}).
+            Ringkasan operasional &amp; laporan hari ini ({roleTitle}).
           </Text>
         </View>
         <Button variant="outline" size="sm" disabled={refreshing} onPress={handleRefresh}>

@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Panel, KpiCard, KpiRow } from "@/components/akuntra/basics";
 import { PackageCheck, AlertTriangle, Truck, Boxes, ChevronRight } from "lucide-react-native";
 import { ROLE_LABEL, type Role } from "@/constants/modules";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { useApp } from "@/store/app-store";
 import { colors } from "@/tokens";
 import { DashboardGreeting } from "./dashboard-greeting";
+import { PoultryOverviewSection } from "./poultry-overview-section";
 import { QuickActionsCard } from "./quick-actions-card";
 
 interface GudangDashboardProps {
@@ -25,6 +27,8 @@ export function GudangDashboard({ user, data, isMobile }: GudangDashboardProps) 
   const router = useRouter();
   const { refreshModule } = useApp();
   const role = user.role;
+  const showProjects = isPackageEnabled("projects");
+  const showPoultry = isPackageEnabled("layer_poultry");
 
   // Permintaan ambil-stok (cek stok & serah barang) dimuat walau Gudang tidak punya menu Pembelian
   React.useEffect(() => {
@@ -65,7 +69,7 @@ export function GudangDashboard({ user, data, isMobile }: GudangDashboardProps) 
         <KpiCard
           label="Serah Barang Stok"
           value={String(stockTasks.length)}
-          hint="Permintaan proyek dari stok"
+          hint={showProjects ? "Permintaan proyek dari stok" : "Permintaan ambil dari stok"}
           tone="warning"
           icon={Boxes}
           onPress={stockTasks[0] ? () => router.push(`/purchase-requests/${stockTasks[0].id}` as any) : undefined}
@@ -87,10 +91,16 @@ export function GudangDashboard({ user, data, isMobile }: GudangDashboardProps) 
         />
       </KpiRow>
 
+      {showPoultry ? <PoultryOverviewSection isMobile={isMobile} compact /> : null}
+
       <View className={isMobile ? "gap-6" : "flex-row gap-6 items-start"}>
-        {/* Serah barang dari stok (permintaan proyek yang diambil dari gudang) */}
+        {/* Serah barang dari stok */}
         <View className={isMobile ? "w-full" : "flex-1"}>
-          <Panel title="Serah Barang dari Stok" subtitle="Cek stok lalu serahkan barang ke tim proyek" icon={Boxes}>
+          <Panel
+            title="Serah Barang dari Stok"
+            subtitle={showProjects ? "Cek stok lalu serahkan barang ke tim proyek" : "Cek stok lalu serahkan barang sesuai permintaan"}
+            icon={Boxes}
+          >
             {stockTasks.length === 0 ? (
               <Text className="text-muted-foreground py-4 text-center text-xs">Tidak ada permintaan ambil stok saat ini.</Text>
             ) : (
