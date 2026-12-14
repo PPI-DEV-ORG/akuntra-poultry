@@ -2,7 +2,7 @@ import * as React from "react";
 import { View, Pressable, ScrollView, Platform } from "react-native";
 import { Search, Users, ChevronDown, Check, X } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NativeTextInput } from "@/components/ui/native-text-input";
 import { Text } from "@/components/ui/text";
 import {
   Dialog,
@@ -215,14 +215,16 @@ export function UserMultiSelect({
 
           {/* Search bar & quick actions */}
           <View className="flex-col sm:flex-row items-stretch sm:items-center gap-2 mt-2">
-            <View className="bg-input border-border h-10 flex-row items-center gap-2 rounded-lg border px-3 flex-1">
+            <View className="bg-input border-border h-11 flex-row items-center gap-2 rounded-lg border px-3 sm:flex-1">
               <Search size={16} color={colors.muted} />
-              <Input
+              <NativeTextInput
                 value={q}
                 onChangeText={setQ}
                 placeholder="Cari berdasarkan nama, email, role, atau gudang..."
+                placeholderTextColor={colors.muted}
                 autoFocus
-                className="h-9 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent outline-none ring-0 web:focus-visible:ring-0 web:focus-visible:outline-none"
+                className="flex-1 h-full text-sm text-foreground bg-transparent p-0"
+                style={Platform.select({ web: { outlineStyle: "none" } as any })}
               />
             </View>
             <View className="flex-row items-center gap-1.5 self-end sm:self-auto">

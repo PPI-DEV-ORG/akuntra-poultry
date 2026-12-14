@@ -1,6 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { StockService } from "./stock.service.js";
+import { MappingService } from "../accounting/mapping.service.js";
+import { PostingService } from "../accounting/posting.service.js";
+import { PostingRules } from "../accounting/posting.rules.js";
+import { round } from "../accounting/accounting.types.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 import type {
   CheckSerialDuplicatesDto,
@@ -28,6 +33,9 @@ export class SerialsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
+    @Optional() private readonly postingService?: PostingService,
+    @Optional() private readonly mappingService?: MappingService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   /** Pastikan unit SN di DB sinkron dengan saldo fisik di StockBalance untuk produk serialized */
@@ -344,14 +352,19 @@ export class SerialsService {
       warrantyEndsAt = d;
     }
 
-    if (!product.hasSerial) {
-      await this.prisma.main.product.update({
-        where: { id: product.id },
-        data: { hasSerial: true },
-      });
-    }
+    const unitCost = Number(product.avgCost || product.purchasePrice || 0);
+    const mappings: Record<string, string> =
+      warehouseId && unitCost > 0 && this.mappingService ? await this.mappingService.getAll() : {};
+    const now = new Date();
 
-    const createdUnits = await this.prisma.main.$transaction(async (tx) => {
+    const { createdUnits, journalId } = await this.prisma.main.$transaction(async (tx) => {
+      if (!product.hasSerial) {
+        await tx.product.update({
+          where: { id: product.id },
+          data: { hasSerial: true },
+        });
+      }
+
       const units = [];
       for (const sn of newSerials) {
         const u = await tx.serialUnit.create({
@@ -374,24 +387,113 @@ export class SerialsService {
         });
         units.push(u);
       }
-      return units;
+
+      let postedJournalId: number | null = null;
+      if (warehouseId && units.length > 0) {
+        await tx.stockBalance.upsert({
+          where: {
+            productId_warehouseId: {
+              productId: product.id,
+              warehouseId,
+            },
+          },
+          create: {
+            productId: product.id,
+            warehouseId,
+            qty: units.length,
+          },
+          update: {
+            qty: { increment: units.length },
+          },
+        });
+
+        // Sinkronkan avgCost agar rekonsiliasi fisik vs Buku Besar 1200 cocok
+        if (unitCost > 0 && Number(product.avgCost || 0) <= 0) {
+          await tx.product.update({
+            where: { id: product.id },
+            data: { avgCost: unitCost },
+          });
+        }
+
+        const previewSns =
+          units.length <= 3
+            ? units.map((u) => u.sn).join(", ")
+            : `${units
+                .slice(0, 3)
+                .map((u) => u.sn)
+                .join(", ")} (+${units.length - 3} lainnya)`;
+        const movementReason =
+          dto.note ||
+          (units.length === 1
+            ? `Tambah unit SN ${units[0]!.sn}`
+            : `Tambah ${units.length} unit SN (${previewSns})`);
+
+        const movement = await tx.stockMovement.create({
+          data: {
+            date: now,
+            type: "IN",
+            category: "SALDO_AWAL",
+            productId: product.id,
+            toWarehouseId: warehouseId,
+            qty: units.length,
+            unitCost: unitCost > 0 ? unitCost : null,
+            totalCost: unitCost > 0 ? round(unitCost * units.length) : null,
+            serialUnitId: units.length === 1 ? units[0]!.id : null,
+            reason: movementReason,
+            createdById: user.id,
+          },
+        });
+
+        if (unitCost > 0 && this.postingService) {
+          const lines = PostingRules.buildInventoryValuationLines(
+            {
+              productName: product.name,
+              qty: units.length,
+              unitCost,
+              unit: product.unit,
+              contraMode: "EQUITY_INITIAL",
+              note: dto.note || `Tambah ${units.length} unit SN`,
+            },
+            mappings,
+          );
+          if (lines.length > 0) {
+            const entry = await this.postingService.post(
+              {
+                date: now,
+                source: "INVENTORY_VALUATION",
+                sourceType: "StockMovement",
+                sourceId: movement.id,
+                event: "serial-batch",
+                memo: lines[0]!.memo || `Tambah Stok Unit SN: ${product.name} (${units.length} ${product.unit})`,
+                refNo: product.sku,
+                createdById: user.id,
+                lines,
+              },
+              tx,
+            );
+            postedJournalId = entry?.id ?? null;
+          }
+        }
+      }
+
+      return { createdUnits: units, journalId: postedJournalId };
     });
 
-    if (warehouseId) {
-      const now = new Date();
-      for (const u of createdUnits) {
-        await this.stock.applyMovement({
-          date: now,
-          type: "IN",
-          category: "LAINNYA",
-          productId: product.id,
-          toWarehouseId: warehouseId,
-          qty: 1,
-          serialUnitId: u.id,
-          reason: dto.note || `Tambah unit SN ${u.sn}`,
-          createdById: user.id,
-        }).catch(() => {});
-      }
+    // Setelah commit: bila stok SN masuk tanpa harga modal, kirim notifikasi ke tim Akuntansi untuk valuasi
+    const needsValuation = Boolean(warehouseId && createdUnits.length > 0 && unitCost <= 0);
+    if (needsValuation && this.notifications) {
+      const actorName = user?.name || "Gudang";
+      const unitLabel = product.unit || "unit";
+      void this.notifications
+        .notifyByPermission({
+          module: "accounting",
+          action: "C",
+          kind: "STOK",
+          title: "Stok SN Masuk Menunggu Valuasi",
+          text: `${actorName} menambah ${createdUnits.length} ${unitLabel} SN untuk ${product.name} tanpa harga modal. Lengkapi HPP di menu Akuntansi → Valuasi Stok.`,
+          href: "/accounting?tab=valuation",
+        })
+        .catch(() => {});
     }
 
     return {
@@ -399,6 +501,8 @@ export class SerialsService {
       productName: product.name,
       addedCount: createdUnits.length,
       skippedDuplicates: cleanedSerials.length - newSerials.length,
+      journalId,
+      needsValuation,
       units: createdUnits,
     };
   }
