@@ -59,6 +59,11 @@ export class AccountingController {
     });
   }
 
+  @Get("accounts/:code")
+  async getAccount(@Param("code") code: string) {
+    return this.accountsService.getEditInfo(code);
+  }
+
   @Post("accounts")
   @Require("accounting", "C")
   async createAccount(@Body() dto: CreateCoaAccountDto) {

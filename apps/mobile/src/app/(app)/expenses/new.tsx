@@ -19,7 +19,7 @@ import {
 import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
 import { useApp } from "@/store/app-store";
 import { BOS_THRESHOLD, colors } from "@/tokens";
-import { rupiah } from "@/lib/format";
+import { formatThousands, rupiah } from "@/lib/format";
 
 const DEFAULT_KATEGORI_LIST = [
   "Bensin",
@@ -277,10 +277,10 @@ export default function NewExpenseScreen() {
 
           <FormField label="Nominal Pengeluaran (Rp)" required>
             <Input
-              value={nominal ? rupiah(numNominal) : ""}
+              value={formatThousands(nominal)}
               onChangeText={(v) => setNominal(v.replace(/\D/g, ""))}
               keyboardType="numeric"
-              placeholder="Contoh: 150000"
+              placeholder="Contoh: 150.000"
             />
           </FormField>
 
