@@ -9,6 +9,7 @@ import {
   IsString,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 
@@ -29,8 +30,9 @@ export class CreateCoaAccountDto {
   normalBalance!: "DEBIT" | "KREDIT";
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
-  parentCode?: string;
+  parentCode?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -56,6 +58,7 @@ export class UpdateCoaAccountDto {
   normalBalance?: "DEBIT" | "KREDIT";
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()
   parentCode?: string | null;
 
