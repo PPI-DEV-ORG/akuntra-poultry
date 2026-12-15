@@ -238,3 +238,113 @@ export function SummaryRow({
     </View>
   );
 }
+
+/**
+ * Footer pagination standar Akuntra untuk daftar kartu atau tabel Poultry.
+ */
+export function PoultryPagination({
+  totalItems,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+  pageSizeOptions = [5, 10, 20],
+}: {
+  totalItems: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (nextPage: number) => void;
+  onPageSizeChange?: (nextSize: number) => void;
+  pageSizeOptions?: number[];
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, totalItems);
+
+  React.useEffect(() => {
+    if (page > totalPages) onPageChange(totalPages);
+  }, [page, totalPages, onPageChange]);
+
+  if (totalItems === 0) return null;
+
+  const pageNumbers: number[] = [];
+  const windowStart = Math.max(1, Math.min(safePage - 1, totalPages - 2));
+  const windowEnd = Math.min(totalPages, windowStart + 2);
+  for (let p = windowStart; p <= windowEnd; p += 1) pageNumbers.push(p);
+
+  return (
+    <View className="mt-3 pt-3 border-t border-border/60 flex-row flex-wrap items-center justify-between gap-2.5">
+      <View className="flex-row flex-wrap items-center gap-2">
+        {onPageSizeChange ? (
+          <View className="flex-row items-center gap-1">
+            <Text className="text-xs text-muted-foreground mr-0.5">Tampil:</Text>
+            {pageSizeOptions.map((opt) => {
+              const active = pageSize === opt;
+              return (
+                <Pressable
+                  key={opt}
+                  onPress={() => {
+                    onPageSizeChange(opt);
+                    onPageChange(1);
+                  }}
+                  className={`h-7 px-2 items-center justify-center rounded-md border ${
+                    active ? "bg-primary/15 border-primary" : "bg-card border-border/80"
+                  }`}
+                >
+                  <Text className={`text-xs ${active ? "text-primary font-bold" : "text-muted-foreground font-medium"}`}>
+                    {opt}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        <Text className="text-xs text-muted-foreground">
+          {startIdx + 1}–{endIdx} dari {totalItems}
+        </Text>
+      </View>
+
+      <View className="flex-row items-center gap-1.5">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={safePage <= 1}
+          onPress={() => onPageChange(Math.max(1, safePage - 1))}
+          className="h-8 px-2.5"
+        >
+          <ChevronLeft size={14} />
+          <Text className="text-xs">Prev</Text>
+        </Button>
+
+        {pageNumbers.map((p) => {
+          const active = p === safePage;
+          return (
+            <Pressable
+              key={p}
+              onPress={() => onPageChange(p)}
+              className={`h-8 min-w-[32px] px-2 items-center justify-center rounded-lg border ${
+                active ? "bg-primary border-primary" : "bg-card border-border/80"
+              }`}
+            >
+              <Text className={`text-xs font-semibold ${active ? "text-white" : "text-foreground"}`}>
+                {p}
+              </Text>
+            </Pressable>
+          );
+        })}
+
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={safePage >= totalPages}
+          onPress={() => onPageChange(Math.min(totalPages, safePage + 1))}
+          className="h-8 px-2.5"
+        >
+          <Text className="text-xs">Next</Text>
+          <ChevronRight size={14} />
+        </Button>
+      </View>
+    </View>
+  );
+}

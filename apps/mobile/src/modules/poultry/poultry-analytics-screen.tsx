@@ -22,7 +22,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
-import { SearchableSelect } from "@/components/akuntra/dialogs";
+import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -212,10 +212,7 @@ export function PoultryAnalyticsScreen() {
       ? analytics.phaseSummary
       : fallbackPhaseSummary;
 
-  const batchLabel = (b: LpBatch) =>
-    `${b.batchCode} · ${b.coopName} (${b.status === "ACTIVE" ? `W${b.currentAgeWeeks ?? b.weekIntake}` : "CLOSED"})`;
   const selectedBatchObj = batches.find((b) => b.id === selectedBatchId) ?? null;
-  const batchOptions = batches.map(batchLabel);
 
   return (
     <View className="gap-4 pb-8">
@@ -242,14 +239,12 @@ export function PoultryAnalyticsScreen() {
       <View className="rounded-xl border border-border/80 bg-card p-3 flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <View className={isMobile ? "w-full min-w-0" : "w-80"}>
           <FormField label="Pilih Batch Ayam">
-            <SearchableSelect
-              value={selectedBatchObj ? batchLabel(selectedBatchObj) : undefined}
-              options={batchOptions}
+            <PoultryBatchTableSelect
+              batches={batches}
+              selectedId={selectedBatchId}
               placeholder="Pilih batch ayam..."
-              onChange={(val) => {
-                const found = batches.find((b) => batchLabel(b) === val);
-                if (found) setSelectedBatchId(found.id);
-              }}
+              title="Pilih Batch Ayam"
+              onSelect={(b) => setSelectedBatchId(b.id)}
             />
           </FormField>
         </View>

@@ -1,6 +1,6 @@
 import * as React from "react";
-import { View } from "react-native";
-import { Package, Scale } from "lucide-react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { Eye, Package, Scale } from "lucide-react-native";
 import {
   EmptyState,
   FormField,
@@ -10,6 +10,15 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { hasUserPermission } from "@/constants/modules";
@@ -18,6 +27,7 @@ import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import {
   BigChoiceCard,
+  PoultryPagination,
   PoultryStepBar,
   SummaryRow,
   WizardFooterNav,
@@ -50,6 +60,11 @@ export function PoultrySortingScreen() {
   const [sortings, setSortings] = React.useState<LpWarehouseSorting[]>([]);
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
   const [selectedLogId, setSelectedLogId] = React.useState<number | null>(null);
+  const [pendingPage, setPendingPage] = React.useState(1);
+  const [pendingPageSize, setPendingPageSize] = React.useState(5);
+  const [sortPage, setSortPage] = React.useState(1);
+  const [sortPageSize, setSortPageSize] = React.useState(5);
+  const [detailSorting, setDetailSorting] = React.useState<LpWarehouseSorting | null>(null);
 
   const [kgPerIkat, setKgPerIkat] = React.useState("15");
   const [gradeAIkat, setGradeAIkat] = React.useState("0");
@@ -219,7 +234,9 @@ export function PoultrySortingScreen() {
               subtitle={`Ada ${pendingLogs.length} laporan menunggu ditimbang`}
             >
               <View className="gap-2.5">
-                {pendingLogs.map((l) => (
+                {pendingLogs
+                  .slice((pendingPage - 1) * pendingPageSize, pendingPage * pendingPageSize)
+                  .map((l) => (
                   <BigChoiceCard
                     key={l.id}
                     active={selectedLogId === l.id}
@@ -229,6 +246,13 @@ export function PoultrySortingScreen() {
                     onPress={() => setSelectedLogId(l.id)}
                   />
                 ))}
+                <PoultryPagination
+                  totalItems={pendingLogs.length}
+                  page={pendingPage}
+                  pageSize={pendingPageSize}
+                  onPageChange={setPendingPage}
+                  onPageSizeChange={setPendingPageSize}
+                />
               </View>
             </Panel>
           ) : null}
@@ -397,30 +421,146 @@ export function PoultrySortingScreen() {
           />
         ) : (
           <View className="gap-2.5">
-            {sortings.slice(0, 10).map((s) => (
-              <View
+            {sortings
+              .slice((sortPage - 1) * sortPageSize, sortPage * sortPageSize)
+              .map((s) => (
+              <Pressable
                 key={s.id}
-                className="rounded-xl border border-border/70 bg-card p-3.5 gap-1"
+                onPress={() => setDetailSorting(s)}
+                className="rounded-xl border border-border/70 bg-card p-3.5 gap-1 active:bg-muted/40"
               >
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
                   <Text className="text-base font-bold text-foreground">
                     {s.batch?.batchCode ?? `#${s.batchId}`} • {tanggal(s.sortingDate)}
                   </Text>
-                  <StatusBadge status="SELESAI" />
+                  <View className="flex-row items-center gap-2">
+                    <StatusBadge status="SELESAI" />
+                    <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">
+                      <Eye size={12} color="#64748B" />
+                      <Text className="text-[11px] font-medium text-muted-foreground">Detail</Text>
+                    </View>
+                  </View>
                 </View>
                 <Text className="text-sm text-muted-foreground">
-                  Grade A: {Number(s.gradeAIkat).toFixed(2)} Ikat • Grade B: {Number(s.gradeBIkat).toFixed(2)} Ikat • {Number(s.avgGramPerEgg).toFixed(1)} gr/butir
+                  Grade A: {Number(s.gradeAIkat).toFixed(2)} Ikat ({Number(s.gradeAKg).toFixed(1)} Kg) • Grade B: {Number(s.gradeBIkat).toFixed(2)} Ikat ({Number(s.gradeBKg).toFixed(1)} Kg) • {Number(s.avgGramPerEgg).toFixed(1)} gr/butir
                 </Text>
                 {canSeePrice ? (
                   <Text className="text-xs font-semibold text-primary">
                     Modal Telur: {rupiah(s.lockedHppPerKg)}/Kg ({rupiah(s.lockedHppPerIkat)}/Ikat)
                   </Text>
                 ) : null}
-              </View>
+              </Pressable>
             ))}
+            <PoultryPagination
+              totalItems={sortings.length}
+              page={sortPage}
+              pageSize={sortPageSize}
+              onPageChange={setSortPage}
+              onPageSizeChange={setSortPageSize}
+            />
           </View>
         )}
       </Panel>
+
+      {/* Dialog Detail Timbangan & Sortir */}
+      <Dialog
+        open={Boolean(detailSorting)}
+        onOpenChange={(o) => !o && setDetailSorting(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              Detail Timbangan — {detailSorting?.batch?.batchCode ?? `#${detailSorting?.batchId ?? ""}`}
+            </DialogTitle>
+            <DialogDescription>
+              {detailSorting ? `${detailSorting.batch?.coopName ?? "-"} • ${tanggal(detailSorting.sortingDate)}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {detailSorting ? (
+            <ScrollView className="max-h-[65vh]">
+              <View className="gap-1 py-1">
+                <SummaryRow
+                  label="Gudang Penyimpanan"
+                  value={detailSorting.warehouse?.name ?? `Gudang #${detailSorting.warehouseId}`}
+                />
+                {detailSorting.dailyLog ? (
+                  <>
+                    <SummaryRow
+                      label="Tanggal & Umur Kandang"
+                      value={`${tanggal(detailSorting.dailyLog.logDate)} (Minggu ${detailSorting.dailyLog.ageWeeks})`}
+                    />
+                    <SummaryRow
+                      label="Telur Utuh dari Kandang"
+                      value={`${fmtNum(detailSorting.dailyLog.totalGoodEggs)} butir (HDP ${Number(detailSorting.dailyLog.hdpPct).toFixed(1)}%)`}
+                    />
+                    <SummaryRow
+                      label="Pakan Terpakai"
+                      value={`${Number(detailSorting.dailyLog.totalFeedKg).toFixed(1)} Kg`}
+                    />
+                  </>
+                ) : null}
+                <SummaryRow
+                  label="Hasil Sortir Grade A"
+                  value={`${Number(detailSorting.gradeAIkat).toFixed(2)} Ikat (${Number(detailSorting.gradeAKg).toFixed(1)} Kg)`}
+                  highlight
+                />
+                <SummaryRow
+                  label="Hasil Sortir Grade B"
+                  value={`${Number(detailSorting.gradeBIkat).toFixed(2)} Ikat (${Number(detailSorting.gradeBKg).toFixed(1)} Kg)`}
+                />
+                <SummaryRow
+                  label="Total Berat Telur"
+                  value={`${Number(detailSorting.totalWeightKg).toFixed(1)} Kg (@ ${Number(detailSorting.kgPerIkat).toFixed(1)} Kg/Ikat)`}
+                  highlight
+                />
+                <SummaryRow
+                  label="Rata-rata Berat / Butir"
+                  value={`${Number(detailSorting.avgGramPerEgg).toFixed(2)} gr/butir`}
+                />
+                <SummaryRow
+                  label="FCR Harian"
+                  value={Number(detailSorting.dailyFcr).toFixed(2)}
+                />
+                {canSeePrice ? (
+                  <>
+                    <SummaryRow
+                      label="Biaya Pakan"
+                      value={rupiah(detailSorting.feedCostTotal ?? 0)}
+                    />
+                    <SummaryRow
+                      label="Biaya OVK / Vitamin"
+                      value={rupiah(detailSorting.ovkCostApplied ?? 0)}
+                    />
+                    <SummaryRow
+                      label="Amortisasi Ayam"
+                      value={rupiah(detailSorting.amortCostApplied ?? 0)}
+                    />
+                    <SummaryRow
+                      label="Total Biaya Produksi"
+                      value={rupiah(detailSorting.totalProdCost ?? 0)}
+                      highlight
+                    />
+                    <SummaryRow
+                      label="HPP Terkunci per Kg"
+                      value={`${rupiah(detailSorting.lockedHppPerKg ?? 0)} / Kg`}
+                      highlight
+                    />
+                    <SummaryRow
+                      label="HPP per Ikat / Butir"
+                      value={`${rupiah(detailSorting.lockedHppPerIkat ?? 0)}/Ikat • ${rupiah(detailSorting.lockedHppPerEgg ?? 0)}/Butir`}
+                    />
+                  </>
+                ) : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setDetailSorting(null)}>
+              <Text>Tutup</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </View>
   );
 }

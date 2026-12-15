@@ -45,6 +45,7 @@ import { useApp } from "@/store/app-store";
 import { PoultryCoaMappingPanel } from "./poultry-coa-mapping-panel";
 import {
   BigChoiceCard,
+  PoultryPagination,
   PoultryStepBar,
   SummaryRow,
   WizardFooterNav,
@@ -90,6 +91,8 @@ export function PoultryDashboardScreen() {
   const [loading, setLoading] = React.useState(true);
   const [batchQuery, setBatchQuery] = React.useState("");
   const [batchStatusFilter, setBatchStatusFilter] = React.useState<"ALL" | "ACTIVE" | "CLOSED">("ALL");
+  const [batchPage, setBatchPage] = React.useState(1);
+  const [batchPageSize, setBatchPageSize] = React.useState(5);
 
   // Dialog states
   const [setupOpen, setSetupOpen] = React.useState(false);
@@ -516,24 +519,36 @@ export function PoultryDashboardScreen() {
               className="flex-1 h-9 border-0 bg-transparent text-sm px-2 min-w-0"
               placeholder="Cari kode batch, kandang, atau jenis..."
               value={batchQuery}
-              onChangeText={setBatchQuery}
+              onChangeText={(v) => {
+                setBatchQuery(v);
+                setBatchPage(1);
+              }}
             />
           </View>
           <View className="flex-row flex-wrap gap-1.5">
             <Chip
               label={`Semua (${batches.length})`}
               active={batchStatusFilter === "ALL"}
-              onPress={() => setBatchStatusFilter("ALL")}
+              onPress={() => {
+                setBatchStatusFilter("ALL");
+                setBatchPage(1);
+              }}
             />
             <Chip
               label={`Aktif (${activeBatches.length})`}
               active={batchStatusFilter === "ACTIVE"}
-              onPress={() => setBatchStatusFilter("ACTIVE")}
+              onPress={() => {
+                setBatchStatusFilter("ACTIVE");
+                setBatchPage(1);
+              }}
             />
             <Chip
               label={`Selesai (${batches.length - activeBatches.length})`}
               active={batchStatusFilter === "CLOSED"}
-              onPress={() => setBatchStatusFilter("CLOSED")}
+              onPress={() => {
+                setBatchStatusFilter("CLOSED");
+                setBatchPage(1);
+              }}
             />
           </View>
         </View>
@@ -552,7 +567,9 @@ export function PoultryDashboardScreen() {
           />
         ) : (
           <View className="gap-3">
-            {filteredBatches.map((b) => (
+            {filteredBatches
+              .slice((batchPage - 1) * batchPageSize, batchPage * batchPageSize)
+              .map((b) => (
               <View
                 key={b.id}
                 className="rounded-2xl border border-border/80 bg-card p-4 gap-3"
@@ -659,6 +676,13 @@ export function PoultryDashboardScreen() {
                 ) : null}
               </View>
             ))}
+            <PoultryPagination
+              totalItems={filteredBatches.length}
+              page={batchPage}
+              pageSize={batchPageSize}
+              onPageChange={setBatchPage}
+              onPageSizeChange={setBatchPageSize}
+            />
           </View>
         )}
       </Panel>

@@ -17,7 +17,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
-import { SearchableSelect } from "@/components/akuntra/dialogs";
+import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
@@ -34,6 +34,7 @@ import {
   type OfflineDailyLogEntry,
 } from "./offline-queue";
 import {
+  PoultryPagination,
   PoultryStepBar,
   SummaryRow,
   WizardFooterNav,
@@ -75,6 +76,8 @@ export function PoultryDailyLogScreen() {
   const [step, setStep] = React.useState(0);
   const [batches, setBatches] = React.useState<LpBatch[]>([]);
   const [selectedBatchId, setSelectedBatchId] = React.useState<number | null>(null);
+  const [logPage, setLogPage] = React.useState(1);
+  const [logPageSize, setLogPageSize] = React.useState(5);
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
   const [logs, setLogs] = React.useState<LpDailyFarmLog[]>([]);
   const [queue, setQueue] = React.useState<OfflineDailyLogEntry[]>([]);
@@ -435,25 +438,12 @@ export function PoultryDailyLogScreen() {
               <View className="flex-col sm:flex-row gap-3">
                 <View className="flex-1">
                   <FormField label="Pilih Kandang / Batch Ayam" required>
-                    <SearchableSelect
-                      value={
-                        selectedBatch
-                          ? `${selectedBatch.coopName} — ${selectedBatch.batchCode} (Umur ${selectedBatch.currentAgeWeeks ?? selectedBatch.weekIntake} Mgg)`
-                          : undefined
-                      }
-                      options={batches.map(
-                        (b) =>
-                          `${b.coopName} — ${b.batchCode} (Umur ${b.currentAgeWeeks ?? b.weekIntake} Mgg)`,
-                      )}
+                    <PoultryBatchTableSelect
+                      batches={batches}
+                      selectedId={selectedBatchId}
                       placeholder="Pilih kandang / batch..."
-                      onChange={(val) => {
-                        const found = batches.find(
-                          (b) =>
-                            `${b.coopName} — ${b.batchCode} (Umur ${b.currentAgeWeeks ?? b.weekIntake} Mgg)` ===
-                            val,
-                        );
-                        if (found) setSelectedBatchId(found.id);
-                      }}
+                      title="Pilih Kandang & Batch Ayam"
+                      onSelect={(b) => setSelectedBatchId(b.id)}
                     />
                   </FormField>
                 </View>
@@ -926,7 +916,9 @@ export function PoultryDailyLogScreen() {
           />
         ) : (
           <View className="gap-2.5">
-            {logs.slice(0, 8).map((l) => (
+            {logs
+              .slice((logPage - 1) * logPageSize, logPage * logPageSize)
+              .map((l) => (
               <View
                 key={l.id}
                 className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2"
@@ -942,6 +934,13 @@ export function PoultryDailyLogScreen() {
                 </View>
               </View>
             ))}
+            <PoultryPagination
+              totalItems={logs.length}
+              page={logPage}
+              pageSize={logPageSize}
+              onPageChange={setLogPage}
+              onPageSizeChange={setLogPageSize}
+            />
           </View>
         )}
       </Panel>

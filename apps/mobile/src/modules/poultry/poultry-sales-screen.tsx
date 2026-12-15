@@ -25,6 +25,7 @@ import { api, poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import {
   BigChoiceCard,
+  PoultryPagination,
   PoultryStepBar,
   SummaryRow,
   WizardFooterNav,
@@ -64,6 +65,10 @@ export function PoultrySalesScreen() {
 
   const [orders, setOrders] = React.useState<LpSalesOrder[]>([]);
   const [deliveries, setDeliveries] = React.useState<LpDeliveryNote[]>([]);
+  const [poPage, setPoPage] = React.useState(1);
+  const [poPageSize, setPoPageSize] = React.useState(5);
+  const [dnPage, setDnPage] = React.useState(1);
+  const [dnPageSize, setDnPageSize] = React.useState(5);
   const [customers, setCustomers] = React.useState<{ id: number; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
 
@@ -268,7 +273,9 @@ export function PoultrySalesScreen() {
           />
         ) : (
           <View className="gap-3">
-            {orders.map((po) => (
+            {orders
+              .slice((poPage - 1) * poPageSize, poPage * poPageSize)
+              .map((po) => (
               <View
                 key={po.id}
                 className="rounded-2xl border border-border/80 bg-card p-4 gap-3"
@@ -297,7 +304,7 @@ export function PoultrySalesScreen() {
 
                   {canCreateSj && (po.status === "OPEN" || po.status === "PARTIAL") && !po.isExpired ? (
                     <Button size="sm" onPress={() => openSjWizard(po)}>
-                      <Truck size={14} color="#FFFFFF" />
+                      <Truck size={14} className="text-foreground" />
                       <Text>Kirim Telur (Surat Jalan)</Text>
                     </Button>
                   ) : null}
@@ -317,6 +324,13 @@ export function PoultrySalesScreen() {
                 </View>
               </View>
             ))}
+            <PoultryPagination
+              totalItems={orders.length}
+              page={poPage}
+              pageSize={poPageSize}
+              onPageChange={setPoPage}
+              onPageSizeChange={setPoPageSize}
+            />
           </View>
         )}
       </Panel>
@@ -334,7 +348,9 @@ export function PoultrySalesScreen() {
           />
         ) : (
           <View className="gap-2.5">
-            {deliveries.slice(0, 25).map((dn) => (
+            {deliveries
+              .slice((dnPage - 1) * dnPageSize, dnPage * dnPageSize)
+              .map((dn) => (
               <View
                 key={dn.id}
                 className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2"
@@ -369,12 +385,19 @@ export function PoultrySalesScreen() {
                     variant="outline"
                     onPress={() => router.push("/invoices" as any)}
                   >
-                    <Receipt size={14} />
+                    <Receipt size={14} className="text-foreground" />
                     <Text>Lihat Faktur</Text>
                   </Button>
                 ) : null}
               </View>
             ))}
+            <PoultryPagination
+              totalItems={deliveries.length}
+              page={dnPage}
+              pageSize={dnPageSize}
+              onPageChange={setDnPage}
+              onPageSizeChange={setDnPageSize}
+            />
           </View>
         )}
       </Panel>
