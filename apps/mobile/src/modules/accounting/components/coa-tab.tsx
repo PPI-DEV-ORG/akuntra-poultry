@@ -4,7 +4,7 @@ import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/akuntra/basics";
-import { Plus, Search, ChevronLeft, ChevronRight, ArrowRight, Trash2, RefreshCw } from "lucide-react-native";
+import { Plus, Search, ChevronLeft, ChevronRight, ArrowRight, Pencil, Trash2, RefreshCw } from "lucide-react-native";
 import { colors } from "@/tokens";
 import { rupiah } from "@/lib/format";
 import { CoaTrialBalanceRow } from "@/lib/accounting";
@@ -25,6 +25,8 @@ interface CoaTabProps {
   COA_PAGE_SIZE: number;
   setCoaPageSize?: (s: number) => void;
   onSelectLedger: (code: string) => void;
+  canEditCoa?: boolean;
+  onEditCoa?: (acc: CoaTrialBalanceRow) => void;
   onDeleteCoa: (acc: CoaTrialBalanceRow) => void;
 }
 
@@ -43,6 +45,8 @@ export function CoaTab({
   COA_PAGE_SIZE,
   setCoaPageSize,
   onSelectLedger,
+  canEditCoa = false,
+  onEditCoa,
   onDeleteCoa,
 }: CoaTabProps) {
   return (
@@ -121,7 +125,7 @@ export function CoaTab({
                 <Text className="w-[130px] text-xs font-bold text-right pr-4">Mutasi Debit</Text>
                 <Text className="w-[130px] text-xs font-bold text-right pr-4">Mutasi Kredit</Text>
                 <Text className="w-[150px] text-xs font-bold text-right pr-8">Saldo Akhir</Text>
-                <Text className="w-[190px] text-xs font-bold text-center pl-4">Aksi</Text>
+                <Text className="w-[250px] text-xs font-bold text-center pl-4">Aksi</Text>
               </View>
               {(pagedCoa || []).map((acc) => {
                 if (!acc) return null;
@@ -210,16 +214,27 @@ export function CoaTab({
                     <Text className="w-[150px] text-xs font-bold font-mono text-right text-primary pr-8">
                       {rupiah(acc.endingBalance)}
                     </Text>
-                    <View className="w-[190px] flex-row items-center justify-center gap-2 pl-4">
+                    <View className="w-[250px] flex-row items-center justify-center gap-1.5 pl-4">
                       <Button
                         size="sm"
                         variant="ghost"
                         onPress={() => onSelectLedger(code)}
-                        className="h-7 px-2.5 flex-row items-center gap-1 border border-border/60"
+                        className="h-7 px-2 flex-row items-center gap-1 border border-border/60"
                       >
                         <ArrowRight size={12} color={colors.primary} />
                         <Text className="text-[11px] text-primary font-medium">Buku Besar</Text>
                       </Button>
+                      {canEditCoa && onEditCoa && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => onEditCoa(acc)}
+                          className="h-7 px-2 flex-row items-center gap-1 border border-border/60"
+                        >
+                          <Pencil size={12} color={colors.text} />
+                          <Text className="text-[11px] text-foreground font-medium">Edit</Text>
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="ghost"
