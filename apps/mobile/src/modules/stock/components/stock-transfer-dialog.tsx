@@ -49,6 +49,7 @@ export function StockTransferDialog({
   const [snModalProductId, setSnModalProductId] = React.useState<string | null>(null);
   const [snSearch, setSnSearch] = React.useState("");
   const [snScanFeedback, setSnScanFeedback] = React.useState<string>("");
+  const [snQuickCount, setSnQuickCount] = React.useState("10");
 
   const activeTransferFrom = transferFrom || String(warehouses[0]?.nama ?? "");
   const activeTransferTo =
@@ -188,6 +189,40 @@ export function StockTransferDialog({
     if (!q) return snModalAvailable;
     return snModalAvailable.filter((u: any) => String(u.sn ?? "").toLowerCase().includes(q));
   }, [snModalAvailable, snSearch]);
+
+  function handleSelectAllFiltered() {
+    if (!snModalProductId || snModalFiltered.length === 0) return;
+    const allFilteredSns = snModalFiltered.map((u: any) => String(u.sn));
+    setSelected((prev) => {
+      const existing = prev[snModalProductId]?.serials ?? [];
+      const merged = Array.from(new Set([...existing, ...allFilteredSns]));
+      return {
+        ...prev,
+        [snModalProductId]: { qty: merged.length, serials: merged },
+      };
+    });
+    setSnScanFeedback(`✓ ${allFilteredSns.length} SN terpilih.`);
+  }
+
+  function handleSelectQuickCount() {
+    if (!snModalProductId || snModalFiltered.length === 0) return;
+    const parsed = parseInt(snQuickCount.replace(/\D/g, ""), 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setSnScanFeedback("Masukkan jumlah SN yang ingin dipilih (minimal 1).");
+      return;
+    }
+    const targetCount = Math.min(parsed, snModalFiltered.length);
+    const picked = snModalFiltered.slice(0, targetCount).map((u: any) => String(u.sn));
+    setSelected((prev) => ({
+      ...prev,
+      [snModalProductId]: { qty: picked.length, serials: picked },
+    }));
+    setSnScanFeedback(
+      parsed > snModalFiltered.length
+        ? `✓ ${picked.length} SN dipilih (maksimal tersedia).`
+        : `✓ ${picked.length} SN teratas dipilih.`,
+    );
+  }
 
   function handleSnScanSubmit() {
     if (!snModalProductId) return;
@@ -567,24 +602,64 @@ export function StockTransferDialog({
             </Text>
           ) : null}
 
+          <View className="flex-row flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-panel/60 px-2.5 py-2">
+            <View className="flex-row items-center gap-1.5">
+              <Text className="text-[11px] font-medium text-muted-foreground">Pilih cepat:</Text>
+              <Input
+                value={snQuickCount}
+                onChangeText={(v) => setSnQuickCount(v.replace(/\D/g, ""))}
+                onSubmitEditing={handleSelectQuickCount}
+                keyboardType="number-pad"
+                placeholder="10"
+                className="h-7 w-16 px-2 text-center text-xs"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={handleSelectQuickCount}
+                disabled={snModalFiltered.length === 0}
+                className="h-7 px-2.5"
+              >
+                <Text className="text-[11px] font-semibold">Pilih</Text>
+              </Button>
+            </View>
+            <View className="flex-row items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={handleSelectAllFiltered}
+                disabled={snModalFiltered.length === 0}
+                className="h-7 px-2.5"
+              >
+                <Text className="text-[11px] font-semibold text-primary">
+                  Pilih Semua ({snModalFiltered.length})
+                </Text>
+              </Button>
+              {snModalProductId && (selected[snModalProductId]?.serials.length ?? 0) > 0 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => {
+                    if (!snModalProductId) return;
+                    setSelected((prev) => {
+                      const next = { ...prev };
+                      delete next[snModalProductId];
+                      return next;
+                    });
+                    setSnScanFeedback("");
+                  }}
+                  className="h-7 px-2"
+                >
+                  <Text className="text-[11px] font-semibold text-destructive">Kosongkan</Text>
+                </Button>
+              ) : null}
+            </View>
+          </View>
+
           <View className="flex-row items-center justify-between">
             <Text className="text-[11px] text-muted-foreground">
               Menampilkan {snModalFiltered.length} dari {snModalAvailable.length} SN tersedia
             </Text>
-            {snModalProductId && (selected[snModalProductId]?.serials.length ?? 0) > 0 ? (
-              <Pressable
-                onPress={() => {
-                  if (!snModalProductId) return;
-                  setSelected((prev) => {
-                    const next = { ...prev };
-                    delete next[snModalProductId];
-                    return next;
-                  });
-                }}
-              >
-                <Text className="text-[11px] font-semibold text-destructive">Kosongkan Pilihan</Text>
-              </Pressable>
-            ) : null}
           </View>
 
           <ScrollView

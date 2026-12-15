@@ -155,6 +155,7 @@ export class NotificationsService {
       const messages = expoTokens.map((to) => ({
         to,
         sound: "default",
+        priority: "high" as const,
         channelId: "akuntra-realtime",
         title: payload.title,
         body: payload.body,
@@ -173,13 +174,24 @@ export class NotificationsService {
           },
           body: JSON.stringify(chunk),
         });
-        if (!res.ok) continue;
-        const json = (await res.json()) as { data?: Array<{ status?: string; details?: { error?: string } }> };
+        if (!res.ok) {
+          this.logger.warn(`Expo Push API mengembalikan HTTP ${res.status}`);
+          continue;
+        }
+        const json = (await res.json()) as {
+          data?: Array<{ status?: string; message?: string; details?: { error?: string } }>;
+        };
         const invalidTokens: string[] = [];
         json.data?.forEach((ticket, i) => {
-          if (ticket?.status === "error" && ticket?.details?.error === "DeviceNotRegistered") {
+          if (ticket?.status !== "error") return;
+          const errCode = ticket?.details?.error;
+          if (errCode === "DeviceNotRegistered") {
             const bad = chunk[i]?.to;
             if (bad) invalidTokens.push(bad);
+          } else {
+            this.logger.warn(
+              `Expo Push ticket error (${errCode || "unknown"}): ${ticket?.message || "tanpa detail"}`,
+            );
           }
         });
         if (invalidTokens.length) {

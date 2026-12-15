@@ -69,8 +69,41 @@ describe("NotificationsService (Expo Push)", () => {
       "https://exp.host/--/api/v2/push/send",
       expect.objectContaining({ method: "POST" }),
     );
+    const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "[]"));
+    expect(sentBody[0]).toEqual(
+      expect.objectContaining({
+        priority: "high",
+        channelId: "akuntra-realtime",
+      }),
+    );
     expect(prisma.main.userPushToken.deleteMany).toHaveBeenCalledWith({
       where: { token: { in: ["ExponentPushToken[dead-token]"] } },
     });
+  });
+
+  it("tetap aman dan tidak melempar error saat user belum punya push token atau Expo Push API error", async () => {
+    prisma.main.userPushToken.findMany.mockResolvedValueOnce([]);
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const count = await service.notify({
+      userIds: [7],
+      text: "Notif untuk APK lama tanpa FCM",
+      href: "/dashboard",
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(count).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    prisma.main.userPushToken.findMany.mockResolvedValueOnce([
+      { token: "ExponentPushToken[token-ok]" },
+    ]);
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 } as any);
+    await expect(
+      service.notify({
+        userIds: [7],
+        text: "Notif saat Expo Push API 503",
+        href: "/dashboard",
+      }),
+    ).resolves.toBe(1);
+    await new Promise((r) => setTimeout(r, 15));
   });
 });

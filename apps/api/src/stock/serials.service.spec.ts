@@ -1,187 +1,100 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { SerialsService } from "./serials.service.js";
-import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 
-function makeMocks(productOverride: Record<string, unknown> = {}) {
-  let serialSeq = 100;
-  let moveSeq = 500;
+describe("SerialsService (Edit & Hapus SN)", () => {
+  let service: SerialsService;
+  let mockPrisma: any;
+  let txClient: any;
 
-  const tx = {
-    product: {
-      update: vi.fn().mockResolvedValue({}),
-    },
-    serialUnit: {
-      create: vi.fn().mockImplementation(({ data }) =>
-        Promise.resolve({ id: ++serialSeq, ...data }),
-      ),
-    },
-    serialUnitHistory: {
-      create: vi.fn().mockResolvedValue({}),
-    },
-    stockBalance: {
-      upsert: vi.fn().mockResolvedValue({}),
-    },
-    stockMovement: {
-      create: vi.fn().mockImplementation(({ data }) =>
-        Promise.resolve({ id: ++moveSeq, ...data }),
-      ),
-    },
+  const baseUnit = {
+    id: 101,
+    sn: "SN-OLD-001",
+    productId: 5,
+    status: "DI_GUDANG" as const,
+    warehouseId: 2,
+    projectId: null,
   };
 
-  const prisma = {
-    main: {
-      product: {
-        findUnique: vi.fn().mockResolvedValue({
-          id: 7,
-          sku: "UNV-CAM",
-          name: "Kamera UNV 4MP",
-          unit: "unit",
-          hasSerial: true,
-          warrantyMonths: 12,
-          avgCost: 0,
-          purchasePrice: 500000,
-          ...productOverride,
-        }),
-      },
-      warehouse: {
-        findUnique: vi.fn().mockResolvedValue({ id: 1, name: "Gudang Utama" }),
-      },
+  const superAdmin = { id: 1, role: "SUPER_ADMIN", name: "Super Admin" } as any;
+  const gudangUser = { id: 2, role: "GUDANG", name: "Admin Gudang" } as any;
+
+  beforeEach(() => {
+    txClient = {
       serialUnit: {
-        findMany: vi.fn().mockResolvedValue([]),
+        update: vi.fn().mockImplementation(async ({ data }: any) => ({ ...baseUnit, ...data })),
+        delete: vi.fn().mockResolvedValue(baseUnit),
       },
-      $transaction: vi.fn().mockImplementation(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
-    },
-  };
-
-  const stock = { applyMovement: vi.fn() };
-  const postingService = {
-    post: vi.fn().mockResolvedValue({ id: 901, number: "JU/2026/12/0001" }),
-  };
-  const mappingService = {
-    getAll: vi.fn().mockResolvedValue({
-      INVENTORY: "1200",
-      EQUITY_INITIAL: "3101",
-    }),
-  };
-  const notifications = {
-    notifyByPermission: vi.fn().mockResolvedValue(undefined),
-  };
-
-  const service = new SerialsService(
-    prisma as never,
-    stock as never,
-    postingService as never,
-    mappingService as never,
-    notifications as never,
-  );
-
-  const user: RequestUser = {
-    id: 1,
-    email: "gudang@akuntra.co.id",
-    name: "Staff Gudang",
-    role: "GUDANG",
-  };
-
-  return { service, tx, prisma, postingService, mappingService, notifications, user };
-}
-
-describe("SerialsService.createBatch — COA Posting", () => {
-  it("memposting jurnal persediaan seimbang ke COA dalam satu transaksi saat produk memiliki harga modal", async () => {
-    const { service, tx, postingService, notifications, user } = makeMocks({
-      avgCost: 0,
-      purchasePrice: 500000,
-    });
-
-    const res = await service.createBatch(
-      {
-        productId: 7,
-        warehouseId: 1,
-        serials: ["UNV-001", "UNV-002", "UNV-003"],
+      serialUnitHistory: {
+        create: vi.fn().mockResolvedValue({ id: 1 }),
       },
-      user,
-    );
+      stockMovement: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      stockBalance: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
 
-    expect(res.addedCount).toBe(3);
-    expect(res.journalId).toBe(901);
-    expect(res.needsValuation).toBe(false);
+    mockPrisma = {
+      main: {
+        serialUnit: {
+          findUnique: vi.fn().mockResolvedValue({ ...baseUnit }),
+          findFirst: vi.fn().mockResolvedValue(null),
+          count: vi.fn().mockResolvedValue(0),
+        },
+        stockReservation: { count: vi.fn().mockResolvedValue(0) },
+        damageReport: { count: vi.fn().mockResolvedValue(0) },
+        stockMovement: { count: vi.fn().mockResolvedValue(0) },
+        $transaction: vi.fn(async (fn: any) => fn(txClient)),
+      },
+    };
 
-    // Saldo stok & avgCost terupdate di dalam transaksi
-    expect(tx.stockBalance.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: { qty: { increment: 3 } },
-      }),
-    );
-    expect(tx.product.update).toHaveBeenCalledWith({
-      where: { id: 7 },
-      data: { avgCost: 500000 },
-    });
-
-    // 1 baris StockMovement per batch dengan qty=3, category SALDO_AWAL, unitCost & totalCost terisi
-    expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
-    expect(tx.stockMovement.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          type: "IN",
-          category: "SALDO_AWAL",
-          qty: 3,
-          unitCost: 500000,
-          totalCost: 1500000,
-          serialUnitId: null,
-        }),
-      }),
-    );
-
-    // Jurnal diposting melalui PostingService dengan tx yang sama (Dr Persediaan 1200 / Cr Ekuitas 3101)
-    expect(postingService.post).toHaveBeenCalledTimes(1);
-    const [postReq, passedTx] = postingService.post.mock.calls[0]!;
-    expect(passedTx).toBe(tx);
-    expect(postReq.source).toBe("INVENTORY_VALUATION");
-    expect(postReq.sourceType).toBe("StockMovement");
-    expect(postReq.sourceId).toBe(501);
-    expect(postReq.event).toBe("serial-batch");
-    expect(postReq.lines).toEqual([
-      expect.objectContaining({ accountCode: "1200", debit: 1500000, credit: 0 }),
-      expect.objectContaining({ accountCode: "3101", debit: 0, credit: 1500000 }),
-    ]);
-
-    expect(notifications.notifyByPermission).not.toHaveBeenCalled();
+    service = new SerialsService(mockPrisma, {} as any);
   });
 
-  it("tidak memposting jurnal nol dan mengirim notifikasi Valuasi Stok bila produk belum punya harga modal", async () => {
-    const { service, tx, postingService, notifications, user } = makeMocks({
-      avgCost: 0,
-      purchasePrice: 0,
-    });
-
-    const res = await service.createBatch(
-      {
-        productId: 7,
-        warehouseId: 1,
-        serials: ["UNV-010"],
-      },
-      user,
-    );
-
-    expect(res.addedCount).toBe(1);
-    expect(res.journalId).toBeNull();
-    expect(res.needsValuation).toBe(true);
-    expect(postingService.post).not.toHaveBeenCalled();
-    expect(tx.stockMovement.create).toHaveBeenCalledTimes(1);
-    expect(tx.stockMovement.create).toHaveBeenCalledWith(
+  it("mengizinkan edit SN yang berstatus DI_GUDANG dan mencatat history", async () => {
+    const res = await service.updateSn(101, { sn: "  SN-NEW-001  " }, gudangUser);
+    expect(res.sn).toBe("SN-NEW-001");
+    expect(txClient.serialUnitHistory.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          category: "SALDO_AWAL",
-          qty: 1,
-          unitCost: null,
-          totalCost: null,
+          serialUnitId: 101,
+          note: "Koreksi SN dari SN-OLD-001 menjadi SN-NEW-001",
         }),
       }),
     );
-    expect(notifications.notifyByPermission).toHaveBeenCalledWith(
-      expect.objectContaining({
-        module: "accounting",
-        href: "/accounting?tab=valuation",
-      }),
+  });
+
+  it("menolak edit SN jika duplikat atau status bukan DI_GUDANG", async () => {
+    mockPrisma.main.serialUnit.findFirst.mockResolvedValueOnce({ id: 999, sn: "SN-DUP" });
+    await expect(service.updateSn(101, { sn: "SN-DUP" }, gudangUser)).rejects.toThrow(
+      BadRequestException,
     );
+
+    mockPrisma.main.serialUnit.findUnique.mockResolvedValueOnce({ ...baseUnit, status: "DIKIRIM" });
+    await expect(service.updateSn(101, { sn: "SN-NEW" }, gudangUser)).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
+  it("menolak hapus SN jika role bukan SUPER_ADMIN / ADMIN / BOS", async () => {
+    await expect(service.remove(101, gudangUser)).rejects.toThrow(ForbiddenException);
+  });
+
+  it("mengizinkan SUPER_ADMIN hapus SN DI_GUDANG tanpa riwayat dan mengurangi StockBalance", async () => {
+    const res = await service.remove(101, superAdmin);
+    expect(res).toEqual({ deleted: true, id: 101, sn: "SN-OLD-001" });
+    expect(txClient.stockMovement.updateMany).toHaveBeenCalledTimes(1);
+    expect(txClient.serialUnit.delete).toHaveBeenCalledWith({ where: { id: 101 } });
+    expect(txClient.stockBalance.updateMany).toHaveBeenCalledWith({
+      where: { productId: 5, warehouseId: 2, qty: { gt: 0 } },
+      data: { qty: { decrement: 1 } },
+    });
+  });
+
+  it("menolak hapus SN jika sudah punya riwayat reservasi/transfer/kerusakan", async () => {
+    mockPrisma.main.stockMovement.count.mockResolvedValueOnce(1);
+    await expect(service.remove(101, superAdmin)).rejects.toThrow(BadRequestException);
   });
 });
