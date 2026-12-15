@@ -18,6 +18,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { DatePicker } from "@/components/akuntra/dialogs";
 import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import {
@@ -461,12 +462,11 @@ export function PoultryDailyLogScreen() {
                 </View>
 
                 <View className="sm:w-56">
-                  <FormField label="Tanggal Laporan (TTTT-BB-HH)" required>
-                    <Input
-                      className="h-10 text-sm"
+                  <FormField label="Tanggal Laporan" required>
+                    <DatePicker
                       value={logDate}
-                      onChangeText={setLogDate}
-                      placeholder="2026-07-15"
+                      onChange={setLogDate}
+                      placeholder="Pilih tanggal laporan"
                     />
                   </FormField>
                 </View>

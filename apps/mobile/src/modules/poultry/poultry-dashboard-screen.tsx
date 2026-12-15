@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import {
   AlertTriangle,
@@ -27,6 +28,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { DatePicker } from "@/components/akuntra/dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -92,8 +94,47 @@ export function PoultryDashboardScreen() {
   const [loading, setLoading] = React.useState(true);
   const [batchQuery, setBatchQuery] = React.useState("");
   const [batchStatusFilter, setBatchStatusFilter] = React.useState<"ALL" | "ACTIVE" | "CLOSED">("ALL");
+  const [batchDateFilter, setBatchDateFilter] = React.useState("");
   const [batchPage, setBatchPage] = React.useState(1);
   const [batchPageSize, setBatchPageSize] = React.useState(5);
+  const [workflowOpen, setWorkflowOpen] = React.useState<boolean>(() => {
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      try {
+        const saved = window.localStorage.getItem("akuntra_poultry_workflow_open");
+        if (saved === "0" || saved === "false") return false;
+      } catch {
+        // ignore storage error
+      }
+    }
+    return true;
+  });
+
+  React.useEffect(() => {
+    if (Platform.OS !== "web") {
+      AsyncStorage.getItem("akuntra_poultry_workflow_open")
+        .then((saved) => {
+          if (saved === "0" || saved === "false") setWorkflowOpen(false);
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  const toggleWorkflowOpen = React.useCallback(() => {
+    setWorkflowOpen((prev) => {
+      const next = !prev;
+      const val = next ? "1" : "0";
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("akuntra_poultry_workflow_open", val);
+        } catch {
+          // ignore
+        }
+      } else {
+        AsyncStorage.setItem("akuntra_poultry_workflow_open", val).catch(() => {});
+      }
+      return next;
+    });
+  }, []);
 
   // Dialog states
   const [setupOpen, setSetupOpen] = React.useState(false);
@@ -200,6 +241,7 @@ export function PoultryDashboardScreen() {
     const q = batchQuery.trim().toLowerCase();
     return batches.filter((b) => {
       if (batchStatusFilter !== "ALL" && b.status !== batchStatusFilter) return false;
+      if (batchDateFilter && String(b.intakeDate).slice(0, 10) !== batchDateFilter) return false;
       if (!q) return true;
       return (
         b.batchCode.toLowerCase().includes(q) ||
@@ -207,7 +249,7 @@ export function PoultryDashboardScreen() {
         String(b.strainType ?? "").toLowerCase().includes(q)
       );
     });
-  }, [batchQuery, batchStatusFilter, batches]);
+  }, [batchDateFilter, batchQuery, batchStatusFilter, batches]);
   const totalLiveBirds = activeBatches.reduce((s, b) => s + Number(b.livePopulation || 0), 0);
   const totalDailyAmort = activeBatches.reduce((s, b) => s + Number(b.dailyAmortAmount || 0), 0);
   const eggAIkat = Number(inventory?.eggs?.find((e) => e.gradeType === "GRADE_A")?.qtyIkat ?? 0);
@@ -442,32 +484,47 @@ export function PoultryDashboardScreen() {
       <Panel
         title="Mau Kerjakan Apa Hari Ini?"
         subtitle="Ikuti urutan 1 sampai 4 untuk kegiatan harian kandang dan gudang."
+        pad={workflowOpen}
+        right={
+          <Button
+            size="sm"
+            variant="ghost"
+            accessibilityLabel={workflowOpen ? "Tutup panduan harian" : "Buka panduan harian"}
+            onPress={toggleWorkflowOpen}
+            className="h-8 px-2"
+          >
+            {workflowOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            <Text className="text-xs">{workflowOpen ? "Tutup" : "Buka"}</Text>
+          </Button>
+        }
       >
-        <View className={isMobile ? "gap-2.5" : "flex-row flex-wrap gap-3"}>
-          {dailyWorkflowCards.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <Pressable
-                key={item.step}
-                onPress={() => router.push(item.route as any)}
-                className={
-                  isMobile
-                    ? "w-full rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
-                    : "min-w-[210px] flex-1 rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
-                }
-              >
-                <View className="flex-row items-center justify-between">
-                  <View className="size-6 rounded-full bg-primary items-center justify-center">
-                    <Text className="text-xs font-bold text-white">{item.step}</Text>
+        {workflowOpen ? (
+          <View className={isMobile ? "gap-2.5" : "flex-row flex-wrap gap-3"}>
+            {dailyWorkflowCards.map((item) => {
+              const IconComp = item.icon;
+              return (
+                <Pressable
+                  key={item.step}
+                  onPress={() => router.push(item.route as any)}
+                  className={
+                    isMobile
+                      ? "w-full rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
+                      : "min-w-[210px] flex-1 rounded-xl border border-border/80 bg-background/60 p-3 gap-1.5"
+                  }
+                >
+                  <View className="flex-row items-center justify-between">
+                    <View className="size-6 rounded-full bg-primary items-center justify-center">
+                      <Text className="text-xs font-bold text-white">{item.step}</Text>
+                    </View>
+                    <IconComp size={16} color="#01A481" />
                   </View>
-                  <IconComp size={16} color="#01A481" />
-                </View>
-                <Text className="text-sm font-semibold text-foreground">{item.title}</Text>
-                <Text className="text-xs text-muted-foreground leading-4">{item.desc}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                  <Text className="text-sm font-semibold text-foreground">{item.title}</Text>
+                  <Text className="text-xs text-muted-foreground leading-4">{item.desc}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
       </Panel>
 
       {/* Ringkasan Kondisi Kandang & Gudang */}
@@ -525,6 +582,18 @@ export function PoultryDashboardScreen() {
                 setBatchQuery(v);
                 setBatchPage(1);
               }}
+            />
+          </View>
+          <View className="w-full sm:w-44">
+            <DatePicker
+              value={batchDateFilter}
+              onChange={(v) => {
+                setBatchDateFilter(v);
+                setBatchPage(1);
+              }}
+              placeholder="Filter tgl masuk"
+              clearable
+              className="h-9"
             />
           </View>
           <View className="flex-row flex-wrap gap-1.5">
@@ -784,12 +853,11 @@ export function PoultryDashboardScreen() {
                     </View>
                   </FormField>
 
-                  <FormField label="Tanggal Ayam Masuk (Format: TTTT-BB-HH)">
-                    <Input
-                      className="h-10 text-sm"
-                      placeholder="2026-01-01"
+                  <FormField label="Tanggal Ayam Masuk">
+                    <DatePicker
                       value={intakeDate}
-                      onChangeText={setIntakeDate}
+                      onChange={setIntakeDate}
+                      placeholder="Pilih tanggal ayam masuk"
                     />
                   </FormField>
                 </View>
@@ -1158,10 +1226,10 @@ export function PoultryDashboardScreen() {
             <View className="flex-row flex-wrap gap-3">
               <View className="flex-1 min-w-[160px]">
                 <FormField label="Tanggal Kejadian">
-                  <Input
-                    className="h-10 text-sm"
+                  <DatePicker
                     value={depDate}
-                    onChangeText={setDepDate}
+                    onChange={setDepDate}
+                    placeholder="Pilih tanggal kejadian"
                   />
                 </FormField>
               </View>

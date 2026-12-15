@@ -10,6 +10,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { DatePicker } from "@/components/akuntra/dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -64,7 +65,13 @@ export function PoultrySortingScreen() {
   const [pendingPageSize, setPendingPageSize] = React.useState(5);
   const [sortPage, setSortPage] = React.useState(1);
   const [sortPageSize, setSortPageSize] = React.useState(5);
+  const [sortDateFilter, setSortDateFilter] = React.useState("");
   const [detailSorting, setDetailSorting] = React.useState<LpWarehouseSorting | null>(null);
+
+  const filteredSortings = React.useMemo(() => {
+    if (!sortDateFilter) return sortings;
+    return sortings.filter((s) => String(s.sortingDate).slice(0, 10) === sortDateFilter);
+  }, [sortDateFilter, sortings]);
 
   const [kgPerIkat, setKgPerIkat] = React.useState("15");
   const [gradeAIkat, setGradeAIkat] = React.useState("0");
@@ -412,16 +419,30 @@ export function PoultrySortingScreen() {
       {/* Riwayat Timbangan Terakhir */}
       <Panel
         title="Riwayat Timbangan Terakhir"
-        subtitle={`${sortings.length} kali timbangan tercatat`}
+        subtitle={`${filteredSortings.length} kali timbangan tercatat`}
+        right={
+          <View className="w-44">
+            <DatePicker
+              value={sortDateFilter}
+              onChange={(v) => {
+                setSortDateFilter(v);
+                setSortPage(1);
+              }}
+              placeholder="Filter tanggal"
+              clearable
+              className="h-9"
+            />
+          </View>
+        }
       >
-        {sortings.length === 0 ? (
+        {filteredSortings.length === 0 ? (
           <EmptyState
-            title="Belum ada riwayat timbangan"
-            text="Hasil timbangan yang sudah dikunci akan muncul di sini."
+            title={sortDateFilter ? "Tidak ada timbangan pada tanggal ini" : "Belum ada riwayat timbangan"}
+            text={sortDateFilter ? "Coba pilih tanggal lain atau hapus filter tanggal." : "Hasil timbangan yang sudah dikunci akan muncul di sini."}
           />
         ) : (
           <View className="gap-2.5">
-            {sortings
+            {filteredSortings
               .slice((sortPage - 1) * sortPageSize, sortPage * sortPageSize)
               .map((s) => (
               <Pressable
@@ -452,7 +473,7 @@ export function PoultrySortingScreen() {
               </Pressable>
             ))}
             <PoultryPagination
-              totalItems={sortings.length}
+              totalItems={filteredSortings.length}
               page={sortPage}
               pageSize={sortPageSize}
               onPageChange={setSortPage}

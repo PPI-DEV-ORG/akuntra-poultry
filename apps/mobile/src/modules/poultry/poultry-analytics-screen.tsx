@@ -1,5 +1,5 @@
 import * as React from "react";
-import { View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import {
   Activity,
@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   Egg,
+  Eye,
   Flag,
   Package,
   Scale,
@@ -22,6 +23,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { DatePicker } from "@/components/akuntra/dialogs";
 import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +41,7 @@ import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { number as fmtNum, rupiah } from "@/lib/format";
 import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
+import { PoultryPagination, SummaryRow } from "./poultry-ui";
 import { formatPhaseLabel, num, todayWibIsoClient } from "./poultry-utils";
 import type { LpBatch, LpBatchAnalytics } from "./types";
 
@@ -88,6 +91,10 @@ export function PoultryAnalyticsScreen() {
   const [settlementMode, setSettlementMode] = React.useState<"CASH" | "RECEIVABLE">("CASH");
   const [afkirNotes, setAfkirNotes] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [weekDateFilter, setWeekDateFilter] = React.useState("");
+  const [weekPage, setWeekPage] = React.useState(1);
+  const [weekPageSize, setWeekPageSize] = React.useState(10);
+  const [detailWeek, setDetailWeek] = React.useState<LpBatchAnalytics["weeklyRollup"][number] | null>(null);
 
   const loadBatchesAndAnalytics = React.useCallback(async () => {
     setLoading(true);
@@ -558,11 +565,11 @@ export function PoultryAnalyticsScreen() {
 
                       <View className="flex-col sm:flex-row gap-2.5">
                         <View className="flex-1">
-                          <FormField label="Tanggal Afkir (TTTT-BB-HH)" required>
-                            <Input
-                              className="h-10 text-sm"
+                          <FormField label="Tanggal Afkir" required>
+                            <DatePicker
                               value={disposalDate}
-                              onChangeText={setDisposalDate}
+                              onChange={setDisposalDate}
+                              placeholder="Pilih tanggal afkir"
                             />
                           </FormField>
                         </View>
@@ -707,46 +714,92 @@ export function PoultryAnalyticsScreen() {
           <Panel
             title="Rekap Performa Mingguan (W13–W110)"
             subtitle={`${analytics.weeklyRollup.length} minggu tercatat`}
+            right={
+              <View className="w-44">
+                <DatePicker
+                  value={weekDateFilter}
+                  onChange={(v) => {
+                    setWeekDateFilter(v);
+                    setWeekPage(1);
+                  }}
+                  placeholder="Cari tgl minggu"
+                  clearable
+                  className="h-9"
+                />
+              </View>
+            }
           >
-            {analytics.weeklyRollup.length === 0 ? (
-              <EmptyState
-                title="Belum ada data mingguan"
-                text="Catat laporan harian kandang & timbang sortir gudang untuk melihat tren mingguan."
-              />
-            ) : (
-              <View className="gap-2">
-                {analytics.weeklyRollup.map((w) => (
-                  <View
-                    key={w.week}
-                    className="rounded-xl border border-border/70 bg-background/50 p-3 flex-col sm:flex-row sm:items-center justify-between gap-2"
-                  >
-                    <View className="min-w-0 flex-1">
-                      <View className="flex-row flex-wrap items-center gap-2">
-                        <Text className="text-sm font-bold text-foreground">W{w.week}</Text>
-                        <Text className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
-                          {formatPhaseLabel(w.phase)}
+            {(() => {
+              const filteredWeekly = !weekDateFilter
+                ? analytics.weeklyRollup
+                : analytics.weeklyRollup.filter((w) => {
+                    const intakeIso = String(analytics.batch.intakeDate).slice(0, 10);
+                    const diffDays = Math.floor(
+                      (Date.parse(`${weekDateFilter}T00:00:00Z`) -
+                        Date.parse(`${intakeIso}T00:00:00Z`)) /
+                        86_400_000,
+                    );
+                    if (diffDays < 0) return false;
+                    const targetWeek = analytics.batch.weekIntake + Math.floor(diffDays / 7);
+                    return w.week === targetWeek;
+                  });
+              if (filteredWeekly.length === 0) {
+                return (
+                  <EmptyState
+                    title={weekDateFilter ? "Tidak ada data minggu pada tanggal tersebut" : "Belum ada data mingguan"}
+                    text={weekDateFilter ? "Coba pilih tanggal lain atau hapus filter tanggal." : "Catat laporan harian kandang & timbang sortir gudang untuk melihat tren mingguan."}
+                  />
+                );
+              }
+              return (
+                <View className="gap-2">
+                  {filteredWeekly
+                    .slice((weekPage - 1) * weekPageSize, weekPage * weekPageSize)
+                    .map((w) => (
+                    <Pressable
+                      key={w.week}
+                      onPress={() => setDetailWeek(w)}
+                      className="rounded-xl border border-border/70 bg-background/50 p-3 flex-col sm:flex-row sm:items-center justify-between gap-2 active:bg-muted/40"
+                    >
+                      <View className="min-w-0 flex-1">
+                        <View className="flex-row flex-wrap items-center gap-2">
+                          <Text className="text-sm font-bold text-foreground">W{w.week}</Text>
+                          <Text className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                            {formatPhaseLabel(w.phase)}
+                          </Text>
+                        </View>
+                        <Text className="text-xs text-muted-foreground mt-0.5">
+                          Pop: {fmtNum(w.endPopulation)} · Mati: {w.mortality} · {w.daysLogged} hr
                         </Text>
                       </View>
-                      <Text className="text-xs text-muted-foreground mt-0.5">
-                        Pop: {fmtNum(w.endPopulation)} · Mati: {w.mortality} · {w.daysLogged} hr
-                      </Text>
-                    </View>
-                    <View className="flex-row flex-wrap gap-3">
-                      <Text className="text-xs text-foreground">HDP: {w.avgHdpPct.toFixed(1)}%</Text>
-                      <Text className="text-xs text-foreground">
-                        Telur: {w.eggWeightKg.toFixed(1)} Kg
-                      </Text>
-                      <Text className="text-xs text-foreground">FCR: {w.fcr.toFixed(2)}</Text>
-                      {canSeePrice && w.hppPerKg ? (
-                        <Text className="text-xs font-semibold text-primary">
-                          HPP: {rupiah(w.hppPerKg)}/Kg
+                      <View className="flex-row flex-wrap items-center gap-3">
+                        <Text className="text-xs text-foreground">HDP: {w.avgHdpPct.toFixed(1)}%</Text>
+                        <Text className="text-xs text-foreground">
+                          Telur: {w.eggWeightKg.toFixed(1)} Kg
                         </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
+                        <Text className="text-xs text-foreground">FCR: {w.fcr.toFixed(2)}</Text>
+                        {canSeePrice && w.hppPerKg ? (
+                          <Text className="text-xs font-semibold text-primary">
+                            HPP: {rupiah(w.hppPerKg)}/Kg
+                          </Text>
+                        ) : null}
+                        <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">
+                          <Eye size={12} color="#64748B" />
+                          <Text className="text-[11px] font-medium text-muted-foreground">Detail</Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  ))}
+                  <PoultryPagination
+                    totalItems={filteredWeekly.length}
+                    page={weekPage}
+                    pageSize={weekPageSize}
+                    onPageChange={setWeekPage}
+                    onPageSizeChange={setWeekPageSize}
+                  />
+                </View>
+              );
+            })()}
           </Panel>
         </>
       ) : null}
@@ -798,6 +851,83 @@ export function PoultryAnalyticsScreen() {
               onPress={() => void handleCloseAfkir()}
             >
               <Text>{submitting ? "Memproses..." : "Ya, Tutup Siklus Sekarang"}</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Detail Performa Mingguan */}
+      <Dialog open={Boolean(detailWeek)} onOpenChange={(o) => !o && setDetailWeek(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              Detail Performa Minggu {detailWeek?.week ?? ""} — {analytics?.batch.batchCode ?? ""}
+            </DialogTitle>
+            <DialogDescription>
+              {detailWeek ? `${formatPhaseLabel(detailWeek.phase)} • ${detailWeek.daysLogged} hari tercatat` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {detailWeek ? (
+            <ScrollView className="max-h-[65vh]">
+              <View className="gap-1 py-1">
+                <SummaryRow
+                  label="Populasi Akhir Minggu"
+                  value={`${fmtNum(detailWeek.endPopulation)} ekor`}
+                  highlight
+                />
+                <SummaryRow
+                  label="Mortalitas (Mati)"
+                  value={`${fmtNum(detailWeek.mortality)} ekor`}
+                />
+                <SummaryRow
+                  label="Telur Utuh / Retak"
+                  value={`${fmtNum(detailWeek.goodEggs)} utuh · ${fmtNum(detailWeek.brokenEggs)} retak`}
+                />
+                <SummaryRow
+                  label="Total Berat Telur"
+                  value={`${detailWeek.eggWeightKg.toFixed(1)} Kg`}
+                  highlight
+                />
+                <SummaryRow
+                  label="Rata-rata Berat / Butir"
+                  value={`${detailWeek.gramPerEgg.toFixed(2)} gr/butir`}
+                />
+                <SummaryRow
+                  label="Rata-rata HDP%"
+                  value={`${detailWeek.avgHdpPct.toFixed(1)}%`}
+                />
+                <SummaryRow
+                  label="Total Pakan Terpakai"
+                  value={`${detailWeek.feedKg.toFixed(1)} Kg`}
+                />
+                <SummaryRow
+                  label="Feed Conversion Ratio (FCR)"
+                  value={detailWeek.fcr.toFixed(2)}
+                  highlight
+                />
+                {canSeePrice ? (
+                  <>
+                    <SummaryRow label="Biaya Pakan" value={rupiah(detailWeek.feedCost ?? 0)} />
+                    <SummaryRow label="Biaya Amortisasi" value={rupiah(detailWeek.amortCost ?? 0)} />
+                    <SummaryRow label="Biaya OVK / Vitamin" value={rupiah(detailWeek.ovkCost ?? 0)} />
+                    <SummaryRow
+                      label="Total Biaya Produksi"
+                      value={rupiah(detailWeek.totalProdCost ?? 0)}
+                      highlight
+                    />
+                    <SummaryRow
+                      label="Rata-rata HPP / Kg"
+                      value={detailWeek.hppPerKg ? `${rupiah(detailWeek.hppPerKg)} / Kg` : "-"}
+                      highlight
+                    />
+                  </>
+                ) : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setDetailWeek(null)}>
+              <Text>Tutup</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

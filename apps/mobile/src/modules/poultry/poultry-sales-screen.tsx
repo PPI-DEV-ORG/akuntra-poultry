@@ -9,6 +9,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
+import { DatePicker } from "@/components/akuntra/dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -70,8 +71,20 @@ export function PoultrySalesScreen() {
   const [poPageSize, setPoPageSize] = React.useState(5);
   const [dnPage, setDnPage] = React.useState(1);
   const [dnPageSize, setDnPageSize] = React.useState(5);
+  const [poDateFilter, setPoDateFilter] = React.useState("");
+  const [dnDateFilter, setDnDateFilter] = React.useState("");
   const [detailPo, setDetailPo] = React.useState<LpSalesOrder | null>(null);
   const [detailDn, setDetailDn] = React.useState<LpDeliveryNote | null>(null);
+
+  const filteredOrders = React.useMemo(() => {
+    if (!poDateFilter) return orders;
+    return orders.filter((po) => String(po.poDate).slice(0, 10) === poDateFilter);
+  }, [orders, poDateFilter]);
+
+  const filteredDeliveries = React.useMemo(() => {
+    if (!dnDateFilter) return deliveries;
+    return deliveries.filter((dn) => String(dn.sjDate).slice(0, 10) === dnDateFilter);
+  }, [deliveries, dnDateFilter]);
   const [customers, setCustomers] = React.useState<{ id: number; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
 
@@ -266,17 +279,31 @@ export function PoultrySalesScreen() {
       {/* Daftar Pesanan Pembeli (PO) */}
       <Panel
         title="Daftar Pesanan Pembeli (PO)"
-        subtitle={`${orders.length} pesanan tercatat`}
+        subtitle={`${filteredOrders.length} pesanan tercatat`}
         icon={ShoppingBag}
+        right={
+          <View className="w-44">
+            <DatePicker
+              value={poDateFilter}
+              onChange={(v) => {
+                setPoDateFilter(v);
+                setPoPage(1);
+              }}
+              placeholder="Filter tgl pesan"
+              clearable
+              className="h-9"
+            />
+          </View>
+        }
       >
-        {orders.length === 0 ? (
+        {filteredOrders.length === 0 ? (
           <EmptyState
-            title="Belum ada pesanan pembeli"
-            text="Tekan tombol hijau 'Buat Pesanan Pembeli' di atas untuk mencatat kontrak pengambilan telur."
+            title={poDateFilter ? "Tidak ada PO pada tanggal ini" : "Belum ada pesanan pembeli"}
+            text={poDateFilter ? "Coba pilih tanggal lain atau hapus filter." : "Tekan tombol hijau 'Buat Pesanan Pembeli' di atas untuk mencatat kontrak pengambilan telur."}
           />
         ) : (
           <View className="gap-3">
-            {orders
+            {filteredOrders
               .slice((poPage - 1) * poPageSize, poPage * poPageSize)
               .map((po) => (
               <View
@@ -334,7 +361,7 @@ export function PoultrySalesScreen() {
               </View>
             ))}
             <PoultryPagination
-              totalItems={orders.length}
+              totalItems={filteredOrders.length}
               page={poPage}
               pageSize={poPageSize}
               onPageChange={setPoPage}
@@ -347,17 +374,31 @@ export function PoultrySalesScreen() {
       {/* Daftar Surat Jalan & Tagihan */}
       <Panel
         title="Riwayat Pengiriman (Surat Jalan) & Status Bayar"
-        subtitle={`${deliveries.length} pengiriman tercatat`}
+        subtitle={`${filteredDeliveries.length} pengiriman tercatat`}
         icon={Truck}
+        right={
+          <View className="w-44">
+            <DatePicker
+              value={dnDateFilter}
+              onChange={(v) => {
+                setDnDateFilter(v);
+                setDnPage(1);
+              }}
+              placeholder="Filter tgl kirim"
+              clearable
+              className="h-9"
+            />
+          </View>
+        }
       >
-        {deliveries.length === 0 ? (
+        {filteredDeliveries.length === 0 ? (
           <EmptyState
-            title="Belum ada pengiriman telur"
-            text="Tekan tombol 'Kirim Telur (Surat Jalan)' pada salah satu pesanan pembeli di atas."
+            title={dnDateFilter ? "Tidak ada pengiriman pada tanggal ini" : "Belum ada pengiriman telur"}
+            text={dnDateFilter ? "Coba pilih tanggal lain atau hapus filter." : "Tekan tombol 'Kirim Telur (Surat Jalan)' pada salah satu pesanan pembeli di atas."}
           />
         ) : (
           <View className="gap-2.5">
-            {deliveries
+            {filteredDeliveries
               .slice((dnPage - 1) * dnPageSize, dnPage * dnPageSize)
               .map((dn) => (
               <View
@@ -407,7 +448,7 @@ export function PoultrySalesScreen() {
               </View>
             ))}
             <PoultryPagination
-              totalItems={deliveries.length}
+              totalItems={filteredDeliveries.length}
               page={dnPage}
               pageSize={dnPageSize}
               onPageChange={setDnPage}
@@ -447,8 +488,12 @@ export function PoultrySalesScreen() {
 
                   <View className="flex-col sm:flex-row gap-3">
                     <View className="flex-1">
-                      <FormField label="Tanggal Pesan (TTTT-BB-HH)" required>
-                        <Input className="h-10 text-sm" value={poDate} onChangeText={setPoDate} />
+                      <FormField label="Tanggal Pesan" required>
+                        <DatePicker
+                          value={poDate}
+                          onChange={setPoDate}
+                          placeholder="Pilih tanggal pesan"
+                        />
                       </FormField>
                     </View>
                     <View className="flex-1">
@@ -621,8 +666,12 @@ export function PoultrySalesScreen() {
 
                   <View className="flex-col sm:flex-row gap-3">
                     <View className="flex-1">
-                      <FormField label="Tanggal Kirim (TTTT-BB-HH)" required>
-                        <Input className="h-10 text-sm" value={sjDate} onChangeText={setSjDate} />
+                      <FormField label="Tanggal Kirim" required>
+                        <DatePicker
+                          value={sjDate}
+                          onChange={setSjDate}
+                          placeholder="Pilih tanggal kirim"
+                        />
                       </FormField>
                     </View>
                     <View className="flex-1">
