@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
+import { Eye, Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
 import {
   EmptyState,
   FormField,
@@ -14,6 +14,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -69,6 +70,8 @@ export function PoultrySalesScreen() {
   const [poPageSize, setPoPageSize] = React.useState(5);
   const [dnPage, setDnPage] = React.useState(1);
   const [dnPageSize, setDnPageSize] = React.useState(5);
+  const [detailPo, setDetailPo] = React.useState<LpSalesOrder | null>(null);
+  const [detailDn, setDetailDn] = React.useState<LpDeliveryNote | null>(null);
   const [customers, setCustomers] = React.useState<{ id: number; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
 
@@ -302,12 +305,18 @@ export function PoultrySalesScreen() {
                     </Text>
                   </View>
 
-                  {canCreateSj && (po.status === "OPEN" || po.status === "PARTIAL") && !po.isExpired ? (
-                    <Button size="sm" onPress={() => openSjWizard(po)}>
-                      <Truck size={14} className="text-foreground" />
-                      <Text>Kirim Telur (Surat Jalan)</Text>
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <Button size="sm" variant="outline" onPress={() => setDetailPo(po)}>
+                      <Eye size={14} className="text-foreground" />
+                      <Text>Detail</Text>
                     </Button>
-                  ) : null}
+                    {canCreateSj && (po.status === "OPEN" || po.status === "PARTIAL") && !po.isExpired ? (
+                      <Button size="sm" onPress={() => openSjWizard(po)}>
+                        <Truck size={14} className="text-foreground" />
+                        <Text>Kirim Telur (Surat Jalan)</Text>
+                      </Button>
+                    ) : null}
+                  </View>
                 </View>
 
                 <View className="flex-row flex-wrap gap-4 border-t border-border/60 pt-2.5">
@@ -379,16 +388,22 @@ export function PoultrySalesScreen() {
                       : ""}
                   </Text>
                 </View>
-                {dn.invoiceOut ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onPress={() => router.push("/invoices" as any)}
-                  >
-                    <Receipt size={14} className="text-foreground" />
-                    <Text>Lihat Faktur</Text>
+                <View className="flex-row flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" onPress={() => setDetailDn(dn)}>
+                    <Eye size={14} className="text-foreground" />
+                    <Text>Detail</Text>
                   </Button>
-                ) : null}
+                  {dn.invoiceOut ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => router.push("/invoices" as any)}
+                    >
+                      <Receipt size={14} className="text-foreground" />
+                      <Text>Lihat Faktur</Text>
+                    </Button>
+                  ) : null}
+                </View>
               </View>
             ))}
             <PoultryPagination
@@ -671,6 +686,116 @@ export function PoultrySalesScreen() {
               />
             </View>
           </ScrollView>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Detail Pesanan Pembeli (PO) */}
+      <Dialog open={Boolean(detailPo)} onOpenChange={(o) => !o && setDetailPo(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Detail Pesanan Pembeli — {detailPo?.poNumber}</DialogTitle>
+            <DialogDescription>{detailPo?.customer?.name ?? "-"}</DialogDescription>
+          </DialogHeader>
+          {detailPo ? (
+            <ScrollView className="max-h-[65vh]">
+              <View className="gap-1 py-1">
+                <SummaryRow label="Status PO" value={detailPo.status} highlight />
+                <SummaryRow label="Tanggal Pesanan" value={tanggal(detailPo.poDate)} />
+                <SummaryRow
+                  label="Batas Waktu Ambil"
+                  value={`${tanggal(detailPo.maxPickupDate)} (maks ${detailPo.pickupWindowDays} hari)`}
+                />
+                <SummaryRow
+                  label="Batas Pembayaran"
+                  value={`${detailPo.paymentTermDays} hari setelah Surat Jalan`}
+                />
+                <SummaryRow
+                  label="Grade A (Dikirim / Kontrak)"
+                  value={`${Number(detailPo.deliveredGradeAIkat).toFixed(2)} / ${Number(detailPo.contractedGradeAIkat).toFixed(2)} Ikat`}
+                  highlight
+                />
+                {canSeePrice && detailPo.priceGradeAPerKg ? (
+                  <SummaryRow
+                    label="Harga Kontrak Grade A"
+                    value={`${rupiah(detailPo.priceGradeAPerKg)} / Kg`}
+                  />
+                ) : null}
+                <SummaryRow
+                  label="Grade B (Dikirim / Kontrak)"
+                  value={`${Number(detailPo.deliveredGradeBIkat).toFixed(2)} / ${Number(detailPo.contractedGradeBIkat).toFixed(2)} Ikat`}
+                />
+                {canSeePrice && detailPo.priceGradeBPerKg ? (
+                  <SummaryRow
+                    label="Harga Kontrak Grade B"
+                    value={`${rupiah(detailPo.priceGradeBPerKg)} / Kg`}
+                  />
+                ) : null}
+                {detailPo.notes ? <SummaryRow label="Catatan" value={detailPo.notes} /> : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setDetailPo(null)}>
+              <Text>Tutup</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Detail Surat Jalan (SJ) */}
+      <Dialog open={Boolean(detailDn)} onOpenChange={(o) => !o && setDetailDn(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Detail Surat Jalan — {detailDn?.sjNumber}</DialogTitle>
+            <DialogDescription>
+              {detailDn ? `${detailDn.salesOrder?.customer?.name ?? "-"} · PO ${detailDn.salesOrder?.poNumber ?? "-"}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {detailDn ? (
+            <ScrollView className="max-h-[65vh]">
+              <View className="gap-1 py-1">
+                <SummaryRow label="Status Pembayaran" value={detailDn.arStatus} highlight />
+                <SummaryRow
+                  label="Gudang Pengirim"
+                  value={detailDn.warehouse?.name ?? `Gudang #${detailDn.warehouseId}`}
+                />
+                <SummaryRow label="Tanggal Kirim" value={tanggal(detailDn.sjDate)} />
+                <SummaryRow label="Jatuh Tempo Bayar" value={tanggal(detailDn.dueDate)} highlight />
+                <SummaryRow
+                  label="Jenis & Jumlah Telur"
+                  value={`${detailDn.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} · ${Number(detailDn.qtyIkat).toFixed(2)} Ikat (${Number(detailDn.qtyKg).toFixed(1)} Kg)`}
+                  highlight
+                />
+                {canSeePrice ? (
+                  <>
+                    <SummaryRow
+                      label="Harga Jual / Kg"
+                      value={rupiah(detailDn.unitPriceKg ?? 0)}
+                    />
+                    <SummaryRow
+                      label="Total Tagihan (PPN 0%)"
+                      value={rupiah(detailDn.totalInvoiceAmount ?? 0)}
+                      highlight
+                    />
+                    {detailDn.cogsAmount !== undefined ? (
+                      <SummaryRow label="HPP Penjualan" value={rupiah(detailDn.cogsAmount)} />
+                    ) : null}
+                    {detailDn.grossProfit !== undefined ? (
+                      <SummaryRow label="Laba Kotor" value={rupiah(detailDn.grossProfit)} />
+                    ) : null}
+                  </>
+                ) : null}
+                {detailDn.invoiceOut?.number ? (
+                  <SummaryRow label="Nomor Faktur" value={detailDn.invoiceOut.number} />
+                ) : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setDetailDn(null)}>
+              <Text>Tutup</Text>
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </View>

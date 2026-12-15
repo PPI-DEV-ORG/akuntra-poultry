@@ -10,6 +10,7 @@ import {
   ChevronUp,
   ClipboardList,
   Egg,
+  Eye,
   Package,
   Plus,
   Scale,
@@ -102,6 +103,7 @@ export function PoultryDashboardScreen() {
   const [coaOpen, setCoaOpen] = React.useState(false);
   const [scheduleBatch, setScheduleBatch] = React.useState<LpBatch | null>(null);
   const [depletionBatch, setDepletionBatch] = React.useState<LpBatch | null>(null);
+  const [detailBatch, setDetailBatch] = React.useState<LpBatch | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
   // Form Setup Batch W13
@@ -588,6 +590,16 @@ export function PoultryDashboardScreen() {
                       {b.coopName}
                       {b.strainType ? ` • Jenis ${b.strainType}` : ""} • Masuk {tanggal(b.intakeDate)}
                     </Text>
+                  </View>
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => setDetailBatch(b)}
+                    >
+                      <Eye size={14} />
+                      <Text>Detail</Text>
+                    </Button>
                   </View>
                 </View>
 
@@ -1207,6 +1219,82 @@ export function PoultryDashboardScreen() {
             </Button>
             <Button size="sm" disabled={submitting} onPress={() => void handleRecordDepletion()}>
               <Text>{submitting ? "Menyimpan..." : "Simpan Kejadian"}</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Detail Kelompok Ayam */}
+      <Dialog open={Boolean(detailBatch)} onOpenChange={(o) => !o && setDetailBatch(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Detail Kelompok Ayam — {detailBatch?.batchCode}</DialogTitle>
+            <DialogDescription>
+              {detailBatch ? `${detailBatch.coopName} • ${detailBatch.strainType || "Layer"}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {detailBatch ? (
+            <ScrollView className="max-h-[65vh]">
+              <View className="gap-1 py-1">
+                <SummaryRow label="Status Siklus" value={detailBatch.status} highlight />
+                <SummaryRow
+                  label="Umur & Fase Saat Ini"
+                  value={`Minggu ${detailBatch.currentAgeWeeks ?? detailBatch.weekIntake} (${formatPhaseLabel(detailBatch.currentCyclePhase ?? "PEMBESARAN")})`}
+                />
+                <SummaryRow label="Tanggal Masuk" value={tanggal(detailBatch.intakeDate)} />
+                <SummaryRow
+                  label="Gudang Terkait"
+                  value={detailBatch.warehouse?.name ?? `Gudang #${detailBatch.warehouseId}`}
+                />
+                {detailBatch.supplier?.name ? (
+                  <SummaryRow label="Supplier Pullet" value={detailBatch.supplier.name} />
+                ) : null}
+                <SummaryRow
+                  label="Populasi Awal / Hidup"
+                  value={`${fmtNum(detailBatch.livePopulation)} / ${fmtNum(detailBatch.initPopulation)} ekor`}
+                  highlight
+                />
+                <SummaryRow
+                  label="Jadwal Minggu"
+                  value={`Masuk W${detailBatch.weekIntake} • Adaptasi W${detailBatch.weekAdaptStart}–W${detailBatch.weekAdaptEnd} • Puncak W${detailBatch.weekPeakStart}–W${detailBatch.weekPeakEnd} (${detailBatch.productiveDays} hari)`}
+                />
+                {canSeePrice ? (
+                  <>
+                    <SummaryRow
+                      label="Harga Beli per Ekor"
+                      value={rupiah(detailBatch.pulletUnitCost ?? 0)}
+                    />
+                    <SummaryRow
+                      label="Total Modal Beli Ayam"
+                      value={rupiah(detailBatch.totalPulletCost ?? 0)}
+                      highlight
+                    />
+                    <SummaryRow
+                      label="Estimasi Sisa & Nilai Afkir"
+                      value={`${fmtNum(detailBatch.estSalvageBirds)} ekor (${rupiah(detailBatch.estSalvageValue ?? 0)})`}
+                    />
+                    <SummaryRow
+                      label="Amortisasi Harian"
+                      value={`${rupiah(detailBatch.dailyAmortAmount ?? 0)} / hari`}
+                    />
+                    <SummaryRow
+                      label="Sudah Disusutkan"
+                      value={rupiah(detailBatch.accumulatedAmort ?? 0)}
+                    />
+                    <SummaryRow
+                      label="Sisa Nilai Buku Aset"
+                      value={rupiah(detailBatch.remainingBookValue ?? 0)}
+                      highlight
+                    />
+                  </>
+                ) : null}
+                {detailBatch.notes ? <SummaryRow label="Catatan" value={detailBatch.notes} /> : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setDetailBatch(null)}>
+              <Text>Tutup</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

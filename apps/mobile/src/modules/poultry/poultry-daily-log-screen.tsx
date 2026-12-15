@@ -1,9 +1,10 @@
 import * as React from "react";
-import { AppState, Platform, Pressable, View } from "react-native";
+import { AppState, Platform, Pressable, ScrollView, View } from "react-native";
 import {
   AlertTriangle,
   CheckSquare,
   CloudOff,
+  Eye,
   Plus,
   RefreshCw,
   Square,
@@ -19,9 +20,18 @@ import {
 } from "@/components/akuntra/basics";
 import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
-import { number as fmtNum, tanggal } from "@/lib/format";
+import { hasUserPermission } from "@/constants/modules";
+import { number as fmtNum, rupiah, tanggal } from "@/lib/format";
 import { isNetworkError, poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import {
@@ -72,7 +82,7 @@ const DAILY_STEPS: WizardStepDef[] = [
 ];
 
 export function PoultryDailyLogScreen() {
-  const { toast } = useApp();
+  const { user, toast } = useApp();
   const [step, setStep] = React.useState(0);
   const [batches, setBatches] = React.useState<LpBatch[]>([]);
   const [selectedBatchId, setSelectedBatchId] = React.useState<number | null>(null);
@@ -84,6 +94,8 @@ export function PoultryDailyLogScreen() {
   const [usingOfflineCache, setUsingOfflineCache] = React.useState(false);
   const [syncing, setSyncing] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [detailLog, setDetailLog] = React.useState<LpDailyFarmLog | null>(null);
+  const canSeePrice = hasUserPermission(user, "poultry-batches", "P");
 
   // Form Harian Kandang
   const [logDate, setLogDate] = React.useState(todayWibIsoClient());
@@ -919,20 +931,27 @@ export function PoultryDailyLogScreen() {
             {logs
               .slice((logPage - 1) * logPageSize, logPage * logPageSize)
               .map((l) => (
-              <View
+              <Pressable
                 key={l.id}
-                className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2"
+                onPress={() => setDetailLog(l)}
+                className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2 active:bg-muted/40"
               >
                 <View className="min-w-0 flex-1">
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <Text className="text-base font-bold text-foreground">{tanggal(l.logDate)}</Text>
-                    <StatusBadge status={l.status} />
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <View className="flex-row flex-wrap items-center gap-2">
+                      <Text className="text-base font-bold text-foreground">{tanggal(l.logDate)}</Text>
+                      <StatusBadge status={l.status} />
+                    </View>
+                    <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">
+                      <Eye size={12} color="#64748B" />
+                      <Text className="text-[11px] font-medium text-muted-foreground">Detail</Text>
+                    </View>
                   </View>
                   <Text className="text-sm text-muted-foreground mt-1">
-                    Telur: {fmtNum(l.totalGoodEggs)} butir • Pakan: {fmtNum(Number(l.totalFeedKg))} Kg • Mati: {l.mortalityCount} ekor
+                    Telur: {fmtNum(l.totalGoodEggs)} butir ({l.totalTrays} Tray + {l.remainderEggs}) • Pakan: {fmtNum(Number(l.totalFeedKg))} Kg • Mati: {l.mortalityCount} ekor
                   </Text>
                 </View>
-              </View>
+              </Pressable>
             ))}
             <PoultryPagination
               totalItems={logs.length}
@@ -944,6 +963,116 @@ export function PoultryDailyLogScreen() {
           </View>
         )}
       </Panel>
+
+      {/* Dialog Detail Laporan Harian Kandang */}
+      <Dialog open={Boolean(detailLog)} onOpenChange={(o) => !o && setDetailLog(null)}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              Detail Laporan Kandang — {detailLog ? tanggal(detailLog.logDate) : ""}
+            </DialogTitle>
+            <DialogDescription>
+              {detailLog
+                ? `${detailLog.batch?.coopName ?? selectedBatch?.coopName ?? "-"} · Umur ${detailLog.ageWeeks} Minggu · Status ${detailLog.status}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {detailLog ? (
+            <ScrollView className="max-h-[68vh]">
+              <View className="gap-3 py-1">
+                <View className="gap-1">
+                  <SummaryRow
+                    label="Panen Pagi (10:00)"
+                    value={`${fmtNum(detailLog.s1GoodEggs)} utuh · ${fmtNum(detailLog.s1BrokenEggs)} retak`}
+                  />
+                  <SummaryRow
+                    label="Panen Sore (16:00)"
+                    value={`${fmtNum(detailLog.s2GoodEggs)} utuh · ${fmtNum(detailLog.s2BrokenEggs)} retak`}
+                  />
+                  <SummaryRow
+                    label="Total Telur Utuh"
+                    value={`${fmtNum(detailLog.totalGoodEggs)} butir (${detailLog.totalTrays} Tray + ${detailLog.remainderEggs} btr)`}
+                    highlight
+                  />
+                  <SummaryRow
+                    label="Persentase Bertelur (HDP)"
+                    value={`${Number(detailLog.hdpPct).toFixed(1)}%`}
+                  />
+                  <SummaryRow
+                    label="Populasi Awal / Akhir"
+                    value={`${fmtNum(detailLog.livePopulationStart)} → ${fmtNum(detailLog.livePopulationEnd)} ekor`}
+                  />
+                  <SummaryRow
+                    label="Ayam Mati / Afkir / Sakit"
+                    value={`Mati ${detailLog.mortalityCount} · Afkir ${detailLog.cullCount} · Sakit ${detailLog.sickCount} ekor`}
+                  />
+                  {detailLog.mortalityReason ? (
+                    <SummaryRow label="Alasan / Keterangan Mati" value={detailLog.mortalityReason} />
+                  ) : null}
+                  <SummaryRow
+                    label="Total Pakan Diberikan"
+                    value={`${fmtNum(Number(detailLog.totalFeedKg))} Kg (${Number(detailLog.feedGramPerBird).toFixed(1)} gr/ekor)`}
+                    highlight
+                  />
+                  {canSeePrice && Number(detailLog.ovkCost ?? 0) > 0 ? (
+                    <SummaryRow label="Biaya OVK / Vitamin" value={rupiah(detailLog.ovkCost ?? 0)} />
+                  ) : null}
+                  {detailLog.ovkNotes ? (
+                    <SummaryRow label="Nama Obat / Vitamin" value={detailLog.ovkNotes} />
+                  ) : null}
+                  {detailLog.notes ? <SummaryRow label="Catatan" value={detailLog.notes} /> : null}
+                </View>
+
+                <View className="rounded-xl border border-border/70 bg-muted/30 p-3 gap-2">
+                  <Text className="text-xs font-bold uppercase text-foreground">
+                    Jadwal & Takaran Pakan ({detailLog.feedItems?.length ?? 0} sesi)
+                  </Text>
+                  {detailLog.feedItems && detailLog.feedItems.length > 0 ? (
+                    detailLog.feedItems.map((fi, idx) => (
+                      <View
+                        key={fi.id ?? idx}
+                        className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-1.5"
+                      >
+                        <Text className="text-xs font-medium text-foreground">
+                          {fi.session === "PAGI" || fi.session === "S1" ? "Pagi" : "Sore"}
+                          {fi.fedAtTime ? ` (${fi.fedAtTime})` : ""} ·{" "}
+                          {fi.product?.name ?? `Pakan #${fi.productId}`}
+                        </Text>
+                        <Text className="text-xs font-semibold text-primary">
+                          {Number(fi.inputQty)} {fi.inputUnit} ({fmtNum(Number(fi.qtyKg ?? 0))} Kg)
+                        </Text>
+                      </View>
+                    ))
+                  ) : (
+                    <Text className="text-xs text-muted-foreground">
+                      Pagi: {fmtNum(Number(detailLog.s1FeedKg))} Kg · Sore: {fmtNum(Number(detailLog.s2FeedKg))} Kg
+                    </Text>
+                  )}
+                </View>
+
+                {Array.isArray(detailLog.careChecklist) && detailLog.careChecklist.length > 0 ? (
+                  <View className="rounded-xl border border-border/70 bg-muted/30 p-3 gap-1.5">
+                    <Text className="text-xs font-bold uppercase text-foreground">
+                      Perawatan Kandang ({detailLog.careChecklist.filter((c) => c.done).length}/{detailLog.careChecklist.length} selesai)
+                    </Text>
+                    {detailLog.careChecklist.map((c) => (
+                      <Text key={c.key} className="text-xs text-foreground">
+                        {c.done ? "✓" : "○"} {c.label}
+                        {c.time ? ` (${c.time})` : ""}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setDetailLog(null)}>
+              <Text>Tutup</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </View>
   );
 }

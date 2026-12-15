@@ -80,7 +80,7 @@ export function PoultryBatchTableSelect({
       </Pressable>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="w-[95vw] sm:max-w-4xl z-[60]">
+        <DialogContent className="w-[95vw] sm:w-[92vw] md:w-[900px] lg:w-[1040px] max-w-6xl z-[60]">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
@@ -100,22 +100,25 @@ export function PoultryBatchTableSelect({
           </View>
 
           <View className="rounded-xl border border-border/80 overflow-hidden bg-card">
-            <View className="flex-row items-center bg-muted/50 border-b border-border/80 px-4 py-2.5 gap-4">
-              <Text className="flex-[1.3] min-w-[100px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <View className="flex-row items-center bg-muted/50 border-b border-border/80 px-4 py-2.5 gap-3 sm:gap-4">
+              <Text className="flex-[1.3] min-w-[95px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Kandang
               </Text>
-              <Text className="flex-[1.2] min-w-[110px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <Text className="flex-[1.2] min-w-[105px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Kode Batch
               </Text>
-              <Text className="w-32 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-center">
-                Umur / Status
+              <Text className="w-20 sm:w-24 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-center">
+                Umur
+              </Text>
+              <Text className="w-24 sm:w-28 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-center">
+                Status
               </Text>
               <Text className="hidden sm:flex w-28 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-right">
                 Ayam Hidup
               </Text>
             </View>
 
-            <ScrollView className="max-h-[400px]">
+            <ScrollView className="max-h-[460px]">
               {paged.length === 0 ? (
                 <View className="py-8 px-4 items-center">
                   <Text className="text-sm text-muted-foreground">
@@ -132,11 +135,11 @@ export function PoultryBatchTableSelect({
                         onSelect(b);
                         setOpen(false);
                       }}
-                      className={`flex-row items-center px-4 py-3 gap-4 ${
+                      className={`flex-row items-center px-4 py-3 gap-3 sm:gap-4 ${
                         idx > 0 ? "border-t border-border/50" : ""
                       } ${active ? "bg-primary/10" : "active:bg-muted/40"}`}
                     >
-                      <View className="flex-[1.3] min-w-[100px] flex-row items-center gap-2">
+                      <View className="flex-[1.3] min-w-[95px] flex-row items-center gap-2">
                         {active ? <Check size={15} color="#01A481" /> : null}
                         <Text
                           className={`text-sm flex-1 min-w-0 ${
@@ -147,7 +150,7 @@ export function PoultryBatchTableSelect({
                           {b.coopName}
                         </Text>
                       </View>
-                      <View className="flex-[1.2] min-w-[110px]">
+                      <View className="flex-[1.2] min-w-[105px]">
                         <Text
                           className={`text-sm ${
                             active ? "font-bold text-primary" : "font-semibold text-foreground"
@@ -162,10 +165,12 @@ export function PoultryBatchTableSelect({
                           </Text>
                         ) : null}
                       </View>
-                      <View className="w-32 items-center gap-1">
-                        <Text className="text-xs font-medium text-foreground">
+                      <View className="w-20 sm:w-24 items-center">
+                        <Text className="text-xs sm:text-sm font-medium text-foreground">
                           Mgg {b.currentAgeWeeks ?? b.weekIntake}
                         </Text>
+                      </View>
+                      <View className="w-24 sm:w-28 items-center">
                         <StatusBadge status={b.status} />
                       </View>
                       <Text className="hidden sm:flex w-28 text-sm font-semibold text-foreground text-right">
