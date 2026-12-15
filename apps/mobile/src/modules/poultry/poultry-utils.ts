@@ -76,3 +76,15 @@ export function num(v: string | number | undefined | null): number {
   const parsed = Number(String(v ?? "").replace(/,/g, ".").trim());
   return Number.isFinite(parsed) ? parsed : 0;
 }
+
+export const EGGS_PER_TRAY = 30;
+export const TRAYS_PER_IKAT = 8;
+export const EGGS_PER_IKAT = EGGS_PER_TRAY * TRAYS_PER_IKAT; // 240 butir/ikat (15 Kg)
+
+export function formatEggStockUnits(qtyIkat: number): { trays: number; butir: number } {
+  const safe = Math.max(0, Number(qtyIkat) || 0);
+  return {
+    trays: Math.round(safe * TRAYS_PER_IKAT),
+    butir: Math.round(safe * EGGS_PER_IKAT),
+  };
+}

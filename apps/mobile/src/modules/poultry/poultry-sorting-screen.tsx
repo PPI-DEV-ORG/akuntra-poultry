@@ -34,7 +34,7 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { num } from "./poultry-utils";
+import { formatEggStockUnits, num } from "./poultry-utils";
 import type { LpDailyFarmLog, LpInventorySnapshot, LpWarehouseSorting } from "./types";
 
 const SORTING_STEPS: WizardStepDef[] = [
@@ -190,7 +190,7 @@ export function PoultrySortingScreen() {
         <KpiCard
           label="Stok Telur Grade A"
           value={`${Number(eggA?.qtyIkat ?? 0).toFixed(2)} Ikat`}
-          hint={`${Number(eggA?.qtyKg ?? 0).toFixed(1)} Kg${
+          hint={`${Number(eggA?.qtyKg ?? 0).toFixed(1)} Kg (~${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).butir)} Btr)${
             canSeePrice && eggA?.movingAvgHppPerKg
               ? ` • Modal ${rupiah(eggA.movingAvgHppPerKg)}/Kg`
               : ""
@@ -201,7 +201,7 @@ export function PoultrySortingScreen() {
         <KpiCard
           label="Stok Telur Grade B"
           value={`${Number(eggB?.qtyIkat ?? 0).toFixed(2)} Ikat`}
-          hint={`${Number(eggB?.qtyKg ?? 0).toFixed(1)} Kg${
+          hint={`${Number(eggB?.qtyKg ?? 0).toFixed(1)} Kg (~${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).butir)} Btr)${
             canSeePrice && eggB?.movingAvgHppPerKg
               ? ` • Modal ${rupiah(eggB.movingAvgHppPerKg)}/Kg`
               : ""

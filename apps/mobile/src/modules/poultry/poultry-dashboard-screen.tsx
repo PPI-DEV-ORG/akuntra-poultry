@@ -55,6 +55,7 @@ import {
   type WizardStepDef,
 } from "./poultry-ui";
 import {
+  formatEggStockUnits,
   formatPhaseLabel,
   num,
   previewBatchAmortization,
@@ -539,7 +540,7 @@ export function PoultryDashboardScreen() {
         <KpiCard
           label="Stok Telur di Gudang"
           value={`${fmtNum(eggAIkat + eggBIkat)} Ikat`}
-          hint={`Grade A: ${fmtNum(eggAIkat)} • Grade B: ${fmtNum(eggBIkat)}`}
+          hint={`Grade A: ${fmtNum(eggAIkat)} • Grade B: ${fmtNum(eggBIkat)} (~${fmtNum(formatEggStockUnits(eggAIkat + eggBIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(eggAIkat + eggBIkat).butir)} Btr)`}
           icon={Package}
           tone="success"
         />

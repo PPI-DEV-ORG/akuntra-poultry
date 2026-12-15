@@ -1,9 +1,17 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
 import ExcelJS from "exceljs";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { round } from "../accounting/accounting.types.js";
 import { canSeeModulePrice } from "../common/utils/price-privacy.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
+import {
+  applyExcelLetterhead,
+  LINE_ARGB,
+  LetterheadService,
+  resolveThemeColors,
+  type ResolvedLetterhead,
+} from "../common/letterhead/letterhead.service.js";
+import { renderPdf } from "../common/pdf.js";
 import {
   calcCyclePhaseAndAgeWeeks,
   round2,
@@ -14,7 +22,39 @@ import {
 
 @Injectable()
 export class PoultryAnalyticsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly letterhead?: LetterheadService,
+  ) {}
+
+  private async resolveLetterheadSafe(): Promise<ResolvedLetterhead> {
+    if (this.letterhead) {
+      try {
+        return await this.letterhead.resolve();
+      } catch {
+        // fallback below
+      }
+    }
+    return {
+      companyName: "AKUNTRA ERP — LAYER POULTRY",
+      tagline: "Sistem Akuntansi & Operasional Peternakan (PSAK 69)",
+      address: "",
+      phone: "",
+      email: "",
+      website: "",
+      npwp: "",
+      city: "",
+      bankName: "",
+      bankAccount: "",
+      bankHolder: "",
+      signatoryName: "",
+      signatoryTitle: "",
+      poTerms: "",
+      accentColor: "#01A481",
+      letterheadImage: undefined,
+      logoImage: undefined,
+    };
+  }
 
   async getBatchAnalytics(batchId: number, user: RequestUser) {
     const batch = await this.prisma.main.lpBatch.findUnique({
@@ -384,7 +424,7 @@ export class PoultryAnalyticsService {
     };
   }
 
-  /** Export Excel 1 Siklus dengan rumus dinamis (SUM, AVERAGE) & format mata uang Rupiah (Rp). */
+  /** Export Excel 1 Siklus dengan kop resmi, styling tabel Akuntra, rumus dinamis (SUM, IF) & format Rupiah. */
   async exportBatchExcel(batchId: number, user: RequestUser): Promise<{ buffer: Buffer; fileName: string }> {
     const analytics = await this.getBatchAnalytics(batchId, user);
     const batch = await this.prisma.main.lpBatch.findUniqueOrThrow({
@@ -394,127 +434,218 @@ export class PoultryAnalyticsService {
         sortings: { orderBy: { sortingDate: "asc" } },
       },
     });
+    const lh = await this.resolveLetterheadSafe();
+    const { accentArgb, panelArgb } = resolveThemeColors(lh);
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = "Akuntra ERP — Layer Poultry (PSAK 69)";
+    wb.creator = lh.companyName || "Akuntra ERP — Layer Poultry (PSAK 69)";
     wb.created = new Date();
-    const rpFmt = '"Rp" #,##0';
+    const rpFmt = '"Rp "#,##0';
+    const thinBorder: Partial<ExcelJS.Borders> = {
+      top: { style: "thin", color: { argb: LINE_ARGB } },
+      bottom: { style: "thin", color: { argb: LINE_ARGB } },
+      left: { style: "thin", color: { argb: LINE_ARGB } },
+      right: { style: "thin", color: { argb: LINE_ARGB } },
+    };
+    const styleHeaderRow = (row: ExcelJS.Row, colCount: number) => {
+      row.height = 24;
+      for (let c = 1; c <= colCount; c += 1) {
+        const cell = row.getCell(c);
+        cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: accentArgb } };
+        cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+        cell.border = thinBorder;
+      }
+    };
+    const styleDataCell = (cell: ExcelJS.Cell, isEven: boolean, align: "left" | "center" | "right" = "left") => {
+      cell.font = { name: "Calibri", size: 10, color: { argb: "FF1B1F33" } };
+      if (isEven) {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+      }
+      cell.alignment = { vertical: "middle", horizontal: align };
+      cell.border = thinBorder;
+    };
 
     // Sheet 1: Ringkasan KPI
     const s1 = wb.addWorksheet("Ringkasan_KPI");
-    s1.columns = [
-      { header: "Parameter / KPI", key: "label", width: 34 },
-      { header: "Nilai", key: "value", width: 24 },
-      { header: "Keterangan", key: "note", width: 36 },
-    ];
-    s1.getRow(1).font = { bold: true };
+    applyExcelLetterhead(wb, s1, lh, 4);
+    s1.getColumn(1).width = 34;
+    s1.getColumn(2).width = 28;
+    s1.getColumn(3).width = 42;
+    s1.mergeCells("A6:C6");
+    const s1Title = s1.getCell("A6");
+    s1Title.value = `RINGKASAN KPI & PERFORMA SIKLUS — ${analytics.batch.batchCode}`;
+    s1Title.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FF0F2942" } };
+    s1.getCell("A7").value = `Kandang: ${analytics.batch.coopName} • Status: ${analytics.batch.status} • Tanggal Cetak: ${todayWibIso()}`;
+    s1.getCell("A7").font = { name: "Calibri", size: 9, italic: true, color: { argb: "FF64748B" } };
+
+    const s1Header = s1.getRow(9);
+    s1Header.values = ["Parameter / KPI", "Nilai", "Keterangan"];
+    styleHeaderRow(s1Header, 3);
+    s1.views = [{ state: "frozen", ySplit: 9 }];
+
     const kpiRows: Array<[string, string | number, string]> = [
       ["Kode Batch", analytics.batch.batchCode, analytics.batch.coopName],
       ["Strain Bibit", analytics.batch.strainType ?? "-", `Masuk W${analytics.batch.weekIntake} (${analytics.batch.intakeDate})`],
       ["Umur & Fase Saat Ini", `W${analytics.kpi.currentAgeWeeks} (${analytics.kpi.currentCyclePhase})`, `Puncak W${analytics.batch.weekPeakStart}–W${analytics.batch.weekPeakEnd} (${analytics.batch.productiveDays} hr)`],
-      ["Populasi Awal / Hidup", `${analytics.batch.initPopulation} / ${analytics.batch.livePopulation} ekor`, `Survival Rate ${analytics.kpi.survivalRatePct}%`],
+      ["Populasi Awal / Hidup", `${analytics.batch.initPopulation.toLocaleString("id-ID")} / ${analytics.batch.livePopulation.toLocaleString("id-ID")} ekor`, `Survival Rate ${analytics.kpi.survivalRatePct}%`],
       ["Rata-Rata HDP (%)", analytics.kpi.avgHdpPct, "Standar Puncak: 90% – 94%"],
       ["Rata-Rata FCR", analytics.kpi.avgFcr, "Standar Ideal Layer: 2.00 – 2.15"],
       ["Rata-Rata Gram / Butir", analytics.kpi.avgGramPerEgg, "Standar Prima: > 60 gr"],
       ["Estimasi Hari Stok Pakan", analytics.kpi.daysOfFeedLeft ?? "-", `Stok saat ini ${analytics.kpi.totalFeedStockKg} Kg`],
     ];
-    for (const [label, value, note] of kpiRows) {
-      s1.addRow({ label, value, note });
-    }
+    kpiRows.forEach(([label, value, note], i) => {
+      const row = s1.getRow(10 + i);
+      row.height = 20;
+      row.values = [label, value, note];
+      styleDataCell(row.getCell(1), i % 2 === 1, "left");
+      styleDataCell(row.getCell(2), i % 2 === 1, typeof value === "number" ? "right" : "left");
+      styleDataCell(row.getCell(3), i % 2 === 1, "left");
+    });
 
     // Sheet 2: Log Harian & Sortir HPP
     const s2 = wb.addWorksheet("Log_Harian_HPP");
-    s2.columns = [
-      { header: "Tanggal", key: "date", width: 13 },
-      { header: "Minggu", key: "week", width: 9 },
-      { header: "Fase", key: "phase", width: 16 },
-      { header: "Pop. Akhir", key: "pop", width: 11 },
-      { header: "Mati", key: "mort", width: 8 },
-      { header: "Sakit", key: "sick", width: 8 },
-      { header: "Telur Utuh (Btr)", key: "eggs", width: 15 },
-      { header: "Pakan (Kg)", key: "feedKg", width: 12 },
-      { header: "Telur Timbang (Kg)", key: "eggKg", width: 16 },
-      { header: "FCR", key: "fcr", width: 9 },
-      { header: "Biaya Pakan (Rp)", key: "feedCost", width: 18 },
-      { header: "Amortisasi (Rp)", key: "amortCost", width: 18 },
-      { header: "Biaya OVK (Rp)", key: "ovkCost", width: 16 },
-      { header: "Total HPP Harian (Rp)", key: "totalCost", width: 20 },
-      { header: "HPP / Kg (Rp)", key: "hppKg", width: 16 },
+    applyExcelLetterhead(wb, s2, lh, 15);
+    const s2Widths = [13, 9, 18, 12, 8, 8, 16, 13, 17, 9, 18, 18, 16, 20, 17];
+    s2Widths.forEach((w, idx) => {
+      s2.getColumn(idx + 1).width = w;
+    });
+    s2.mergeCells("A6:O6");
+    const s2Title = s2.getCell("A6");
+    s2Title.value = `LOG HARIAN KANDANG & HPP SORTIR — ${analytics.batch.batchCode}`;
+    s2Title.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FF0F2942" } };
+    s2.getCell("A7").value = `Kandang: ${analytics.batch.coopName} • Total ${batch.dailyLogs.length} hari tercatat`;
+    s2.getCell("A7").font = { name: "Calibri", size: 9, italic: true, color: { argb: "FF64748B" } };
+
+    const s2Header = s2.getRow(8);
+    s2Header.values = [
+      "Tanggal", "Minggu", "Fase", "Pop. Akhir", "Mati", "Sakit",
+      "Telur Utuh (Btr)", "Pakan (Kg)", "Telur Timbang (Kg)", "FCR",
+      "Biaya Pakan (Rp)", "Amortisasi (Rp)", "Biaya OVK (Rp)",
+      "Total HPP Harian (Rp)", "HPP / Kg (Rp)",
     ];
-    s2.getRow(1).font = { bold: true };
+    styleHeaderRow(s2Header, 15);
+    s2.views = [{ state: "frozen", ySplit: 8 }];
 
     const sortByLog = new Map(batch.sortings.map((x) => [x.dailyLogId, x]));
     const canSeePrice = canSeeModulePrice(user.role, "poultryAnalytics");
 
     batch.dailyLogs.forEach((log, idx) => {
-      const rowNum = idx + 2;
+      const rowNum = idx + 9;
       const sort = sortByLog.get(log.id);
-      const row = s2.addRow({
-        date: toIsoDate(log.logDate),
-        week: log.ageWeeks,
-        phase: log.cyclePhase,
-        pop: log.livePopulationEnd,
-        mort: log.mortalityCount,
-        sick: log.sickCount,
-        eggs: log.totalGoodEggs,
-        feedKg: Number(log.totalFeedKg),
-        eggKg: Number(sort?.totalWeightKg ?? 0),
-        fcr: { formula: `IF(I${rowNum}>0,H${rowNum}/I${rowNum},0)` },
-        feedCost: canSeePrice ? Number(sort?.feedCostTotal ?? 0) : 0,
-        amortCost: canSeePrice ? Number(sort?.amortCostApplied ?? 0) : 0,
-        ovkCost: canSeePrice ? Number(sort?.ovkCostApplied ?? log.ovkCost ?? 0) : 0,
-        totalCost: { formula: `SUM(K${rowNum}:M${rowNum})` },
-        hppKg: { formula: `IF(I${rowNum}>0,N${rowNum}/I${rowNum},0)` },
-      });
+      const row = s2.getRow(rowNum);
+      row.height = 19;
+      row.values = [
+        toIsoDate(log.logDate),
+        log.ageWeeks,
+        log.cyclePhase,
+        log.livePopulationEnd,
+        log.mortalityCount,
+        log.sickCount,
+        log.totalGoodEggs,
+        Number(log.totalFeedKg),
+        Number(sort?.totalWeightKg ?? 0),
+        { formula: `IF(I${rowNum}>0,H${rowNum}/I${rowNum},0)` },
+        canSeePrice ? Number(sort?.feedCostTotal ?? 0) : 0,
+        canSeePrice ? Number(sort?.amortCostApplied ?? 0) : 0,
+        canSeePrice ? Number(sort?.ovkCostApplied ?? log.ovkCost ?? 0) : 0,
+        { formula: `SUM(K${rowNum}:M${rowNum})` },
+        { formula: `IF(I${rowNum}>0,N${rowNum}/I${rowNum},0)` },
+      ];
+      for (let c = 1; c <= 15; c += 1) {
+        const align = c <= 3 ? (c === 2 ? "center" : "left") : "right";
+        styleDataCell(row.getCell(c), idx % 2 === 1, align);
+      }
       for (const col of ["K", "L", "M", "N", "O"]) {
         row.getCell(col).numFmt = rpFmt;
       }
       row.getCell("J").numFmt = "0.00";
+      row.getCell("H").numFmt = "#,##0.0";
+      row.getCell("I").numFmt = "#,##0.0";
     });
 
-    const lastDataRow = batch.dailyLogs.length + 1;
-    if (lastDataRow >= 2) {
-      const totalRow = s2.addRow({
-        date: "TOTAL / RATA2",
-        mort: { formula: `SUM(E2:E${lastDataRow})` },
-        eggs: { formula: `SUM(G2:G${lastDataRow})` },
-        feedKg: { formula: `SUM(H2:H${lastDataRow})` },
-        eggKg: { formula: `SUM(I2:I${lastDataRow})` },
-        fcr: { formula: `IF(I${lastDataRow + 1}>0,H${lastDataRow + 1}/I${lastDataRow + 1},0)` },
-        feedCost: { formula: `SUM(K2:K${lastDataRow})` },
-        amortCost: { formula: `SUM(L2:L${lastDataRow})` },
-        ovkCost: { formula: `SUM(M2:M${lastDataRow})` },
-        totalCost: { formula: `SUM(N2:N${lastDataRow})` },
-        hppKg: { formula: `IF(I${lastDataRow + 1}>0,N${lastDataRow + 1}/I${lastDataRow + 1},0)` },
-      });
-      totalRow.font = { bold: true };
+    const firstDataRow = 9;
+    const lastDataRow = batch.dailyLogs.length + 8;
+    if (lastDataRow >= firstDataRow) {
+      const totalRowNum = lastDataRow + 1;
+      const totalRow = s2.getRow(totalRowNum);
+      totalRow.height = 22;
+      totalRow.values = [
+        "TOTAL / RATA2",
+        "",
+        "",
+        "",
+        { formula: `SUM(E${firstDataRow}:E${lastDataRow})` },
+        "",
+        { formula: `SUM(G${firstDataRow}:G${lastDataRow})` },
+        { formula: `SUM(H${firstDataRow}:H${lastDataRow})` },
+        { formula: `SUM(I${firstDataRow}:I${lastDataRow})` },
+        { formula: `IF(I${totalRowNum}>0,H${totalRowNum}/I${totalRowNum},0)` },
+        { formula: `SUM(K${firstDataRow}:K${lastDataRow})` },
+        { formula: `SUM(L${firstDataRow}:L${lastDataRow})` },
+        { formula: `SUM(M${firstDataRow}:M${lastDataRow})` },
+        { formula: `SUM(N${firstDataRow}:N${lastDataRow})` },
+        { formula: `IF(I${totalRowNum}>0,N${totalRowNum}/I${totalRowNum},0)` },
+      ];
+      for (let c = 1; c <= 15; c += 1) {
+        const cell = totalRow.getCell(c);
+        cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F2942" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: panelArgb } };
+        cell.alignment = { vertical: "middle", horizontal: c <= 3 ? "left" : "right" };
+        cell.border = thinBorder;
+      }
       for (const col of ["K", "L", "M", "N", "O"]) {
         totalRow.getCell(col).numFmt = rpFmt;
       }
+      totalRow.getCell("J").numFmt = "0.00";
     }
 
     // Sheet 3: Laba Rugi 1 Siklus
     if (analytics.profitAndLoss) {
       const pnl = analytics.profitAndLoss;
       const s3 = wb.addWorksheet("Laba_Rugi_1_Siklus");
-      s3.columns = [
-        { header: "Komponen Laba / Rugi 1 Siklus", key: "item", width: 42 },
-        { header: "Nominal (Rp)", key: "amount", width: 22 },
+      applyExcelLetterhead(wb, s3, lh, 4);
+      s3.getColumn(1).width = 46;
+      s3.getColumn(2).width = 24;
+      s3.mergeCells("A6:B6");
+      const s3Title = s3.getCell("A6");
+      s3Title.value = `LAPORAN LABA RUGI 1 SIKLUS — ${analytics.batch.batchCode}`;
+      s3Title.font = { name: "Calibri", size: 13, bold: true, color: { argb: "FF0F2942" } };
+      s3.getCell("A7").value = `Kandang: ${analytics.batch.coopName} • Status: ${analytics.batch.status}`;
+      s3.getCell("A7").font = { name: "Calibri", size: 9, italic: true, color: { argb: "FF64748B" } };
+
+      const s3Header = s3.getRow(8);
+      s3Header.values = ["Komponen Laba / Rugi 1 Siklus", "Nominal (Rp)"];
+      styleHeaderRow(s3Header, 2);
+
+      const pnlEntries: Array<{ item: string; amount: any; highlight?: boolean }> = [
+        { item: "Penjualan Telur (Grade A & B)", amount: pnl.totalEggSalesRevenue },
+        { item: "HPP Telur Terjual (5110)", amount: -pnl.totalEggCogs },
+        { item: "Beban Pembesaran Tanpa Telur (W13-W16)", amount: -pnl.growingPeriodCost },
+        { item: "LABA KOTOR TELUR", amount: { formula: "SUM(B9:B11)" }, highlight: true },
+        { item: "Laba / (Rugi) Afkir Final W110", amount: pnl.finalAfkirGainLoss },
+        { item: "Laba / (Rugi) Afkir Parsial (EVT-06)", amount: pnl.partialCullGainLoss },
+        { item: "Kerugian Mortalitas Abnormal / Wabah (7204)", amount: -pnl.mortalityWriteOffLoss },
+        { item: "LABA BERSIH 1 SIKLUS", amount: { formula: "B12+SUM(B13:B15)" }, highlight: true },
       ];
-      s3.getRow(1).font = { bold: true };
-      s3.addRow({ item: "Penjualan Telur (Grade A & B)", amount: pnl.totalEggSalesRevenue }); // Row 2
-      s3.addRow({ item: "HPP Telur Terjual (5110)", amount: -pnl.totalEggCogs }); // Row 3
-      s3.addRow({ item: "Beban Pembesaran Tanpa Telur (W13-W16)", amount: -pnl.growingPeriodCost }); // Row 4
-      const rGross = s3.addRow({ item: "Laba Kotor Telur", amount: { formula: "SUM(B2:B4)" } }); // Row 5
-      rGross.font = { bold: true };
-      s3.addRow({ item: "Laba / (Rugi) Afkir Final W110", amount: pnl.finalAfkirGainLoss }); // Row 6
-      s3.addRow({ item: "Laba / (Rugi) Afkir Parsial (EVT-06)", amount: pnl.partialCullGainLoss }); // Row 7
-      s3.addRow({ item: "Kerugian Mortalitas Abnormal / Wabah (7204)", amount: -pnl.mortalityWriteOffLoss }); // Row 8
-      const rNet = s3.addRow({ item: "LABA BERSIH 1 SIKLUS", amount: { formula: "B5+SUM(B6:B8)" } }); // Row 9
-      rNet.font = { bold: true };
-      for (let r = 2; r <= 9; r++) {
-        s3.getRow(r).getCell("B").numFmt = rpFmt;
-      }
+      pnlEntries.forEach((entry, i) => {
+        const row = s3.getRow(9 + i);
+        row.height = entry.highlight ? 22 : 20;
+        row.values = [entry.item, entry.amount];
+        if (entry.highlight) {
+          for (let c = 1; c <= 2; c += 1) {
+            const cell = row.getCell(c);
+            cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: "FF0F2942" } };
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: panelArgb } };
+            cell.alignment = { vertical: "middle", horizontal: c === 1 ? "left" : "right" };
+            cell.border = thinBorder;
+          }
+        } else {
+          styleDataCell(row.getCell(1), i % 2 === 1, "left");
+          styleDataCell(row.getCell(2), i % 2 === 1, "right");
+        }
+        row.getCell(2).numFmt = rpFmt;
+      });
     }
 
     const arrayBuf = await wb.xlsx.writeBuffer();
@@ -522,6 +653,116 @@ export class PoultryAnalyticsService {
     return {
       buffer,
       fileName: `Laporan_1_Siklus_${analytics.batch.batchCode}.xlsx`,
+    };
+  }
+
+  /** Export PDF Laporan Analitik & Laba Rugi 1 Siklus Layer Poultry dengan kop resmi Akuntra. */
+  async exportBatchPdf(batchId: number, user: RequestUser): Promise<{ buffer: Buffer; fileName: string }> {
+    const analytics = await this.getBatchAnalytics(batchId, user);
+    const lh = await this.resolveLetterheadSafe();
+    const fmtRp = (v: number) => `Rp ${Math.round(v).toLocaleString("id-ID")}`;
+
+    const totalEggKg = Number(analytics.kpi.eggStockGradeAKg ?? 0) + Number(analytics.kpi.eggStockGradeBKg ?? 0);
+    const totalEggIkat = totalEggKg / 15;
+
+    const kpiBody = [
+      [{ text: "Parameter / KPI", bold: true }, { text: "Nilai", bold: true }, { text: "Keterangan", bold: true }],
+      ["Kode Batch & Kandang", analytics.batch.batchCode, analytics.batch.coopName],
+      ["Umur & Fase Saat Ini", `Minggu ${analytics.kpi.currentAgeWeeks} (${analytics.kpi.currentCyclePhase})`, `Puncak W${analytics.batch.weekPeakStart}–W${analytics.batch.weekPeakEnd}`],
+      ["Populasi Awal / Hidup", `${analytics.batch.initPopulation.toLocaleString("id-ID")} / ${analytics.batch.livePopulation.toLocaleString("id-ID")} ekor`, `Survival Rate ${analytics.kpi.survivalRatePct}%`],
+      ["Rata-Rata HDP% & FCR", `${analytics.kpi.avgHdpPct}% | FCR ${analytics.kpi.avgFcr}`, `Rata-rata ${analytics.kpi.avgGramPerEgg} gr/butir`],
+      ["Stok Telur & Pakan", `${totalEggIkat.toFixed(1)} Ikat (${totalEggKg.toFixed(1)} Kg)`, `Pakan ${analytics.kpi.totalFeedStockKg} Kg`],
+    ];
+
+    const phaseBody = [
+      [
+        { text: "Fase Siklus", bold: true },
+        { text: "Minggu", bold: true },
+        { text: "Status Amortisasi", bold: true },
+        { text: "Rata2 HDP%", bold: true },
+      ],
+      ...analytics.phaseSummary.map((p) => [
+        p.label,
+        p.weekRange,
+        p.amortNote,
+        `${p.avgHdpPct.toFixed(1)}%`,
+      ]),
+    ];
+
+    const pnlContent = analytics.profitAndLoss
+      ? [
+          { text: "Laporan Laba Rugi 1 Siklus", fontSize: 11, bold: true, margin: [0, 12, 0, 4], color: "#0F2942" },
+          {
+            table: {
+              headerRows: 1,
+              widths: ["*", 140],
+              body: [
+                [{ text: "Komponen", bold: true }, { text: "Nominal", bold: true, alignment: "right" }],
+                ["Penjualan Telur (Grade A & B)", { text: fmtRp(analytics.profitAndLoss.totalEggSalesRevenue), alignment: "right" }],
+                ["HPP Telur Terjual (5110)", { text: fmtRp(-analytics.profitAndLoss.totalEggCogs), alignment: "right" }],
+                ["Beban Pembesaran Tanpa Telur (W13–W16)", { text: fmtRp(-analytics.profitAndLoss.growingPeriodCost), alignment: "right" }],
+                [{ text: "Laba Kotor Telur", bold: true }, { text: fmtRp(analytics.profitAndLoss.grossEggProfit), bold: true, alignment: "right" }],
+                ["Laba / (Rugi) Afkir Final W110", { text: fmtRp(analytics.profitAndLoss.finalAfkirGainLoss), alignment: "right" }],
+                ["Laba / (Rugi) Afkir Parsial", { text: fmtRp(analytics.profitAndLoss.partialCullGainLoss), alignment: "right" }],
+                ["Kerugian Mortalitas Abnormal / Wabah", { text: fmtRp(-analytics.profitAndLoss.mortalityWriteOffLoss), alignment: "right" }],
+                [{ text: "LABA BERSIH 1 SIKLUS", bold: true }, { text: fmtRp(analytics.profitAndLoss.netCycleProfit), bold: true, alignment: "right" }],
+              ],
+            },
+            fontSize: 9,
+            layout: "lightHorizontalLines",
+          },
+        ]
+      : [];
+
+    const weeklyBody = [
+      [
+        { text: "Minggu", bold: true },
+        { text: "Fase", bold: true },
+        { text: "Pop.", bold: true },
+        { text: "Mati", bold: true },
+        { text: "HDP%", bold: true },
+        { text: "Telur (Kg)", bold: true },
+        { text: "FCR", bold: true },
+        ...(analytics.profitAndLoss ? [{ text: "HPP/Kg", bold: true }] : []),
+      ],
+      ...analytics.weeklyRollup.slice(0, 40).map((w) => [
+        `W${w.week}`,
+        w.phase,
+        w.endPopulation.toLocaleString("id-ID"),
+        String(w.mortality),
+        `${w.avgHdpPct.toFixed(1)}%`,
+        w.eggWeightKg.toFixed(1),
+        w.fcr.toFixed(2),
+        ...(analytics.profitAndLoss ? [w.hppPerKg ? fmtRp(w.hppPerKg) : "-"] : []),
+      ]),
+    ];
+
+    const buffer = await renderPdf({
+      pageSize: "A4",
+      pageOrientation: "portrait",
+      pageMargins: [32, 36, 32, 36],
+      content: [
+        { text: lh.companyName, fontSize: 13, bold: true, color: "#01A481" },
+        ...(lh.tagline ? [{ text: lh.tagline, fontSize: 8, color: "#64748B", margin: [0, 1, 0, 8] }] : []),
+        { text: `LAPORAN ANALITIK & LABA RUGI 1 SIKLUS — ${analytics.batch.batchCode}`, fontSize: 12, bold: true, color: "#0F2942" },
+        { text: `${analytics.batch.coopName} • Status: ${analytics.batch.status} • Dicetak ${todayWibIso()}`, fontSize: 9, color: "#475569", margin: [0, 2, 0, 10] },
+        { text: "Ringkasan KPI Batch", fontSize: 11, bold: true, margin: [0, 2, 0, 4], color: "#0F2942" },
+        { table: { headerRows: 1, widths: [140, 150, "*"], body: kpiBody }, fontSize: 9, layout: "lightHorizontalLines" },
+        { text: "Rapor Performa per Fase Siklus", fontSize: 11, bold: true, margin: [0, 12, 0, 4], color: "#0F2942" },
+        { table: { headerRows: 1, widths: ["*", 75, "*", 60], body: phaseBody }, fontSize: 9, layout: "lightHorizontalLines" },
+        ...pnlContent,
+        ...(analytics.weeklyRollup.length > 0
+          ? [
+              { text: `Rekap Performa Mingguan (${analytics.weeklyRollup.length} minggu tercatat)`, fontSize: 11, bold: true, margin: [0, 12, 0, 4], color: "#0F2942" },
+              { table: { headerRows: 1, widths: analytics.profitAndLoss ? [40, "*", 48, 34, 44, 52, 36, 70] : [45, "*", 55, 40, 50, 60, 45], body: weeklyBody }, fontSize: 8, layout: "lightHorizontalLines" },
+            ]
+          : []),
+      ],
+    });
+
+    return {
+      buffer,
+      fileName: `Laporan_1_Siklus_${analytics.batch.batchCode}.pdf`,
     };
   }
 }

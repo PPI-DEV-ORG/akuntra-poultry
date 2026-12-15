@@ -1253,6 +1253,18 @@ export const poultryApi = {
     return deliverDownloadedResponse(res, `Laporan_1_Siklus_${safeCode}.xlsx`, mimeType);
   },
 
+  exportBatchPdf: async (id: number, batchCode: string): Promise<string> => {
+    await hydrateTokens();
+    const token = getAccess();
+    const mimeType = "application/pdf";
+    const res = await fetch(`${apiBase()}/poultry/batches/${id}/export-pdf`, {
+      method: "GET",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const safeCode = (batchCode || `batch-${id}`).replace(/[^a-zA-Z0-9._-]+/g, "-");
+    return deliverDownloadedResponse(res, `Laporan_1_Siklus_${safeCode}.pdf`, mimeType);
+  },
+
   // Account Mappings (Akuntansi COA Poultry)
   getAccountMappings: () => api<Record<string, string>>("GET", "/accounting/mappings"),
   setAccountMapping: (key: string, accountCode: string) =>

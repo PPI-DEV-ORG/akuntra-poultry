@@ -9,6 +9,8 @@ import {
   Download,
   Egg,
   Eye,
+  FileSpreadsheet,
+  FileText,
   Flag,
   Package,
   Scale,
@@ -80,7 +82,8 @@ export function PoultryAnalyticsScreen() {
   );
   const [analytics, setAnalytics] = React.useState<LpBatchAnalytics | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [exporting, setExporting] = React.useState(false);
+  const [exportingFormat, setExportingFormat] = React.useState<"pdf" | "excel" | null>(null);
+  const [previewOpen, setPreviewOpen] = React.useState(false);
 
   // Form Inline + Konfirmasi Afkir Final W110
   const [confirmAfkirOpen, setConfirmAfkirOpen] = React.useState(false);
@@ -125,16 +128,21 @@ export function PoultryAnalyticsScreen() {
     return () => clearTimeout(t);
   }, [loadBatchesAndAnalytics]);
 
-  const handleExportExcel = async () => {
+  const handleExport = async (format: "pdf" | "excel") => {
     if (!analytics) return;
-    setExporting(true);
+    setExportingFormat(format);
     try {
-      await poultryApi.exportBatchExcel(analytics.batch.id, analytics.batch.batchCode);
-      toast("File Excel Laporan 1 Siklus berhasil diunduh.");
+      if (format === "pdf") {
+        await poultryApi.exportBatchPdf(analytics.batch.id, analytics.batch.batchCode);
+        toast("File PDF Laporan 1 Siklus berhasil diunduh.");
+      } else {
+        await poultryApi.exportBatchExcel(analytics.batch.id, analytics.batch.batchCode);
+        toast("File Excel Laporan 1 Siklus berhasil diunduh.");
+      }
     } catch (e: any) {
-      toast(e?.message || "Gagal mengekspor Excel.", "danger");
+      toast(e?.message || `Gagal mengekspor ${format.toUpperCase()}.`, "danger");
     } finally {
-      setExporting(false);
+      setExportingFormat(null);
     }
   };
 
@@ -232,11 +240,10 @@ export function PoultryAnalyticsScreen() {
             <Button
               size="sm"
               variant="outline"
-              disabled={exporting}
-              onPress={() => void handleExportExcel()}
+              onPress={() => setPreviewOpen(true)}
             >
               <Download size={14} />
-              <Text>{exporting ? "Mengekspor..." : "Export Excel 1 Siklus"}</Text>
+              <Text>Export Laporan</Text>
             </Button>
           ) : null
         }
@@ -928,6 +935,158 @@ export function PoultryAnalyticsScreen() {
           <DialogFooter>
             <Button size="sm" variant="outline" onPress={() => setDetailWeek(null)}>
               <Text>Tutup</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Preview Laporan Sebelum Download PDF / Excel */}
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="w-[95vw] sm:w-[92vw] md:w-[880px] lg:w-[960px] max-w-5xl z-[60]">
+          <DialogHeader>
+            <DialogTitle>
+              Preview Laporan 1 Siklus — {analytics?.batch.batchCode ?? ""}
+            </DialogTitle>
+            <DialogDescription>
+              Periksa ringkasan laporan di bawah ini sebelum mengunduh ke format PDF atau Excel.
+            </DialogDescription>
+          </DialogHeader>
+          {analytics ? (
+            <ScrollView className="max-h-[65vh]">
+              <View className="gap-4 py-1">
+                {/* Kop & Info Batch */}
+                <View className="rounded-xl border border-primary/40 bg-primary/5 p-3.5 gap-1">
+                  <Text className="text-sm font-bold text-primary">
+                    LAPORAN ANALITIK &amp; LABA RUGI 1 SIKLUS LAYER POULTRY
+                  </Text>
+                  <Text className="text-xs text-foreground">
+                    {analytics.batch.batchCode} • {analytics.batch.coopName} •{" "}
+                    {analytics.batch.strainType || "Layer"} • Status: {analytics.batch.status}
+                  </Text>
+                  <Text className="text-[11px] text-muted-foreground">
+                    Umur W{analytics.kpi.currentAgeWeeks} ({formatPhaseLabel(analytics.kpi.currentCyclePhase)}) • Populasi: {fmtNum(analytics.batch.livePopulation)} / {fmtNum(analytics.batch.initPopulation)} ekor (Survival {analytics.kpi.survivalRatePct}%)
+                  </Text>
+                </View>
+
+                {/* Ringkasan KPI */}
+                <View className="rounded-xl border border-border/80 bg-card p-3 gap-1">
+                  <Text className="text-xs font-bold uppercase text-foreground mb-1">
+                    Ringkasan KPI Performa
+                  </Text>
+                  <SummaryRow label="Rata-Rata HDP%" value={`${analytics.kpi.avgHdpPct}%`} />
+                  <SummaryRow label="Rata-Rata FCR" value={String(analytics.kpi.avgFcr)} />
+                  <SummaryRow
+                    label="Rata-Rata Berat / Butir"
+                    value={`${analytics.kpi.avgGramPerEgg} gram`}
+                  />
+                  <SummaryRow
+                    label="Stok Telur di Gudang"
+                    value={`${(
+                      (Number(analytics.kpi.eggStockGradeAKg ?? 0) +
+                        Number(analytics.kpi.eggStockGradeBKg ?? 0)) /
+                      15
+                    ).toFixed(1)} Ikat (${(
+                      Number(analytics.kpi.eggStockGradeAKg ?? 0) +
+                      Number(analytics.kpi.eggStockGradeBKg ?? 0)
+                    ).toFixed(1)} Kg)`}
+                  />
+                  <SummaryRow
+                    label="Stok Pakan di Gudang"
+                    value={`${fmtNum(analytics.kpi.totalFeedStockKg)} Kg`}
+                  />
+                  {canSeePrice ? (
+                    <SummaryRow
+                      label="HPP Terkunci Terakhir"
+                      value={`${rupiah(analytics.kpi.latestHppPerKg)}/Kg (${rupiah(analytics.kpi.latestHppPerIkat)}/Ikat)`}
+                      highlight
+                    />
+                  ) : null}
+                </View>
+
+                {/* Rapor 3 Fase */}
+                <View className="rounded-xl border border-border/80 bg-card p-3 gap-2">
+                  <Text className="text-xs font-bold uppercase text-foreground">
+                    Rapor Performa per Fase Siklus
+                  </Text>
+                  {phaseRows.map((p) => (
+                    <View
+                      key={p.phase}
+                      className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-1.5"
+                    >
+                      <Text className="text-xs font-semibold text-foreground">
+                        {p.label} ({p.weekRange})
+                      </Text>
+                      <Text className="text-xs text-muted-foreground">
+                        {p.amortNote} · HDP {p.avgHdpPct.toFixed(1)}%
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Laba Rugi 1 Siklus */}
+                {analytics.profitAndLoss ? (
+                  <View className="rounded-xl border border-border/80 bg-card p-3 gap-1">
+                    <Text className="text-xs font-bold uppercase text-foreground mb-1">
+                      Laporan Laba Rugi 1 Siklus
+                    </Text>
+                    <SummaryRow
+                      label="Penjualan Telur (Grade A & B)"
+                      value={rupiah(analytics.profitAndLoss.totalEggSalesRevenue)}
+                    />
+                    <SummaryRow
+                      label="HPP Telur Terjual (5110)"
+                      value={rupiah(-analytics.profitAndLoss.totalEggCogs)}
+                    />
+                    <SummaryRow
+                      label="Beban Pembesaran (W13–W16)"
+                      value={rupiah(-analytics.profitAndLoss.growingPeriodCost)}
+                    />
+                    <SummaryRow
+                      label="Laba Kotor Telur"
+                      value={rupiah(analytics.profitAndLoss.grossEggProfit)}
+                      highlight
+                    />
+                    <SummaryRow
+                      label="Laba / (Rugi) Afkir Final & Parsial"
+                      value={rupiah(
+                        analytics.profitAndLoss.finalAfkirGainLoss +
+                          analytics.profitAndLoss.partialCullGainLoss,
+                      )}
+                    />
+                    <SummaryRow
+                      label="Kerugian Mortalitas Abnormal"
+                      value={rupiah(-analytics.profitAndLoss.mortalityWriteOffLoss)}
+                    />
+                    <SummaryRow
+                      label="LABA BERSIH 1 SIKLUS"
+                      value={rupiah(analytics.profitAndLoss.netCycleProfit)}
+                      highlight
+                    />
+                  </View>
+                ) : null}
+              </View>
+            </ScrollView>
+          ) : null}
+          <DialogFooter className="flex-row flex-wrap justify-end gap-2">
+            <Button size="sm" variant="outline" onPress={() => setPreviewOpen(false)}>
+              <Text>Tutup</Text>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={exportingFormat !== null}
+              onPress={() => void handleExport("pdf")}
+            >
+              <FileText size={14} color="#EF5350" />
+              <Text>{exportingFormat === "pdf" ? "Mengunduh PDF..." : "Download PDF"}</Text>
+            </Button>
+            <Button
+              size="sm"
+              disabled={exportingFormat !== null}
+              onPress={() => void handleExport("excel")}
+            >
+              <FileSpreadsheet size={14} color="#FFFFFF" />
+              <Text>{exportingFormat === "excel" ? "Mengunduh Excel..." : "Download Excel"}</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

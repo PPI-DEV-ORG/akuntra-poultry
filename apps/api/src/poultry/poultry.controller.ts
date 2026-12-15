@@ -234,4 +234,17 @@ export class PoultryController {
     res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
     res.send(buffer);
   }
+
+  @Get("batches/:id/export-pdf")
+  @Require("poultryAnalytics", "E")
+  async exportBatchPdf(
+    @Param("id", ParseIntPipe) id: number,
+    @CurrentUser() user: RequestUser,
+    @Res() res: Response,
+  ) {
+    const { buffer, fileName } = await this.analyticsService.exportBatchPdf(id, user);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  }
 }

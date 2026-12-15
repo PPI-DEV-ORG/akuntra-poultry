@@ -3,6 +3,7 @@ import { ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Eye, Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
 import {
+  Chip,
   EmptyState,
   FormField,
   PageHeader,
@@ -33,7 +34,7 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { addDaysIsoClient, num, todayWibIsoClient } from "./poultry-utils";
+import { addDaysIsoClient, EGGS_PER_IKAT, formatEggStockUnits, num, todayWibIsoClient } from "./poultry-utils";
 import type { LpDeliveryNote, LpSalesOrder } from "./types";
 
 const PO_STEPS: WizardStepDef[] = [
@@ -99,6 +100,7 @@ export function PoultrySalesScreen() {
   const [poDate, setPoDate] = React.useState(todayWibIsoClient());
   const [pickupWindowDays, setPickupWindowDays] = React.useState("10");
   const [paymentTermDays, setPaymentTermDays] = React.useState("7");
+  const [poUnit, setPoUnit] = React.useState<"IKAT" | "BUTIR">("IKAT");
   const [contractedA, setContractedA] = React.useState("50");
   const [priceA, setPriceA] = React.useState("28000");
   const [contractedB, setContractedB] = React.useState("10");
@@ -109,6 +111,7 @@ export function PoultrySalesScreen() {
   const [sjWarehouseId, setSjWarehouseId] = React.useState("");
   const [sjDate, setSjDate] = React.useState(todayWibIsoClient());
   const [sjGrade, setSjGrade] = React.useState<"GRADE_A" | "GRADE_B">("GRADE_A");
+  const [sjUnit, setSjUnit] = React.useState<"IKAT" | "BUTIR">("IKAT");
   const [sjQtyIkat, setSjQtyIkat] = React.useState("10");
   const [sjNotes, setSjNotes] = React.useState("");
 
@@ -149,6 +152,7 @@ export function PoultrySalesScreen() {
     setSjPo(po);
     setSjStep(0);
     setSjGrade(Number(po.remainingGradeAIkat ?? 0) > 0 ? "GRADE_A" : "GRADE_B");
+    setSjUnit("IKAT");
     setSjQtyIkat("10");
     setSjDate(todayWibIsoClient());
     setSjNotes("");
@@ -172,13 +176,16 @@ export function PoultrySalesScreen() {
     setPoStep(1);
   };
 
+  const poAIkat = poUnit === "BUTIR" ? num(contractedA) / EGGS_PER_IKAT : num(contractedA);
+  const poBIkat = poUnit === "BUTIR" ? num(contractedB) / EGGS_PER_IKAT : num(contractedB);
+
   const handleCreatePo = async () => {
     if (!customerId) {
       toast("Pilih pembeli terlebih dahulu.", "warning");
       return;
     }
-    if (num(contractedA) + num(contractedB) <= 0) {
-      toast("Isi jumlah Ikat Grade A atau Grade B lebih dari 0.", "warning");
+    if (poAIkat + poBIkat <= 0) {
+      toast("Isi jumlah Grade A atau Grade B lebih dari 0.", "warning");
       return;
     }
     setSubmitting(true);
@@ -188,9 +195,9 @@ export function PoultrySalesScreen() {
         poDate,
         pickupWindowDays: Math.round(num(pickupWindowDays)) || 10,
         paymentTermDays: Math.round(num(paymentTermDays)),
-        contractedGradeAIkat: num(contractedA),
+        contractedGradeAIkat: Number(poAIkat.toFixed(4)),
         priceGradeAPerKg: num(priceA),
-        contractedGradeBIkat: num(contractedB),
+        contractedGradeBIkat: Number(poBIkat.toFixed(4)),
         priceGradeBPerKg: num(priceB),
         notes: poNotes.trim() || undefined,
       });
@@ -206,13 +213,15 @@ export function PoultrySalesScreen() {
     }
   };
 
+  const sjIkatEff = sjUnit === "BUTIR" ? num(sjQtyIkat) / EGGS_PER_IKAT : num(sjQtyIkat);
+
   const handleSjNext = () => {
     if (!sjWarehouseId) {
       toast("Pilih gudang tempat telur diambil.", "warning");
       return;
     }
-    if (num(sjQtyIkat) <= 0) {
-      toast("Jumlah Ikat yang dikirim harus lebih dari 0.", "warning");
+    if (sjIkatEff <= 0) {
+      toast("Jumlah telur yang dikirim harus lebih dari 0.", "warning");
       return;
     }
     setSjStep(1);
@@ -227,7 +236,7 @@ export function PoultrySalesScreen() {
         warehouseId: Number(sjWarehouseId),
         sjDate,
         gradeType: sjGrade,
-        qtyIkat: num(sjQtyIkat),
+        qtyIkat: Number(sjIkatEff.toFixed(4)),
         kgPerIkat: 15,
         notes: sjNotes.trim() || undefined,
       });
@@ -249,9 +258,9 @@ export function PoultrySalesScreen() {
     warehouses.find((w) => String(w.id) === sjWarehouseId)?.name || "-";
 
   const poEstValue = Math.round(
-    num(contractedA) * 15 * num(priceA) + num(contractedB) * 15 * num(priceB),
+    poAIkat * 15 * num(priceA) + poBIkat * 15 * num(priceB),
   );
-  const sjQtyKg = num(sjQtyIkat) * 15;
+  const sjQtyKg = sjIkatEff * 15;
   const sjUnitPrice = sjPo
     ? sjGrade === "GRADE_A"
       ? Number(sjPo.priceGradeAPerKg ?? 0)
@@ -524,9 +533,24 @@ export function PoultrySalesScreen() {
 
               {poStep === 1 ? (
                 <View className="gap-3">
+                  <FormField label="Satuan Input Pesanan">
+                    <View className="flex-row flex-wrap gap-2">
+                      <Chip
+                        active={poUnit === "IKAT"}
+                        label="IKAT (1 Ikat = 15 Kg)"
+                        onPress={() => setPoUnit("IKAT")}
+                      />
+                      <Chip
+                        active={poUnit === "BUTIR"}
+                        label="BUTIR (~240 Butir / Ikat)"
+                        onPress={() => setPoUnit("BUTIR")}
+                      />
+                    </View>
+                  </FormField>
+
                   <View className="flex-col sm:flex-row gap-3">
                     <View className="flex-1">
-                      <FormField label="Jumlah Grade A (Ikat)">
+                      <FormField label={poUnit === "BUTIR" ? "Jumlah Grade A (Butir)" : "Jumlah Grade A (Ikat)"}>
                         <Input
                           accessibilityLabel="Jumlah Grade A (Ikat)"
                           className="h-10 text-sm font-semibold"
@@ -535,6 +559,11 @@ export function PoultrySalesScreen() {
                           keyboardType="decimal-pad"
                         />
                       </FormField>
+                      {poUnit === "BUTIR" ? (
+                        <Text className="text-[11px] text-primary mt-1">
+                          ≈ {poAIkat.toFixed(2)} Ikat ({formatEggStockUnits(poAIkat).trays} Tray · {(poAIkat * 15).toFixed(1)} Kg)
+                        </Text>
+                      ) : null}
                     </View>
                     <View className="flex-1">
                       <FormField label="Harga Grade A / Kg (Rp)">
@@ -551,7 +580,7 @@ export function PoultrySalesScreen() {
 
                   <View className="flex-col sm:flex-row gap-3">
                     <View className="flex-1">
-                      <FormField label="Jumlah Grade B (Ikat)">
+                      <FormField label={poUnit === "BUTIR" ? "Jumlah Grade B (Butir)" : "Jumlah Grade B (Ikat)"}>
                         <Input
                           accessibilityLabel="Jumlah Grade B (Ikat)"
                           className="h-10 text-sm font-semibold"
@@ -560,6 +589,11 @@ export function PoultrySalesScreen() {
                           keyboardType="decimal-pad"
                         />
                       </FormField>
+                      {poUnit === "BUTIR" ? (
+                        <Text className="text-[11px] text-primary mt-1">
+                          ≈ {poBIkat.toFixed(2)} Ikat ({formatEggStockUnits(poBIkat).trays} Tray · {(poBIkat * 15).toFixed(1)} Kg)
+                        </Text>
+                      ) : null}
                     </View>
                     <View className="flex-1">
                       <FormField label="Harga Grade B / Kg (Rp)">
@@ -664,6 +698,21 @@ export function PoultrySalesScreen() {
                     </View>
                   </FormField>
 
+                  <FormField label="Satuan Pengiriman">
+                    <View className="flex-row flex-wrap gap-2">
+                      <Chip
+                        active={sjUnit === "IKAT"}
+                        label="IKAT (15 Kg)"
+                        onPress={() => setSjUnit("IKAT")}
+                      />
+                      <Chip
+                        active={sjUnit === "BUTIR"}
+                        label="BUTIR (~240 Btr/Ikat)"
+                        onPress={() => setSjUnit("BUTIR")}
+                      />
+                    </View>
+                  </FormField>
+
                   <View className="flex-col sm:flex-row gap-3">
                     <View className="flex-1">
                       <FormField label="Tanggal Kirim" required>
@@ -675,7 +724,10 @@ export function PoultrySalesScreen() {
                       </FormField>
                     </View>
                     <View className="flex-1">
-                      <FormField label="Jumlah Dikirim (Ikat @ 15 Kg)" required>
+                      <FormField
+                        label={sjUnit === "BUTIR" ? "Jumlah Dikirim (Butir)" : "Jumlah Dikirim (Ikat @ 15 Kg)"}
+                        required
+                      >
                         <Input
                           accessibilityLabel="Jumlah Dikirim (Ikat @ 15 Kg)"
                           className="h-10 text-sm font-semibold"
@@ -684,6 +736,11 @@ export function PoultrySalesScreen() {
                           keyboardType="decimal-pad"
                         />
                       </FormField>
+                      {sjUnit === "BUTIR" ? (
+                        <Text className="text-[11px] text-primary mt-1">
+                          ≈ {sjIkatEff.toFixed(2)} Ikat ({formatEggStockUnits(sjIkatEff).trays} Tray · {sjQtyKg.toFixed(1)} Kg)
+                        </Text>
+                      ) : null}
                     </View>
                   </View>
 
@@ -708,7 +765,7 @@ export function PoultrySalesScreen() {
                   <SummaryRow label="Gudang Asal" value={selectedSjWarehouseName} />
                   <SummaryRow
                     label="Jenis & Jumlah"
-                    value={`${sjGrade === "GRADE_A" ? "Grade A" : "Grade B"} • ${num(sjQtyIkat).toFixed(2)} Ikat (${sjQtyKg.toFixed(1)} Kg)`}
+                    value={`${sjGrade === "GRADE_A" ? "Grade A" : "Grade B"} • ${sjIkatEff.toFixed(2)} Ikat (${sjQtyKg.toFixed(1)} Kg · ~${formatEggStockUnits(sjIkatEff).trays} Tray / ${formatEggStockUnits(sjIkatEff).butir} Btr)`}
                     highlight
                   />
                   <SummaryRow label="Tanggal Kirim" value={sjDate} />
