@@ -29,6 +29,7 @@ import {
   StatusBadge,
 } from "@/components/akuntra/basics";
 import { DatePicker } from "@/components/akuntra/dialogs";
+import { PoultryCoopTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -820,17 +821,15 @@ export function PoultryDashboardScreen() {
 
                   <FormField label="Lokasi Kandang (Wajib)">
                     {coops.length > 0 ? (
-                      <View className="gap-2 mb-2">
-                        {coops.map((c) => (
-                          <BigChoiceCard
-                            key={c.id}
-                            active={coopName === c.name}
-                            title={c.name}
-                            badge={c.code}
-                            subtitle={`Kapasitas ${fmtNum(c.capacityBirds)} ekor`}
-                            onPress={() => setCoopName(c.name)}
-                          />
-                        ))}
+                      <View className="mb-2">
+                        <PoultryCoopTableSelect
+                          coops={coops}
+                          activeBatches={activeBatches}
+                          selectedName={coopName}
+                          placeholder="Pilih kandang..."
+                          title="Pilih Lokasi Kandang"
+                          onSelect={(c) => setCoopName(c.name)}
+                        />
                       </View>
                     ) : null}
                     <Input
@@ -839,6 +838,14 @@ export function PoultryDashboardScreen() {
                       value={coopName}
                       onChangeText={setCoopName}
                     />
+                    {coopName.trim() &&
+                    activeBatches.some(
+                      (b) => b.coopName.trim().toLowerCase() === coopName.trim().toLowerCase(),
+                    ) ? (
+                      <Text className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                        Peringatan: Kandang ini masih memiliki batch aktif. Pastikan memilih kandang yang kosong.
+                      </Text>
+                    ) : null}
                   </FormField>
 
                   <FormField label="Gudang Penyimpanan Telur & Pakan (Wajib)">
