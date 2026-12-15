@@ -1,5 +1,5 @@
 import * as React from "react";
-import { View, Pressable } from "react-native";
+import { View, Pressable, ScrollView } from "react-native";
 import { useRouter } from "expo-router";
 import { Plus, RefreshCw, ChevronDown, ChevronUp, FileDown, Pencil, Trash2 } from "lucide-react-native";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
@@ -54,17 +54,20 @@ export function StockDetailDialog({
   const [savingSn, setSavingSn] = React.useState(false);
   const [deleteSnConfirmOpen, setDeleteSnConfirmOpen] = React.useState(false);
   const [displayedSn, setDisplayedSn] = React.useState<string | null>(null);
+  const [snVisibleLimit, setSnVisibleLimit] = React.useState(30);
+  const [snDetailQuery, setSnDetailQuery] = React.useState("");
 
-  const serialSyncKey =
-    selectedDetail?.type === "serial" ? `${selectedDetail.data?.id ?? ""}:${selectedDetail.data?.sn ?? ""}` : "";
-  const [prevSerialSyncKey, setPrevSerialSyncKey] = React.useState(serialSyncKey);
-  if (serialSyncKey !== prevSerialSyncKey) {
-    setPrevSerialSyncKey(serialSyncKey);
+  const detailSyncKey = `${selectedDetail?.type ?? ""}:${selectedDetail?.data?.id ?? ""}:${selectedDetail?.data?.sn ?? ""}:${selectedDetail?.data?.warehouseId ?? ""}`;
+  const [prevDetailSyncKey, setPrevDetailSyncKey] = React.useState(detailSyncKey);
+  if (detailSyncKey !== prevDetailSyncKey) {
+    setPrevDetailSyncKey(detailSyncKey);
     setEditingSn(false);
     setEditSnValue(selectedDetail?.type === "serial" ? String(selectedDetail.data?.sn ?? "") : "");
     setSavingSn(false);
     setDeleteSnConfirmOpen(false);
     setDisplayedSn(null);
+    setSnVisibleLimit(30);
+    setSnDetailQuery("");
   }
 
   React.useEffect(() => {
@@ -240,26 +243,91 @@ export function StockDetailDialog({
                       <Text className="text-xs">+ Tambah Unit SN</Text>
                     </Button>
                   </View>
-                  {inWarehouseSerials.length > 0 ? (
-                    <View className="bg-card border-border max-h-56 divide-y divide-border overflow-y-auto rounded-lg border">
-                      {inWarehouseSerials.map((s: any, idx: number) => {
-                        const isRes = s.rawStatus === "RESERVED" || (s.project && s.project !== "-");
-                        return (
-                          <View key={s.id} className="flex-row items-center justify-between p-2.5">
-                            <View className="flex-1 pr-2">
-                              <Text className="font-mono text-xs font-semibold text-foreground">
-                                #{idx + 1} • {s.sn}
-                              </Text>
-                              <Text className="text-[10px] text-muted-foreground">
-                                Lokasi: {s.gudang || "-"} • {isRes ? `Di-reserve: ${s.project}` : "Stok Bebas (Tersedia)"}
-                              </Text>
+                  {inWarehouseSerials.length > 0 ? (() => {
+                    const q = snDetailQuery.trim().toLowerCase();
+                    const matched = q
+                      ? inWarehouseSerials.filter(
+                          (s: any) =>
+                            String(s.sn ?? "").toLowerCase().includes(q) ||
+                            String(s.gudang ?? "").toLowerCase().includes(q),
+                        )
+                      : inWarehouseSerials;
+                    const visibleRows = matched.slice(0, snVisibleLimit);
+                    const remaining = matched.length - visibleRows.length;
+                    return (
+                      <View className="gap-2">
+                        {inWarehouseSerials.length > 20 ? (
+                          <Input
+                            value={snDetailQuery}
+                            onChangeText={(v) => {
+                              setSnDetailQuery(v);
+                              setSnVisibleLimit(30);
+                            }}
+                            placeholder="Cari SN atau nama gudang..."
+                            className="h-8 text-xs"
+                          />
+                        ) : null}
+                        <ScrollView
+                          style={{ maxHeight: 230 }}
+                          nestedScrollEnabled
+                          className="bg-card border-border rounded-lg border"
+                        >
+                          {visibleRows.length === 0 ? (
+                            <Text className="p-3 text-center text-xs text-muted-foreground">
+                              SN tidak ditemukan.
+                            </Text>
+                          ) : (
+                            visibleRows.map((s: any, idx: number) => {
+                              const isRes = s.rawStatus === "RESERVED" || (s.project && s.project !== "-");
+                              return (
+                                <View
+                                  key={s.id}
+                                  className={`flex-row items-center justify-between p-2.5 ${
+                                    idx > 0 ? "border-t border-border/60" : ""
+                                  }`}
+                                >
+                                  <View className="flex-1 pr-2">
+                                    <Text className="font-mono text-xs font-semibold text-foreground">
+                                      #{idx + 1} • {s.sn}
+                                    </Text>
+                                    <Text className="text-[10px] text-muted-foreground">
+                                      Lokasi: {s.gudang || "-"} • {isRes ? `Di-reserve: ${s.project}` : "Stok Bebas (Tersedia)"}
+                                    </Text>
+                                  </View>
+                                  <StatusBadge status={isRes ? "Reserved" : (s.status ?? "Tersedia")} />
+                                </View>
+                              );
+                            })
+                          )}
+                        </ScrollView>
+                        {remaining > 0 ? (
+                          <View className="flex-row items-center justify-between gap-2">
+                            <Text className="text-[11px] text-muted-foreground">
+                              Menampilkan {visibleRows.length} dari {matched.length} SN
+                            </Text>
+                            <View className="flex-row items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5"
+                                onPress={() => setSnVisibleLimit((n) => n + 50)}
+                              >
+                                <Text className="text-[11px]">+{Math.min(50, remaining)} lagi</Text>
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2"
+                                onPress={() => setSnVisibleLimit(matched.length)}
+                              >
+                                <Text className="text-[11px] text-primary font-semibold">Semua</Text>
+                              </Button>
                             </View>
-                            <StatusBadge status={isRes ? "Reserved" : (s.status ?? "Tersedia")} />
                           </View>
-                        );
-                      })}
-                    </View>
-                  ) : (
+                        ) : null}
+                      </View>
+                    );
+                  })() : (
                     <Text className="text-xs italic text-muted-foreground">
                       Tidak ada unit SN yang sedang berada di gudang saat ini.
                     </Text>
@@ -465,19 +533,49 @@ export function StockDetailDialog({
                 </View>
               </View>
 
-              {wpSerials.length > 0 && (
-                <View className="gap-2">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Serial Number di Gudang Ini ({wpSerials.length})</Text>
-                  <View className="bg-card border-border max-h-48 divide-y divide-border overflow-y-auto rounded-lg border">
-                    {wpSerials.map((s) => (
-                      <View key={s.id} className="flex-row items-center justify-between p-2.5">
-                        <Text className="font-mono text-xs font-semibold text-foreground">{s.sn}</Text>
-                        <StatusBadge status={s.status ?? "Tersedia"} />
+              {wpSerials.length > 0 && (() => {
+                const visibleWpRows = wpSerials.slice(0, snVisibleLimit);
+                const remainingWp = wpSerials.length - visibleWpRows.length;
+                return (
+                  <View className="gap-2">
+                    <Text className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Serial Number di Gudang Ini ({wpSerials.length})
+                    </Text>
+                    <ScrollView
+                      style={{ maxHeight: 200 }}
+                      nestedScrollEnabled
+                      className="bg-card border-border rounded-lg border"
+                    >
+                      {visibleWpRows.map((s, idx) => (
+                        <View
+                          key={s.id}
+                          className={`flex-row items-center justify-between p-2.5 ${
+                            idx > 0 ? "border-t border-border/60" : ""
+                          }`}
+                        >
+                          <Text className="font-mono text-xs font-semibold text-foreground">{s.sn}</Text>
+                          <StatusBadge status={s.status ?? "Tersedia"} />
+                        </View>
+                      ))}
+                    </ScrollView>
+                    {remainingWp > 0 ? (
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-[11px] text-muted-foreground">
+                          Menampilkan {visibleWpRows.length} dari {wpSerials.length} SN
+                        </Text>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2.5"
+                          onPress={() => setSnVisibleLimit((n) => n + 50)}
+                        >
+                          <Text className="text-[11px]">+{Math.min(50, remainingWp)} lagi</Text>
+                        </Button>
                       </View>
-                    ))}
+                    ) : null}
                   </View>
-                </View>
-              )}
+                );
+              })()}
             </View>
           );
         })()}
