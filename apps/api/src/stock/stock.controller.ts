@@ -22,6 +22,7 @@ import {
   SummaryQuery,
   TransferBatchDto,
   TransferDto,
+  UpdateSerialDto,
   ValuateMovementDto,
 } from "./dto.js";
 import type { OpnameListQuery } from "./opname.service.js";
@@ -135,6 +136,25 @@ export class SerialsController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.service.replace(id, dto, user);
+  }
+
+  @Patch(":id")
+  @Require("stock", "U")
+  updateSn(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: UpdateSerialDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.updateSn(id, dto, user);
+  }
+
+  @Delete(":id")
+  @Require("stock", "A")
+  remove(
+    @Param("id", ParseIntPipe) id: number,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.remove(id, user);
   }
 }
 

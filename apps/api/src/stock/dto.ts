@@ -39,8 +39,14 @@ export class MovementListQuery extends PageQuery {
 }
 
 export class SummaryQuery extends PageQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5000)
+  override limit = 500;
+
   @IsOptional() @Type(() => Number) @IsInt()
   warehouseId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  productId?: number;
 
   @IsOptional() @IsIn(["true", "false"])
   lowOnly?: "true" | "false";
@@ -144,6 +150,16 @@ export class CheckSerialDuplicatesDto {
   @ArrayMaxSize(500, { message: "Maksimal 500 serial number per pengecekan" })
   @IsString({ each: true, message: "Setiap serial number harus berupa teks" })
   serials!: string[];
+}
+
+export class UpdateSerialDto {
+  @IsString({ message: "Serial number harus berupa teks" })
+  @MinLength(1, { message: "Serial number wajib diisi" })
+  sn!: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
 }
 
 export class SerialStatusDto {
