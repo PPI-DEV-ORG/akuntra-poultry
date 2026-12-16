@@ -66,6 +66,7 @@ export function mapExpenses(raw: any, base: Row): Row {
     approvedAmount: raw.approvedAmount != null ? n(raw.approvedAmount) : null,
     paidAmount: raw.paidAmount != null ? n(raw.paidAmount) : null,
     paymentMethod: raw.paymentMethod ?? null,
+    paidAccountCode: raw.paidAccountCode ?? null,
     paidById: raw.paidById ?? null,
     paidBy: nameOf(raw.paidBy) ?? null,
     receiptFileIds: Array.isArray(raw.receiptFileIds) ? raw.receiptFileIds : [],

@@ -567,6 +567,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
       const ok = await patchRow(moduleKey, id, patch);
       if (!ok) return;
       setEdits({});
+      if (moduleKey === "surveys") setInfoFormOpen(false);
       toast(`${def.singular} berhasil disimpan`);
       const path = PATHS[moduleKey];
       if (path) {
@@ -1131,7 +1132,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
           />
         ) : null}
 
-        {moduleKey === "purchase-requests" || moduleKey === "surveys" || moduleKey === "delivery-notes" ? (
+        {moduleKey === "purchase-requests" || moduleKey === "delivery-notes" ? (
           <ModuleExtras
             moduleKey={moduleKey}
             row={row}
@@ -1143,8 +1144,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
           />
         ) : null}
 
-        {/* Survey: data umum sudah tampil di ringkasan; form ubah hanya dibuka saat diminta */}
-        {/* Survey & surat jalan: data umum sudah tampil di ringkasan; ubah lewat tombol Ubah */}
+        {/* Survey: saat form edit dibuka, tampil tepat di atas ringkasan agar langsung terlihat tanpa harus scroll ke bawah */}
         {((moduleKey === "surveys" && !infoFormOpen) || moduleKey === "delivery-notes") && !isDirty ? null : !canEdit ? (
           <Panel
             title="Informasi"
@@ -1174,7 +1174,28 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
             />
           </Panel>
         ) : editableFields.length > 0 || readOnlyFields.length > 0 ? (
-          <Panel title={moduleKey === "surveys" ? "Ubah Data Survey" : "Informasi"}>
+          <Panel
+            title={moduleKey === "surveys" ? "Ubah Data Survey" : "Informasi"}
+            right={
+              moduleKey === "surveys" ? (
+                <View className="flex-row items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => {
+                      setEdits({});
+                      setInfoFormOpen(false);
+                    }}
+                  >
+                    <Text className="text-xs">Tutup</Text>
+                  </Button>
+                  <Button size="sm" disabled={saving || !isDirty} onPress={handleSaveForm}>
+                    <Text className="text-xs font-semibold text-white">{saving ? "Menyimpan..." : "Simpan"}</Text>
+                  </Button>
+                </View>
+              ) : undefined
+            }
+          >
             {readOnlyFields.length > 0 ? (
               <View className="mb-4 p-3 bg-panel/40 rounded-xl border border-border/70 flex-row flex-wrap gap-y-3">
                 {readOnlyFields
@@ -1660,13 +1681,15 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
           </Panel>
         ) : null}
 
-        {moduleKey !== "purchase-requests" && moduleKey !== "surveys" && moduleKey !== "delivery-notes" ? (
+        {moduleKey !== "purchase-requests" && moduleKey !== "delivery-notes" ? (
           <ModuleExtras
             moduleKey={moduleKey}
             row={row}
             onRefresh={handleRefresh}
             invoicePayOpen={invoicePayOpen}
             onInvoicePayOpenChange={setInvoicePayOpen}
+            onEditInfo={moduleKey === "surveys" ? () => setInfoFormOpen((v) => !v) : undefined}
+            editInfoOpen={moduleKey === "surveys" ? infoFormOpen : undefined}
           />
         ) : null}
 

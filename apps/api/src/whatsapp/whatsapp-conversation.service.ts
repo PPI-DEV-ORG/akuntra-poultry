@@ -6,16 +6,57 @@ import { NotificationsService } from "../notifications/notifications.service.js"
 import { AuditService } from "../audit/audit.service.js";
 import { DocumentNumberService } from "../document-number/document-number.service.js";
 import { WhatsappReportService } from "./whatsapp-report.service.js";
+import { ExpensesService } from "../finance/expenses.service.js";
+import { pettyCashAvailable } from "../finance/petty-cash-wallet.js";
+import { can } from "../rbac/permissions.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 
 export type ReportKind = "survey" | "project" | "delivery-note";
+export type FlowKind = "expense" | "survey";
+export type ExpenseFundingSource = "PERUSAHAAN" | "TALANGAN_PRIBADI" | "PETTY_CASH";
+export type ExpenseEditField = "funding" | "category" | "amount" | "description" | "target" | "receipt";
+export type SurveyEditField = "target" | "location" | "description" | "photos";
 
 export type SessionState =
   | "IDLE"
-  | "WAITING_TARGET" // Menunggu pilihan nomor atau nama Lead/Project/Surat Jalan
-  | "WAITING_LOCATION" // Menunggu lokasi jika buat data Survey / Surat Jalan baru
-  | "WAITING_DESCRIPTION" // Menunggu deskripsi/hasil laporan jika belum dikirim
-  | "WAITING_PHOTOS"; // Menunggu foto jika user kirim teks duluan
+  | "WAITING_MENU"
+  // Wizard Pengeluaran
+  | "EXPENSE_FUNDING"
+  | "EXPENSE_CATEGORY"
+  | "EXPENSE_AMOUNT"
+  | "EXPENSE_DESC"
+  | "EXPENSE_TARGET"
+  | "EXPENSE_RECEIPT"
+  | "CONFIRMING_EXPENSE"
+  // Wizard Survey
+  | "WAITING_TARGET" // Menunggu pilihan nomor atau nama Lead/Survey
+  | "SURVEY_NEW_NAME" // Menunggu nama Lead/Customer untuk survey baru
+  | "WAITING_LOCATION" // Menunggu lokasi jika buat data Survey baru
+  | "WAITING_DESCRIPTION" // Menunggu hasil survey
+  | "WAITING_PHOTOS" // Menunggu foto dokumentasi survey
+  | "CONFIRMING_SURVEY";
+
+export type ExpenseTargetOption = {
+  type: "project" | "survey";
+  id: number;
+  label: string;
+};
+
+export type ExpenseDraft = {
+  fundingSource?: ExpenseFundingSource;
+  categoryId?: number;
+  categoryName?: string;
+  amount?: number;
+  description?: string;
+  targetType?: "general" | "project" | "survey";
+  targetId?: number;
+  targetLabel?: string;
+  receiptFileId?: number;
+  skipReceipt?: boolean;
+  pettyCashBalance: number;
+  categoryOptions: Array<{ id: number; name: string }>;
+  targetOptions: ExpenseTargetOption[];
+};
 
 export type MatchedEntity = {
   type: ReportKind;
@@ -44,10 +85,14 @@ export type SessionPhoto = {
 export type TechnicianSession = {
   user: RequestUser;
   state: SessionState;
+  flow?: FlowKind;
+  editingField?: ExpenseEditField | SurveyEditField;
+  expense?: ExpenseDraft;
   reportKind?: ReportKind;
   matchedEntity?: MatchedEntity;
   potentialMatches?: MatchedEntity[];
   photos: SessionPhoto[];
+  photosSkipped?: boolean;
   pendingCaptions: string[];
   activitiesList: string[];
   description?: string;
@@ -109,6 +154,7 @@ export class WhatsappConversationService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly docnum: DocumentNumberService,
+    private readonly expenses: ExpensesService,
   ) {}
 
   async handleIncomingMessage(params: {
@@ -252,40 +298,46 @@ export class WhatsappConversationService {
       const combinedCaptions = session.pendingCaptions.join("\n").trim();
       session.pendingCaptions = [];
 
-      // Jika di dalam foto/album sudah disertakan caption laporan (misal: "Laporan Survey CCTV PT Telkom, Tempat pemasangan bagus...")
-      if (combinedCaptions) {
-        await this.processTextInput(senderJid, session, combinedCaptions);
+      // 1. Jika sedang di tahap unggah foto nota pengeluaran
+      if (session.flow === "expense" && session.expense) {
+        const latestPhoto = session.photos[session.photos.length - 1];
+        if (latestPhoto) {
+          session.expense.receiptFileId = latestPhoto.fileId;
+          session.expense.skipReceipt = false;
+        }
+        if (session.state === "EXPENSE_RECEIPT" || session.state === "CONFIRMING_EXPENSE") {
+          session.editingField = undefined;
+          await this.showExpenseConfirmation(session);
+          return;
+        }
+        await session.replyFn?.("📸 Foto nota tersimpan di sesi ini. Silakan lanjut menjawab pertanyaan di atas.");
         return;
       }
 
-      // Jika sebelumnya user sudah mengisi data laporan & tinggal menunggu foto dikirim
-      if (session.state === "WAITING_PHOTOS" && session.matchedEntity && session.description) {
-        await this.checkCompletenessAndFinalize(senderJid, session);
+      // 2. Jika sedang di tahap tunggu foto survey atau edit foto saat konfirmasi survey
+      if (
+        session.flow === "survey" &&
+        (session.state === "WAITING_PHOTOS" || session.state === "CONFIRMING_SURVEY")
+      ) {
+        session.photosSkipped = false;
+        session.editingField = undefined;
+        await this.showSurveyConfirmation(session);
         return;
       }
 
-      // Jika user baru mengirim foto tanpa caption
-      const count = session.photos.length;
-      const suggestions = await this.getQuickSuggestions(session.user.id, session.reportKind);
-      if (suggestions.length > 0 && session.state === "IDLE") {
-        session.potentialMatches = suggestions;
-        session.state = "WAITING_TARGET";
-        const listStr = suggestions
-          .map((m, i) => `${i + 1}. [${this.kindLabel(m.type)}] ${m.title}`)
-          .join("\n");
+      // 3. Jika sedang berada di tengah alur survey (mis. belum selesai isi deskripsi)
+      if (session.flow === "survey") {
         await session.replyFn?.(
-          `📸 *${count} foto berhasil diterima!*\n\n` +
-            `Silakan kirim deskripsi laporan Anda, contoh:\n` +
-            `*"Laporan Survey CCTV PT Telkom, tempat pemasangan bagus, perlu kabel lebih panjang"*\n\n` +
-            `Atau pilih nomor pekerjaan aktif di bawah ini:\n${listStr}\n` +
-            `0. Buat Laporan Survey / Pekerjaan Baru`,
+          `📸 *${session.photos.length} foto dokumentasi diterima!* Silakan lanjut menjawab pertanyaan di atas.`,
         );
-      } else {
-        await session.replyFn?.(
-          `📸 *${count} foto berhasil diterima!*\n\n` +
-            `Silakan kirim keterangan laporan Anda (Contoh: *"Laporan Survey CCTV PT Telkom, tempat pemasangan bagus, perlu kabel lebih panjang"*).`,
-        );
+        return;
       }
+
+      // 4. State IDLE / WAITING_MENU: tanya dulu foto ini untuk Pengeluaran atau Survey
+      await this.promptMainMenu(session, {
+        photoCount: session.photos.length,
+        captionHint: combinedCaptions || undefined,
+      });
     } catch (err: any) {
       this.logger.error(`Error onPhotoBatchReady: ${err?.message}`, err?.stack);
     }
@@ -294,43 +346,733 @@ export class WhatsappConversationService {
   private async processTextInput(senderJid: string, session: TechnicianSession, rawText: string) {
     const trimmed = rawText.trim();
     if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
 
     // ─── Perintah Batal / Reset ───
-    if (["batal", "reset", "cancel", "/reset", "/batal"].includes(trimmed.toLowerCase())) {
+    if (["batal", "reset", "cancel", "/reset", "/batal"].includes(lower)) {
       this.clearPhotoTimer(senderJid);
       this.sessions.delete(senderJid);
       await session.replyFn?.(
-        "🔄 Sesi laporan telah di-reset. Silakan kirim foto baru beserta keterangan laporan Anda.",
+        "🔄 Sesi dibatalkan. Ketik *MENU* atau kirim pesan apa saja untuk memulai lagi.",
       );
       return;
     }
 
-    // ─── Perintah Bantuan / Status ───
-    if (["bantuan", "help", "status", "menu", "/help", "halo", "hi", "ping"].includes(trimmed.toLowerCase()) && session.photos.length === 0) {
-      await session.replyFn?.(
-        `🤖 *Bot WhatsApp Akuntra ERP*\n\n` +
-          `Anda dapat mengirim laporan *Survey*, *Instalasi Project*, atau *Surat Jalan* langsung lewat chat ini:\n\n` +
-          `1️⃣ Kirim 1 atau beberapa foto dokumentasi lapangan\n` +
-          `2️⃣ Sertakan caption atau balas dengan pesan seperti:\n` +
-          `   • *"Laporan Survey CCTV PT Telkom, tempat pemasangan bagus, perlu kabel lebih panjang"*\n` +
-          `   • *"Laporan Instalasi PT Telkom, pemasangan 8 kamera selesai dan normal"*\n` +
-          `   • *"Laporan Surat Jalan PT Telkom, barang sudah diterima Pak Budi lengkap"*\n\n` +
-          `Bot akan otomatis mencocokkan data, mengupdate/membuat data di ERP, menyusun PDF laporan resmi, dan mengirimkan file PDF-nya kepada Anda.\n\n` +
-          `Ketik *BATAL* kapan saja untuk mengulang dari awal.`,
-      );
+    // ─── Perintah Menu / Bantuan (kembali ke pilihan awal) ───
+    if (["menu", "bantuan", "help", "/help", "/menu"].includes(lower)) {
+      this.resetFlowState(session);
+      await this.promptMainMenu(session);
       return;
     }
 
-    // Jika sedang menunggu foto dan user mengetik "lanjut" / "tanpa foto"
+    // ─── State: IDLE atau WAITING_MENU ───
+    if (session.state === "IDLE" || session.state === "WAITING_MENU") {
+      const choice = this.parseMainMenuChoice(lower);
+      if (choice === "expense") {
+        await this.startExpenseFlow(session);
+        return;
+      }
+      if (choice === "survey") {
+        await this.startSurveyFlow(session);
+        return;
+      }
+      await this.promptMainMenu(session);
+      return;
+    }
+
+    // ─── Alur Catat Pengeluaran ───
+    if (session.flow === "expense") {
+      await this.handleExpenseInput(senderJid, session, trimmed);
+      return;
+    }
+
+    // ─── Alur Laporan Survey ───
+    if (session.flow === "survey") {
+      await this.handleSurveyInput(senderJid, session, trimmed);
+      return;
+    }
+
+    await this.promptMainMenu(session);
+  }
+
+  private resetFlowState(session: TechnicianSession) {
+    session.state = "WAITING_MENU";
+    session.flow = undefined;
+    session.editingField = undefined;
+    session.expense = undefined;
+    session.reportKind = undefined;
+    session.matchedEntity = undefined;
+    session.potentialMatches = undefined;
+    session.description = undefined;
+    session.location = undefined;
+    session.pendingTargetName = undefined;
+    session.photosSkipped = false;
+    session.activitiesList = [];
+  }
+
+  private parseMainMenuChoice(lower: string): FlowKind | null {
     if (
-      session.state === "WAITING_PHOTOS" &&
-      ["lanjut", "skip", "tanpa foto", "buat pdf", "cetak"].includes(trimmed.toLowerCase())
+      lower === "1" ||
+      /^(catat\s+)?(pengeluaran|biaya|expense|reimburse|nota|bon|struk)$/.test(lower)
     ) {
+      return "expense";
+    }
+    if (
+      lower === "2" ||
+      /^(laporan\s+|catat\s+)?(survey|survei)$/.test(lower)
+    ) {
+      return "survey";
+    }
+    return null;
+  }
+
+  private async promptMainMenu(
+    session: TechnicianSession,
+    opts?: { photoCount?: number; captionHint?: string },
+  ) {
+    session.state = "WAITING_MENU";
+    const canExpense = can(session.user.role, "expenses", "C");
+    const canSurvey = can(session.user.role, "surveys", "U") || can(session.user.role, "surveys", "C");
+
+    if (!canExpense && !canSurvey) {
+      await session.replyFn?.(
+        `Halo *${session.user.name}*! Peran Anda (${session.user.role}) belum memiliki akses pencatatan Pengeluaran atau Survey melalui Bot WA.`,
+      );
+      return;
+    }
+
+    const lines: string[] = [];
+    if (canExpense) lines.push("1️⃣ *Catat Pengeluaran*");
+    if (canSurvey) lines.push("2️⃣ *Laporan Survey*");
+
+    const header = opts?.photoCount
+      ? `📸 *${opts.photoCount} foto diterima!*\nFoto ini mau dicatat untuk apa?`
+      : `🤖 *Bot WhatsApp Akuntra ERP*\nHalo *${session.user.name}*, mau catat apa hari ini?`;
+
+    await session.replyFn?.(
+      `${header}\n\n${lines.join("\n")}\n\nBalas dengan angka *1* atau *2*.\n_(Ketik *BATAL* kapan saja untuk membatalkan)_`,
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // WIZARD 1: CATAT PENGELUARAN
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  private async startExpenseFlow(session: TechnicianSession) {
+    if (!can(session.user.role, "expenses", "C")) {
+      await session.replyFn?.(
+        `⛔ Peran Anda (${session.user.role}) tidak memiliki izin untuk mencatat pengeluaran.`,
+      );
+      return;
+    }
+
+    const [categories, pettyBalance, targetOptions] = await Promise.all([
+      this.prisma.main.expenseCategory.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+        take: 20,
+      }),
+      pettyCashAvailable(this.prisma.main, session.user.id).catch(() => 0),
+      this.getExpenseTargetOptions(session.user.id),
+    ]);
+
+    const existingPhoto = session.photos[session.photos.length - 1];
+    session.flow = "expense";
+    session.editingField = undefined;
+    session.expense = {
+      pettyCashBalance: pettyBalance,
+      categoryOptions: categories,
+      targetOptions,
+      receiptFileId: existingPhoto?.fileId,
+    };
+
+    await this.askExpenseFunding(session);
+  }
+
+  private async getExpenseTargetOptions(userId: number): Promise<ExpenseTargetOption[]> {
+    const out: ExpenseTargetOption[] = [];
+    const [myProjects, mySurveys] = await Promise.all([
+      this.prisma.main.project.findMany({
+        where: {
+          status: { in: ["BERJALAN", "DITUNDA"] },
+          OR: [{ picId: userId }, { members: { some: { userId } } }],
+        },
+        select: { id: true, name: true },
+        orderBy: { id: "desc" },
+        take: 4,
+      }),
+      this.prisma.main.survey.findMany({
+        where: {
+          status: { in: ["DIMINTA", "DIJADWALKAN", "BERJALAN"] },
+          OR: [{ requestedById: userId }, { members: { some: { userId } } }],
+        },
+        include: { lead: { select: { name: true } } },
+        orderBy: { id: "desc" },
+        take: 4,
+      }),
+    ]);
+
+    for (const p of myProjects) {
+      out.push({ type: "project", id: p.id, label: `[Proyek] ${p.name}` });
+    }
+    for (const s of mySurveys) {
+      out.push({ type: "survey", id: s.id, label: `[Survey #${s.id}] ${s.lead.name}` });
+    }
+
+    if (out.length < 6) {
+      const moreProjects = await this.prisma.main.project.findMany({
+        where: {
+          status: { in: ["BERJALAN", "DITUNDA"] },
+          id: { notIn: myProjects.map((p) => p.id) },
+        },
+        select: { id: true, name: true },
+        orderBy: { id: "desc" },
+        take: Math.max(0, 6 - out.length),
+      });
+      for (const p of moreProjects) {
+        out.push({ type: "project", id: p.id, label: `[Proyek] ${p.name}` });
+      }
+    }
+
+    if (out.length < 8) {
+      const moreSurveys = await this.prisma.main.survey.findMany({
+        where: {
+          status: { in: ["DIMINTA", "DIJADWALKAN", "BERJALAN"] },
+          id: { notIn: mySurveys.map((s) => s.id) },
+        },
+        include: { lead: { select: { name: true } } },
+        orderBy: { id: "desc" },
+        take: Math.max(0, 8 - out.length),
+      });
+      for (const s of moreSurveys) {
+        out.push({ type: "survey", id: s.id, label: `[Survey #${s.id}] ${s.lead.name}` });
+      }
+    }
+
+    return out.slice(0, 8);
+  }
+
+  private fundingLabel(src?: ExpenseFundingSource): string {
+    if (src === "TALANGAN_PRIBADI") return "Talangan Pribadi (Reimburse)";
+    if (src === "PETTY_CASH") return "Saldo Petty Cash";
+    return "Dana Perusahaan";
+  }
+
+  private async askExpenseFunding(session: TechnicianSession) {
+    const exp = session.expense!;
+    session.state = "EXPENSE_FUNDING";
+    const pettyInfo =
+      exp.pettyCashBalance > 0
+        ? `Saldo: Rp${exp.pettyCashBalance.toLocaleString("id-ID")}`
+        : "Saldo Rp0";
+    await session.replyFn?.(
+      `💸 *Catat Pengeluaran — Pilih Sumber Dana*\n\n` +
+        `1. Dana Perusahaan\n` +
+        `2. Talangan Pribadi (Reimburse)\n` +
+        `3. Saldo Petty Cash (${pettyInfo})\n\n` +
+        `Balas dengan angka *1*, *2*, atau *3*:`,
+    );
+  }
+
+  private async askExpenseCategory(session: TechnicianSession) {
+    const exp = session.expense!;
+    if (exp.categoryOptions.length === 0) {
+      // Tidak ada kategori terdaftar di DB -> lanjut ke langkah berikutnya
+      await this.advanceExpenseStep(session);
+      return;
+    }
+    session.state = "EXPENSE_CATEGORY";
+    const list = exp.categoryOptions.map((c, i) => `${i + 1}. ${c.name}`).join("\n");
+    await session.replyFn?.(
+      `🏷️ *Pilih Kategori Pengeluaran*\n\n${list}\n\nBalas dengan *nomor* atau *nama kategori*:`,
+    );
+  }
+
+  private async askExpenseAmount(session: TechnicianSession) {
+    session.state = "EXPENSE_AMOUNT";
+    await session.replyFn?.(
+      `💰 *Berapa nominal pengeluarannya?*\nContoh: *50000*, *50.000*, atau *50rb*`,
+    );
+  }
+
+  private async askExpenseDesc(session: TechnicianSession) {
+    session.state = "EXPENSE_DESC";
+    await session.replyFn?.(
+      `📝 *Untuk apa pengeluaran ini?*\nContoh: *Bensin motor survey ke Bekasi* atau *Makan siang tim lapangan*`,
+    );
+  }
+
+  private async askExpenseTarget(session: TechnicianSession) {
+    const exp = session.expense!;
+    session.state = "EXPENSE_TARGET";
+    const list = exp.targetOptions.map((t, i) => `${i + 1}. ${t.label}`).join("\n");
+    await session.replyFn?.(
+      `📌 *Terkait Proyek atau Survey mana?*\n\n` +
+        `0. Operasional Umum (tanpa proyek/survey)\n` +
+        (list ? `${list}\n` : "") +
+        `\nBalas dengan angka *0${exp.targetOptions.length ? `-${exp.targetOptions.length}` : ""}*:`,
+    );
+  }
+
+  private async askExpenseReceipt(session: TechnicianSession) {
+    const exp = session.expense!;
+    session.state = "EXPENSE_RECEIPT";
+    if (exp.fundingSource === "PETTY_CASH") {
+      await session.replyFn?.(
+        `📸 *Kirim foto nota / struk* (wajib untuk Saldo Petty Cash).`,
+      );
+    } else {
+      await session.replyFn?.(
+        `📸 *Kirim foto nota / struk* sekarang, atau ketik *SKIP* jika tanpa foto.`,
+      );
+    }
+  }
+
+  private async advanceExpenseStep(session: TechnicianSession) {
+    const exp = session.expense!;
+    if (session.editingField) {
+      session.editingField = undefined;
+      await this.showExpenseConfirmation(session);
+      return;
+    }
+    if (!exp.fundingSource) {
+      await this.askExpenseFunding(session);
+      return;
+    }
+    if (exp.categoryOptions.length > 0 && !exp.categoryId) {
+      await this.askExpenseCategory(session);
+      return;
+    }
+    if (!exp.amount || exp.amount <= 0) {
+      await this.askExpenseAmount(session);
+      return;
+    }
+    if (!exp.description) {
+      await this.askExpenseDesc(session);
+      return;
+    }
+    if (!exp.targetType) {
+      await this.askExpenseTarget(session);
+      return;
+    }
+    if (!exp.receiptFileId && (!exp.skipReceipt || exp.fundingSource === "PETTY_CASH")) {
+      await this.askExpenseReceipt(session);
+      return;
+    }
+    await this.showExpenseConfirmation(session);
+  }
+
+  private async showExpenseConfirmation(session: TechnicianSession) {
+    const exp = session.expense!;
+    session.state = "CONFIRMING_EXPENSE";
+    const fotoLabel = exp.receiptFileId ? "Terlampir (1 foto)" : "Tanpa foto";
+    await session.replyFn?.(
+      `📋 *Konfirmasi Catat Pengeluaran*\n\n` +
+        `1. Sumber Dana: *${this.fundingLabel(exp.fundingSource)}*\n` +
+        `2. Kategori: *${exp.categoryName || "-"}*\n` +
+        `3. Nominal: *Rp${Number(exp.amount || 0).toLocaleString("id-ID")}*\n` +
+        `4. Untuk Apa: *${exp.description || "-"}*\n` +
+        `5. Proyek / Survey: *${exp.targetLabel || "Operasional Umum"}*\n` +
+        `6. Foto Nota: *${fotoLabel}*\n\n` +
+        `Apakah data sudah benar?\n` +
+        `• Balas *YA* untuk simpan\n` +
+        `• Balas *UBAH <nomor>* untuk edit (contoh: *UBAH 3* atau *UBAH 4*)\n` +
+        `• Balas *BATAL* untuk membatalkan`,
+    );
+  }
+
+  private parseNominalRupiah(input: string): number {
+    const cleaned = input.toLowerCase().replace(/rp/g, "").replace(/\s+/g, "").trim();
+    if (!cleaned) return 0;
+
+    // Format shorthand: 50rb / 50k / 1,5jt / 1.5jt
+    const unitMatch = cleaned.match(/^(\d+(?:[.,]\d+)?)(rb|ribu|k|jt|juta)$/);
+    if (unitMatch) {
+      const base = Number(unitMatch[1]!.replace(",", "."));
+      const mult = ["jt", "juta"].includes(unitMatch[2]!) ? 1_000_000 : 1_000;
+      return Number.isFinite(base) ? Math.round(base * mult) : 0;
+    }
+
+    // Format angka biasa dengan pemisah ribuan (titik/koma): 50.000 -> 50000
+    const digitsOnly = cleaned.replace(/[^\d]/g, "");
+    const val = Number(digitsOnly);
+    return Number.isFinite(val) ? Math.round(val) : 0;
+  }
+
+  private todayWibIso(): string {
+    return new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+  }
+
+  private async handleExpenseInput(senderJid: string, session: TechnicianSession, trimmed: string) {
+    const exp = session.expense;
+    if (!exp) {
+      await this.promptMainMenu(session);
+      return;
+    }
+    const lower = trimmed.toLowerCase();
+
+    if (session.state === "EXPENSE_FUNDING") {
+      let chosen: ExpenseFundingSource | null = null;
+      if (lower === "1" || lower.includes("perusahaan") || lower.includes("kantor")) {
+        chosen = "PERUSAHAAN";
+      } else if (lower === "2" || lower.includes("talangan") || lower.includes("pribadi") || lower.includes("reimburse")) {
+        chosen = "TALANGAN_PRIBADI";
+      } else if (lower === "3" || lower.includes("petty")) {
+        if (exp.pettyCashBalance <= 0) {
+          await session.replyFn?.(
+            `⚠️ Saldo Petty Cash Anda saat ini *Rp0*. Pilih *1* (Dana Perusahaan) atau *2* (Talangan Pribadi).`,
+          );
+          return;
+        }
+        chosen = "PETTY_CASH";
+      }
+      if (!chosen) {
+        await session.replyFn?.("Balas dengan angka *1*, *2*, atau *3* untuk memilih sumber dana.");
+        return;
+      }
+      if (chosen === "PETTY_CASH" && exp.amount && exp.amount > exp.pettyCashBalance) {
+        await session.replyFn?.(
+          `⚠️ Saldo Petty Cash Anda hanya *Rp${exp.pettyCashBalance.toLocaleString("id-ID")}*, kurang dari nominal Rp${exp.amount.toLocaleString("id-ID")}. Pilih sumber dana lain atau ubah nominalnya.`,
+        );
+        return;
+      }
+      exp.fundingSource = chosen;
+      if (chosen === "PETTY_CASH" && !exp.receiptFileId) {
+        exp.skipReceipt = false;
+      }
+      await this.advanceExpenseStep(session);
+      return;
+    }
+
+    if (session.state === "EXPENSE_CATEGORY") {
+      let picked: { id: number; name: string } | undefined;
+      if (/^\d{1,2}$/.test(trimmed)) {
+        const idx = Number(trimmed) - 1;
+        if (idx >= 0 && idx < exp.categoryOptions.length) {
+          picked = exp.categoryOptions[idx];
+        }
+      } else {
+        picked = exp.categoryOptions.find((c) => c.name.toLowerCase().includes(lower));
+      }
+      if (!picked) {
+        await session.replyFn?.(
+          `Kategori tidak ditemukan. Balas dengan nomor *1-${exp.categoryOptions.length}* sesuai daftar.`,
+        );
+        return;
+      }
+      exp.categoryId = picked.id;
+      exp.categoryName = picked.name;
+      await this.advanceExpenseStep(session);
+      return;
+    }
+
+    if (session.state === "EXPENSE_AMOUNT") {
+      const amount = this.parseNominalRupiah(trimmed);
+      if (amount <= 0) {
+        await session.replyFn?.(
+          "⚠️ Nominal tidak valid. Masukkan angka lebih dari 0 (contoh: *50000* atau *50rb*).",
+        );
+        return;
+      }
+      if (exp.fundingSource === "PETTY_CASH" && amount > exp.pettyCashBalance) {
+        await session.replyFn?.(
+          `⚠️ Nominal *Rp${amount.toLocaleString("id-ID")}* melebihi sisa saldo Petty Cash Anda (*Rp${exp.pettyCashBalance.toLocaleString("id-ID")}*). Masukkan nominal lain atau ketik *BATAL* untuk ganti sumber dana.`,
+        );
+        return;
+      }
+      exp.amount = amount;
+      await this.advanceExpenseStep(session);
+      return;
+    }
+
+    if (session.state === "EXPENSE_DESC") {
+      exp.description = trimmed;
+      await this.advanceExpenseStep(session);
+      return;
+    }
+
+    if (session.state === "EXPENSE_TARGET") {
+      if (trimmed === "0" || ["umum", "operasional", "skip", "tidak ada", "-"].includes(lower)) {
+        exp.targetType = "general";
+        exp.targetId = undefined;
+        exp.targetLabel = "Operasional Umum";
+        await this.advanceExpenseStep(session);
+        return;
+      }
+      if (/^\d{1,2}$/.test(trimmed)) {
+        const idx = Number(trimmed) - 1;
+        const picked = exp.targetOptions[idx];
+        if (picked) {
+          exp.targetType = picked.type;
+          exp.targetId = picked.id;
+          exp.targetLabel = picked.label;
+          await this.advanceExpenseStep(session);
+          return;
+        }
+      }
+      await session.replyFn?.(
+        `Balas dengan angka *0* (Operasional Umum)${exp.targetOptions.length ? ` atau *1-${exp.targetOptions.length}*` : ""}.`,
+      );
+      return;
+    }
+
+    if (session.state === "EXPENSE_RECEIPT") {
+      if (["skip", "lanjut", "tanpa foto", "hapus", "hapus foto", "tidak"].includes(lower)) {
+        if (exp.fundingSource === "PETTY_CASH") {
+          await session.replyFn?.("⚠️ Foto nota/struk *wajib* dikirim untuk Saldo Petty Cash.");
+          return;
+        }
+        exp.receiptFileId = undefined;
+        exp.skipReceipt = true;
+        await this.advanceExpenseStep(session);
+        return;
+      }
+      await session.replyFn?.(
+        exp.fundingSource === "PETTY_CASH"
+          ? "📸 Silakan kirim *foto nota/struk* langsung di chat ini."
+          : "📸 Silakan kirim *foto nota/struk* langsung di chat ini, atau ketik *SKIP* jika tanpa foto.",
+      );
+      return;
+    }
+
+    if (session.state === "CONFIRMING_EXPENSE") {
+      if (["ya", "iya", "ok", "oke", "simpan", "benar", "setuju", "lanjut"].includes(lower)) {
+        await this.finalizeExpense(senderJid, session);
+        return;
+      }
+      const editField = this.parseExpenseEditField(lower);
+      if (editField) {
+        session.editingField = editField;
+        if (editField === "funding") await this.askExpenseFunding(session);
+        else if (editField === "category") await this.askExpenseCategory(session);
+        else if (editField === "amount") await this.askExpenseAmount(session);
+        else if (editField === "description") await this.askExpenseDesc(session);
+        else if (editField === "target") await this.askExpenseTarget(session);
+        else if (editField === "receipt") await this.askExpenseReceipt(session);
+        return;
+      }
+      await session.replyFn?.(
+        `Balas *YA* untuk simpan, *UBAH <1-6>* untuk edit bagian yang salah, atau *BATAL* untuk membatalkan.`,
+      );
+    }
+  }
+
+  private parseExpenseEditField(lower: string): ExpenseEditField | null {
+    const clean = lower.replace(/^(ubah|edit|ganti|revisi)\s+/i, "").trim();
+    const hasEditPrefix = /^(ubah|edit|ganti|revisi)\b/i.test(lower);
+    if (!hasEditPrefix && !/^[1-6]$/.test(clean)) return null;
+    if (clean === "1" || clean.includes("dana") || clean.includes("sumber")) return "funding";
+    if (clean === "2" || clean.includes("kategori")) return "category";
+    if (clean === "3" || clean.includes("nominal") || clean.includes("jumlah") || clean.includes("harga")) return "amount";
+    if (clean === "4" || clean.includes("untuk") || clean.includes("keterangan") || clean.includes("alasan") || clean.includes("deskripsi")) return "description";
+    if (clean === "5" || clean.includes("proyek") || clean.includes("project") || clean.includes("survey")) return "target";
+    if (clean === "6" || clean.includes("foto") || clean.includes("nota") || clean.includes("struk")) return "receipt";
+    return null;
+  }
+
+  private async finalizeExpense(senderJid: string, session: TechnicianSession) {
+    const exp = session.expense;
+    if (!exp || !exp.amount || !exp.fundingSource) return;
+
+    try {
+      const created = await this.expenses.create(
+        {
+          date: this.todayWibIso(),
+          categoryId: exp.categoryId,
+          amount: exp.amount,
+          description: exp.description || "Pengeluaran operasional",
+          fundingSource: exp.fundingSource,
+          projectId: exp.targetType === "project" ? exp.targetId : undefined,
+          surveyId: exp.targetType === "survey" ? exp.targetId : undefined,
+          receiptFileId: exp.receiptFileId,
+          receiptFileIds: exp.receiptFileId ? String(exp.receiptFileId) : undefined,
+        },
+        session.user,
+      );
+
+      await session.replyFn?.(
+        `✅ *Pengeluaran berhasil dicatat!*\n\n` +
+          `• ID: #${created.id}\n` +
+          `• Sumber Dana: ${this.fundingLabel(exp.fundingSource)}\n` +
+          `• Kategori: ${exp.categoryName || "-"}\n` +
+          `• Nominal: Rp${Number(exp.amount).toLocaleString("id-ID")}\n` +
+          `• Untuk Apa: ${exp.description || "-"}\n` +
+          `• Proyek / Survey: ${exp.targetLabel || "Operasional Umum"}\n` +
+          `• Status: Dilaporkan (menunggu verifikasi Finance)\n\n` +
+          `Ketik *MENU* untuk mencatat data lainnya.`,
+      );
+      this.clearPhotoTimer(senderJid);
+      this.sessions.delete(senderJid);
+    } catch (err: any) {
+      this.logger.error(`Error finalizeExpense: ${err?.message}`, err?.stack);
+      await session.replyFn?.(
+        `❌ Gagal menyimpan pengeluaran: ${err?.message || "Terjadi kesalahan sistem"}. Anda bisa ketik *UBAH <nomor>* untuk memperbaiki atau *BATAL*.`,
+      );
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // WIZARD 2: LAPORAN SURVEY
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  private async startSurveyFlow(session: TechnicianSession) {
+    if (!can(session.user.role, "surveys", "U") && !can(session.user.role, "surveys", "C")) {
+      await session.replyFn?.(
+        `⛔ Peran Anda (${session.user.role}) tidak memiliki izin untuk mencatat laporan survey.`,
+      );
+      return;
+    }
+
+    session.flow = "survey";
+    session.reportKind = "survey";
+    session.editingField = undefined;
+    await this.askSurveyTarget(session);
+  }
+
+  private async askSurveyTarget(session: TechnicianSession) {
+    const suggestions = await this.getQuickSuggestions(session.user.id, "survey");
+    session.potentialMatches = suggestions;
+    session.state = "WAITING_TARGET";
+
+    const listStr = suggestions.map((m, i) => `${i + 1}. ${m.title}`).join("\n");
+    await session.replyFn?.(
+      `📋 *Laporan Survey — Pilih Survey*\n\n` +
+        (listStr ? `${listStr}\n` : "") +
+        `0. Buat Laporan Survey Baru\n\n` +
+        `Balas dengan *nomor pilihan (0${suggestions.length ? `-${suggestions.length}` : ""})* atau ketik nama pelanggan/lead:`,
+    );
+  }
+
+  private async askSurveyLocation(session: TechnicianSession) {
+    const entity = session.matchedEntity;
+    session.state = "WAITING_LOCATION";
+    await session.replyFn?.(
+      `📍 *Di mana lokasi / alamat survey${entity ? ` (${entity.title})` : ""}?*\nContoh: *Gedung Telkom Lt. 3, Jl. Gatot Subroto Jakarta*`,
+    );
+  }
+
+  private async askSurveyDescription(session: TechnicianSession) {
+    const entity = session.matchedEntity;
+    session.state = "WAITING_DESCRIPTION";
+    await session.replyFn?.(
+      `📝 *Tulis hasil / catatan teknis survey${entity ? ` untuk ${entity.title}` : ""}:*\nContoh: *Plafon gypsum tinggi 4m, jarak ke panel listrik ±15m, butuh tangga lipat*`,
+    );
+  }
+
+  private async askSurveyPhotos(session: TechnicianSession) {
+    session.state = "WAITING_PHOTOS";
+    const info =
+      session.photos.length > 0
+        ? `Saat ini sudah ada *${session.photos.length} foto* tersimpan.\nKirim foto tambahan, ketik *HAPUS FOTO* untuk mengosongkan, atau ketik *LANJUT*.`
+        : `📸 *Kirim foto dokumentasi lokasi* (bisa 1 atau beberapa foto sekaligus), atau ketik *SKIP* jika tanpa foto.`;
+    await session.replyFn?.(info);
+  }
+
+  private async showSurveyConfirmation(session: TechnicianSession) {
+    const entity = session.matchedEntity;
+    if (!entity) return;
+    session.state = "CONFIRMING_SURVEY";
+    const loc = session.location || entity.location || "-";
+    await session.replyFn?.(
+      `📋 *Konfirmasi Laporan Survey*\n\n` +
+        `1. Target Survey: *${entity.title}*\n` +
+        `2. Lokasi: *${loc}*\n` +
+        `3. Hasil Survey: *${session.description || "-"}*\n` +
+        `4. Foto Dokumentasi: *${session.photos.length} foto*\n\n` +
+        `Apakah data sudah benar?\n` +
+        `• Balas *YA* untuk simpan & buat PDF\n` +
+        `• Balas *UBAH <nomor>* untuk edit (contoh: *UBAH 3* untuk ubah hasil survey)\n` +
+        `• Balas *BATAL* untuk membatalkan`,
+    );
+  }
+
+  private parseSurveyEditField(lower: string): SurveyEditField | null {
+    const clean = lower.replace(/^(ubah|edit|ganti|revisi)\s+/i, "").trim();
+    const hasEditPrefix = /^(ubah|edit|ganti|revisi)\b/i.test(lower);
+    if (!hasEditPrefix && !/^[1-4]$/.test(clean)) return null;
+    if (clean === "1" || clean.includes("target") || clean.includes("survey") || clean.includes("lead")) return "target";
+    if (clean === "2" || clean.includes("lokasi") || clean.includes("alamat")) return "location";
+    if (clean === "3" || clean.includes("hasil") || clean.includes("catatan") || clean.includes("deskripsi") || clean.includes("keterangan")) return "description";
+    if (clean === "4" || clean.includes("foto") || clean.includes("gambar")) return "photos";
+    return null;
+  }
+
+  private async handleSurveyInput(senderJid: string, session: TechnicianSession, trimmed: string) {
+    const lower = trimmed.toLowerCase();
+
+    if (session.state === "WAITING_TARGET") {
+      if (/^\d{1,2}$/.test(trimmed)) {
+        const num = Number(trimmed);
+        if (num === 0) {
+          session.potentialMatches = undefined;
+          session.state = "SURVEY_NEW_NAME";
+          await session.replyFn?.(
+            `📝 Ketik *nama Pelanggan / Lead* untuk survey baru ini (contoh: *PT Telkom Jakarta*):`,
+          );
+          return;
+        }
+        const idx = num - 1;
+        const chosen = session.potentialMatches?.[idx];
+        if (chosen) {
+          session.matchedEntity = chosen;
+          session.reportKind = "survey";
+          session.potentialMatches = undefined;
+          if (chosen.location && chosen.location !== "-") {
+            session.location = chosen.location;
+          }
+          await this.checkCompletenessAndFinalize(senderJid, session);
+          return;
+        }
+      }
+
+      // Cari berdasarkan teks nama lead/pelanggan
+      const matchRes = await this.smartFindEntities(trimmed, trimmed, "survey");
+      if (matchRes.matches.length === 1 && matchRes.matches[0]!.isExactMatch) {
+        session.matchedEntity = matchRes.matches[0]!;
+        session.potentialMatches = undefined;
+        if (session.matchedEntity.location && session.matchedEntity.location !== "-") {
+          session.location = session.matchedEntity.location;
+        }
+        await this.checkCompletenessAndFinalize(senderJid, session);
+        return;
+      }
+      if (matchRes.matches.length > 0) {
+        session.potentialMatches = matchRes.matches.slice(0, 6);
+        const listStr = session.potentialMatches.map((m, i) => `${i + 1}. ${m.title}`).join("\n");
+        await session.replyFn?.(
+          `🔍 Ditemukan survey yang cocok dengan *"${trimmed}"*:\n\n${listStr}\n0. Buat Laporan Survey Baru\n\nBalas dengan *nomor pilihan*:`,
+        );
+        return;
+      }
+
+      // Tidak ditemukan -> jadikan target survey baru
+      session.matchedEntity = {
+        type: "survey",
+        id: 0,
+        title: `Survey — ${trimmed}`,
+        customerName: trimmed,
+        newTargetName: trimmed,
+        isBrandNewLeadAndSurvey: true,
+      };
+      session.potentialMatches = undefined;
       await this.checkCompletenessAndFinalize(senderJid, session);
       return;
     }
 
-    // ─── State: WAITING_LOCATION (Saat membuat Survey / Surat Jalan baru yang belum punya lokasi) ───
+    if (session.state === "SURVEY_NEW_NAME") {
+      session.matchedEntity = {
+        type: "survey",
+        id: 0,
+        title: `Survey — ${trimmed}`,
+        customerName: trimmed,
+        newTargetName: trimmed,
+        isBrandNewLeadAndSurvey: true,
+      };
+      session.location = undefined;
+      await this.checkCompletenessAndFinalize(senderJid, session);
+      return;
+    }
+
     if (session.state === "WAITING_LOCATION" && session.matchedEntity) {
       session.location = trimmed;
       session.matchedEntity.location = trimmed;
@@ -338,244 +1080,98 @@ export class WhatsappConversationService {
       return;
     }
 
-    // ─── State: WAITING_DESCRIPTION (Saat Target sudah terpilih tapi hasil/deskripsi laporan belum ada) ───
     if (session.state === "WAITING_DESCRIPTION" && session.matchedEntity) {
       session.description = trimmed;
-      session.activitiesList.push(
-        ...trimmed
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean),
-      );
-      await this.checkCompletenessAndFinalize(senderJid, session);
-      return;
-    }
-
-    // ─── Pemilihan Nomor dari Daftar Pilihan (0, 1, 2, ...) ───
-    if (
-      session.potentialMatches &&
-      session.potentialMatches.length > 0 &&
-      /^\d{1,2}$/.test(trimmed)
-    ) {
-      const num = Number(trimmed);
-      if (num === 0) {
-        // User memilih 0 -> Buat Data Baru
-        session.potentialMatches = undefined;
-        const targetName = session.pendingTargetName || "";
-        if (targetName) {
-          session.matchedEntity = {
-            type: session.reportKind || "survey",
-            id: 0,
-            title: `${this.kindLabel(session.reportKind || "survey")} — ${targetName}`,
-            customerName: targetName,
-            newTargetName: targetName,
-            isBrandNewLeadAndSurvey: (session.reportKind || "survey") === "survey",
-          };
-          await this.checkCompletenessAndFinalize(senderJid, session);
-        } else {
-          session.state = "WAITING_TARGET";
-          await session.replyFn?.(
-            `📝 Silakan ketik *nama Lead / Customer / Project* beserta lokasinya (Contoh: *"Survey CCTV PT Telkom, lokasi Jl. Sudirman No. 10"*):`,
-          );
-        }
-        return;
-      }
-
-      const idx = num - 1;
-      if (idx >= 0 && idx < session.potentialMatches.length) {
-        const chosen = session.potentialMatches[idx]!;
-        session.matchedEntity = chosen;
-        session.reportKind = chosen.type;
-        session.potentialMatches = undefined;
-        await this.checkCompletenessAndFinalize(senderJid, session);
-        return;
-      }
-    }
-
-    // ─── Jika User sudah memilih Target namun mengirim kalimat tambahan ───
-    if (session.matchedEntity && !session.description) {
-      session.description = trimmed;
-      session.activitiesList.push(
-        ...trimmed
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean),
-      );
-      await this.checkCompletenessAndFinalize(senderJid, session);
-      return;
-    }
-
-    // ─── Parsing Pesan Natural (Contoh: "[4 foto] Laporan Survey CCTV PT Telkom , Tempat Pemasang Bagaus, kemungkina perlu kabel yang lebih panjang") ───
-    const parsed = this.parseNaturalReportMessage(trimmed);
-    if (parsed.kind) {
-      session.reportKind = parsed.kind;
-    }
-    if (parsed.location && !session.location) {
-      session.location = parsed.location;
-    }
-    if (parsed.description) {
-      session.description = session.description
-        ? `${session.description}\n${parsed.description}`
-        : parsed.description;
-      const lines = parsed.description
+      session.activitiesList = trimmed
         .split("\n")
         .map((l) => l.trim())
         .filter(Boolean);
-      for (const l of lines) {
-        if (!session.activitiesList.includes(l)) session.activitiesList.push(l);
-      }
-    }
-
-    const searchQuery = parsed.targetQuery || trimmed;
-    const matchRes = await this.smartFindEntities(searchQuery, trimmed, session.reportKind);
-
-    // Jika waktu pencocokan natural (tanpa koma) ditemukan sisa teks setelah nama entitas sebagai deskripsi
-    if (!session.description && matchRes.extractedDescription) {
-      session.description = matchRes.extractedDescription;
-      session.activitiesList.push(matchRes.extractedDescription);
-    }
-
-    const topMatch = matchRes.matches[0];
-    if (topMatch && topMatch.isExactMatch) {
-      session.matchedEntity = topMatch;
-      session.reportKind = topMatch.type;
-      session.potentialMatches = undefined;
       await this.checkCompletenessAndFinalize(senderJid, session);
       return;
     }
 
-    if (matchRes.matches.length > 0) {
-      session.potentialMatches = matchRes.matches.slice(0, 5);
-      session.pendingTargetName = parsed.targetQuery || undefined;
-      session.state = "WAITING_TARGET";
-      const optionsText = session.potentialMatches
-        .map((m, i) => `${i + 1}. [${this.kindLabel(m.type)}] ${m.title}`)
-        .join("\n");
+    if (session.state === "WAITING_PHOTOS") {
+      if (["hapus foto", "hapus", "kosongkan"].includes(lower)) {
+        session.photos = [];
+        session.photosSkipped = true;
+        session.editingField = undefined;
+        await this.showSurveyConfirmation(session);
+        return;
+      }
+      if (["skip", "lanjut", "tanpa foto", "selesai", "buat pdf", "cetak"].includes(lower)) {
+        session.photosSkipped = true;
+        session.editingField = undefined;
+        await this.showSurveyConfirmation(session);
+        return;
+      }
       await session.replyFn?.(
-        `🔍 Ditemukan ${session.potentialMatches.length === 1 ? "data yang mungkin cocok" : "beberapa data"} dengan *"${parsed.targetQuery || trimmed}"*:\n\n` +
-          `${optionsText}\n` +
-          `0. Buat Data ${this.kindLabel(session.reportKind || "survey")} Baru untuk "${parsed.targetQuery || trimmed}"\n\n` +
-          `Balas dengan *nomor pilihan (0-${session.potentialMatches.length})*:`,
+        `📸 Kirim *foto dokumentasi* langsung di chat ini, atau ketik *SKIP* / *LANJUT* untuk melanjutkan ke konfirmasi.`,
       );
       return;
     }
 
-    // ─── Jika Tidak Ditemukan di Database ───
-    // Jika jenis laporan adalah Survey (atau default) dan user sudah menyebutkan nama target (mis. "CCTV PT Telkom"):
-    if ((session.reportKind === "survey" || !session.reportKind) && parsed.targetQuery && parsed.targetQuery.length >= 3) {
-      session.pendingTargetName = parsed.targetQuery;
-      const activeSuggestions = await this.getQuickSuggestions(session.user.id, "survey");
-      if (activeSuggestions.length > 0 && session.state === "IDLE") {
-        session.potentialMatches = activeSuggestions;
-        session.state = "WAITING_TARGET";
-        const optionsText = activeSuggestions
-          .map((m, i) => `${i + 1}. [${this.kindLabel(m.type)}] ${m.title}`)
-          .join("\n");
-        await session.replyFn?.(
-          `ℹ️ Belum ditemukan Lead/Survey dengan nama *"${parsed.targetQuery}"*.\n\n` +
-            `• Balas *0* untuk membuat *Data Survey & Lead Baru* atas nama *"${parsed.targetQuery}"*\n` +
-            `• Atau pilih nomor jika maksud Anda salah satu pekerjaan aktif berikut:\n${optionsText}`,
-        );
+    if (session.state === "CONFIRMING_SURVEY") {
+      if (["ya", "iya", "ok", "oke", "simpan", "benar", "setuju", "lanjut"].includes(lower)) {
+        await this.finalizeAndSendReport(senderJid, session);
         return;
       }
-
-      // Jika tidak ada suggestion lain atau user memang sedang menginput nama target baru -> langsung siapkan pembuatan Survey baru
-      session.matchedEntity = {
-        type: "survey",
-        id: 0,
-        title: `Survey — ${parsed.targetQuery}`,
-        customerName: parsed.targetQuery,
-        newTargetName: parsed.targetQuery,
-        location: session.location,
-        isBrandNewLeadAndSurvey: true,
-      };
-      await this.checkCompletenessAndFinalize(senderJid, session);
-      return;
+      const editField = this.parseSurveyEditField(lower);
+      if (editField) {
+        session.editingField = editField;
+        if (editField === "target") await this.askSurveyTarget(session);
+        else if (editField === "location") await this.askSurveyLocation(session);
+        else if (editField === "description") await this.askSurveyDescription(session);
+        else if (editField === "photos") await this.askSurveyPhotos(session);
+        return;
+      }
+      await session.replyFn?.(
+        `Balas *YA* untuk simpan & buat PDF, *UBAH <1-4>* untuk edit bagian yang salah, atau *BATAL* untuk membatalkan.`,
+      );
     }
-
-    // Jika Surat Jalan baru dan belum ada di DB
-    if (session.reportKind === "delivery-note" && parsed.targetQuery) {
-      session.matchedEntity = {
-        type: "delivery-note",
-        id: 0,
-        title: `Surat Jalan — ${parsed.targetQuery}`,
-        customerName: parsed.targetQuery,
-        newTargetName: parsed.targetQuery,
-        location: session.location || parsed.targetQuery,
-      };
-      await this.checkCompletenessAndFinalize(senderJid, session);
-      return;
-    }
-
-    // Jika belum jelas targetnya, tampilkan daftar aktif agar user tinggal balas nomor atau namanya
-    const suggestions = await this.getQuickSuggestions(session.user.id, session.reportKind);
-    session.potentialMatches = suggestions;
-    session.state = "WAITING_TARGET";
-    const listText =
-      suggestions.length > 0
-        ? `\n\nDaftar pekerjaan aktif:\n` +
-          suggestions.map((m, i) => `${i + 1}. [${this.kindLabel(m.type)}] ${m.title}`).join("\n") +
-          `\n\nBalas dengan *nomor pilihan (1-${suggestions.length})* atau ketik langsung nama Lead/Customer/Project:`
-        : `\n\nSilakan balas dengan *nama Lead / Customer / Project* serta lokasi (contoh: *"Survey CCTV PT Telkom, Tempat pemasangan bagus"*):`;
-
-    await session.replyFn?.(
-      `❓ Mohon sebutkan laporan ini terkait dengan *Lead / Project / Surat Jalan* mana.${listText}`,
-    );
   }
 
   /**
-   * Cek apakah seluruh data yang dibutuhkan sudah lengkap:
-   * - Jika Survey SUDAH ADA di database (`entity.id > 0`), TIDAK PERLU tanya lokasi/kebutuhan lagi karena data sudah lengkap di DB!
-   *   Hanya pastikan ada deskripsi/hasil laporan, lalu langsung buat PDF + update Survey + kirim PDF ke user.
-   * - Jika harus BUAT SURVEY BARU (`entity.id === 0`), cek apakah `location` dan `description` sudah ada.
-   *   Kalau belum ada, tanyakan ke user terlebih dahulu.
+   * Cek kelengkapan data Survey lalu arahkan ke langkah berikutnya atau ke ringkasan konfirmasi.
    */
-  private async checkCompletenessAndFinalize(senderJid: string, session: TechnicianSession) {
+  private async checkCompletenessAndFinalize(_senderJid: string, session: TechnicianSession) {
     const entity = session.matchedEntity;
     if (!entity) return;
 
-    // 1. Jika harus buat Survey baru (belum ada Survey di Lead tersebut, atau Lead baru), pastikan lokasi sudah diketahui
+    if (session.editingField) {
+      // Jika user mengganti target ke survey baru yang belum punya lokasi, tetap tanya lokasi dulu
+      if (session.editingField === "target" && entity.id === 0 && !(session.location || entity.location)) {
+        await this.askSurveyLocation(session);
+        return;
+      }
+      session.editingField = undefined;
+      await this.showSurveyConfirmation(session);
+      return;
+    }
+
+    // 1. Jika harus buat Survey baru (entity.id === 0), pastikan lokasi sudah diisi
     if (entity.type === "survey" && entity.id === 0) {
       const effectiveLocation = session.location || entity.location;
       if (!effectiveLocation || effectiveLocation === "-") {
-        session.state = "WAITING_LOCATION";
-        await session.replyFn?.(
-          `📍 Lead/Pekerjaan *${entity.title}* belum memiliki data lokasi survey.\n\n` +
-            `Di mana *lokasi / alamat survey* dilaksanakan? (Contoh: *"Gedung Telkom Lt. 3, Jl. Gatot Subroto Jakarta"*):`,
-        );
+        await this.askSurveyLocation(session);
         return;
       }
       entity.location = effectiveLocation;
     }
 
-    // 2. Pastikan deskripsi / hasil laporan sudah ada
+    // 2. Pastikan hasil survey sudah diisi
     if (!session.description || !session.description.trim()) {
-      session.state = "WAITING_DESCRIPTION";
-      const kindWord =
-        entity.type === "survey"
-          ? "hasil survey"
-          : entity.type === "project"
-            ? "hasil instalasi / pekerjaan"
-            : "keterangan pengiriman / penerima surat jalan";
-      await session.replyFn?.(
-        `✅ Target: *${entity.title}*\n\n` +
-          `Bagaimana *${kindWord}* di lapangan? (Contoh: *"Tempat pemasangan bagus, kemungkinan perlu kabel yang lebih panjang"*):`,
-      );
+      await this.askSurveyDescription(session);
       return;
     }
 
-    // 3. Jika user mengirim teks laporan terlebih dahulu tapi belum mengirim foto sama sekali
-    if (session.photos.length === 0 && session.state !== "WAITING_PHOTOS") {
-      session.state = "WAITING_PHOTOS";
-      await session.replyFn?.(
-        `✅ Data laporan untuk *${entity.title}* sudah dicatat.\n\n` +
-          `📸 Silakan kirim *foto dokumentasi* lapangan sekarang (bisa kirim 1 atau banyak foto sekaligus), atau ketik *LANJUT* jika ingin membuat PDF tanpa foto.`,
-      );
+    // 3. Jika belum ada foto dan belum di-skip, tawarkan kirim foto dulu
+    if (session.photos.length === 0 && !session.photosSkipped) {
+      await this.askSurveyPhotos(session);
       return;
     }
 
-    // 4. Semua sudah lengkap! Langsung buat/update data di ERP, generate PDF, attach ke data, & kirim PDF ke WhatsApp user
-    await this.finalizeAndSendReport(senderJid, session);
+    // 4. Tampilkan ringkasan konfirmasi sebelum menyimpan & membuat PDF
+    await this.showSurveyConfirmation(session);
   }
 
   private async finalizeAndSendReport(senderJid: string, session: TechnicianSession) {

@@ -51,6 +51,7 @@ export function StockAddItemDialog({
   const [initialWarehouse, setInitialWarehouse] = React.useState("");
   const [initialQty, setInitialQty] = React.useState("0");
   const [initialSerials, setInitialSerials] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
 
   const isJasa = newItemKind === "JASA";
   const isSn = newItemKind === "BARANG_SN";
@@ -87,6 +88,7 @@ export function StockAddItemDialog({
     validInitialSerials.length !== initialStockQty;
 
   async function handleSaveNewItem() {
+    if (saving) return;
     if (!newItemName.trim() || !newItemSku.trim()) {
       toast("Nama barang/jasa dan kode SKU wajib diisi", "danger");
       return;
@@ -127,6 +129,7 @@ export function StockAddItemDialog({
       }
     }
 
+    setSaving(true);
     try {
       await onSave({
         nama: newItemName.trim(),
@@ -154,6 +157,8 @@ export function StockAddItemDialog({
       });
     } catch {
       return;
+    } finally {
+      setSaving(false);
     }
     onOpenChange(false);
     setNewItemName("");
@@ -399,11 +404,11 @@ export function StockAddItemDialog({
           ) : null}
         </ScrollView>
         <DialogFooter className="pt-1">
-          <Button variant="outline" onPress={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onPress={() => onOpenChange(false)}>
             <Text>Batal</Text>
           </Button>
-          <Button onPress={handleSaveNewItem} disabled={serialCountMismatch || hasInitialSerialIssue}>
-            <Text>Simpan ke Katalog</Text>
+          <Button onPress={handleSaveNewItem} disabled={saving || serialCountMismatch || hasInitialSerialIssue}>
+            <Text>{saving ? "Menyimpan..." : "Simpan ke Katalog"}</Text>
           </Button>
         </DialogFooter>
       </DialogContent>
