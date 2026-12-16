@@ -347,6 +347,7 @@ export const MODULES: Record<string, ModuleDef> = {
       { label: "Prospek terkait", key: "lead" },
       { label: "Proyek terkait", key: "project" },
       { label: "Pelanggan", key: "customer" }, { label: "Lokasi", key: "lokasi" },
+      { label: "Kebutuhan survey", key: "need" },
       { label: "Jadwal", key: "jadwal", fmt: "date" }, { label: "Tim survey", key: "tim" },
       { label: "Biaya survey", key: "biaya", fmt: "rupiah" },
     ],
@@ -360,6 +361,7 @@ export const MODULES: Record<string, ModuleDef> = {
       { key: "project", label: "Proyek terkait (Opsional)", type: "select", options: ["-"] },
       { key: "customer", label: "Pelanggan", type: "select", required: true, options: [] },
       { key: "lokasi", label: "Lokasi", type: "text", required: true, placeholder: "Alamat atau titik lokasi survey" },
+      { key: "need", label: "Kebutuhan Survey / Yang Perlu Dicek", type: "textarea", placeholder: "Contoh: Cek titik pasang 8 CCTV outdoor, jalur kabel, dan posisi panel listrik..." },
       { key: "jadwal", label: "Tanggal survey", type: "date", required: true },
       {
         key: "tim",

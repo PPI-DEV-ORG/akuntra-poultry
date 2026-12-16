@@ -84,4 +84,42 @@ describe("DocumentationService.renderPdf (survey)", () => {
     expect(buffer.length).toBeGreaterThan(1000);
     expect(upload.read).toHaveBeenCalledTimes(3);
   });
+
+  it("updateCaption memperbarui keterangan foto tanpa upload ulang dan mencatat audit", async () => {
+    const prisma = {
+      main: {
+        documentationPhoto: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 9,
+            entityType: "survey",
+            entityId: 42,
+            fileId: 101,
+            caption: "Caption lama",
+            file: { id: 101, originalName: "foto.jpg", mimeType: "image/jpeg", size: 1200, uploadedById: 1 },
+          }),
+          update: vi.fn().mockResolvedValue({
+            id: 9,
+            entityType: "survey",
+            entityId: 42,
+            fileId: 101,
+            caption: "Caption baru yang rapi",
+            createdAt: new Date(),
+            file: { id: 101, originalName: "foto.jpg", mimeType: "image/jpeg", size: 1200 },
+          }),
+        },
+      },
+    };
+    const audit = { log: vi.fn().mockResolvedValue(undefined) };
+    const service = new DocumentationService(prisma as never, {} as never, audit as never, {} as never);
+
+    const res = await service.updateCaption(9, "  Caption baru yang rapi  ", ACTOR);
+    expect(prisma.main.documentationPhoto.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 9 },
+        data: { caption: "Caption baru yang rapi" },
+      }),
+    );
+    expect(res.caption).toBe("Caption baru yang rapi");
+    expect(audit.log).toHaveBeenCalledTimes(1);
+  });
 });

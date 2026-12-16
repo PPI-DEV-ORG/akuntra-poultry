@@ -221,6 +221,7 @@ const PATCH_FIELDS: Record<string, readonly string[]> = {
     "fundingSource",
     "reimbursementStatus",
     "paymentMethod",
+    "paidAccountCode",
     "costCenterId",
     "receiptFileId",
     "paidFileId",

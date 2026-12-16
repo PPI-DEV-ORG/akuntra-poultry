@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   StreamableFile,
@@ -22,6 +23,11 @@ class AttachItemDto {
   @IsInt()
   fileId!: number;
 
+  @IsOptional() @IsString()
+  caption?: string;
+}
+
+class UpdateCaptionDto {
   @IsOptional() @IsString()
   caption?: string;
 }
@@ -90,6 +96,15 @@ export class DocumentationController {
       throw new BadRequestException("fileId atau items wajib diisi");
     }
     return this.service.attach(kind, dto.entityId, dto.fileId, dto.caption, user);
+  }
+
+  @Patch("photos/:id")
+  updateCaption(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: UpdateCaptionDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.updateCaption(id, dto.caption, user);
   }
 
   @Delete("photos/:id")
