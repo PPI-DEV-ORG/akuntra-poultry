@@ -282,7 +282,9 @@ export async function ensureNotifPermission(): Promise<boolean> {
   }
 }
 
-/** Pasang listener saat user mengetuk banner notifikasi di iOS/Android untuk navigasi ke halaman terkait. */
+let lastHandledNotifResponseId: string | null = null;
+
+/** Pasang listener saat user mengetuk banner notifikasi di iOS/Android (termasuk saat app dibuka dari kondisi tertutup). */
 export async function subscribeNotificationTap(onNavigate: (href: string) => void): Promise<() => void> {
   if (Platform.OS === "web") {
     initWebNotificationRuntime(onNavigate);
@@ -291,12 +293,25 @@ export async function subscribeNotificationTap(onNavigate: (href: string) => voi
   if (Platform.OS !== "ios" && Platform.OS !== "android") return () => {};
   const Notifications = await ensureNativeHandler();
   if (!Notifications) return () => {};
-  const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+
+  const handleResponse = (response: any) => {
+    const id = response?.notification?.request?.identifier ?? null;
+    if (id && id === lastHandledNotifResponseId) return;
     const rawHref = response?.notification?.request?.content?.data?.href;
     if (typeof rawHref === "string" && rawHref.trim()) {
+      if (id) lastHandledNotifResponseId = id;
       onNavigate(normalizeNotifHref(rawHref));
     }
-  });
+  };
+
+  // Tangani cold-start: user mengetuk notifikasi push saat aplikasi sedang tertutup total
+  void Notifications.getLastNotificationResponseAsync()
+    .then((last) => {
+      if (last) handleResponse(last);
+    })
+    .catch(() => {});
+
+  const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
   return () => sub.remove();
 }
 
@@ -385,9 +400,11 @@ export async function showSystemNotification(opts: {
 }
 
 let registeredExpoPushToken: string | null = null;
+let pushRegisterWarned = false;
 
 /**
  * Daftarkan Expo Push Token perangkat (Android/iOS) ke server agar notifikasi tetap masuk saat app ditutup.
+ * Aman di APK lama yang belum memiliki konfigurasi Firebase/FCM: gagal secara halus tanpa mengganggu app.
  */
 export async function registerExpoPushToken(): Promise<string | null> {
   if (Platform.OS === "web") return null;
@@ -418,9 +435,18 @@ export async function registerExpoPushToken(): Promise<string | null> {
         deviceName: Device.modelName || Device.deviceName || undefined,
       });
       registeredExpoPushToken = token;
+      pushRegisterWarned = false;
     }
     return token;
-  } catch {
+  } catch (err) {
+    if (!pushRegisterWarned) {
+      pushRegisterWarned = true;
+      const msg = err instanceof Error ? err.message : String(err ?? "");
+      console.warn(
+        "[Akuntra Push] Gagal mendaftarkan Expo Push Token (normal bila FCM/google-services.json belum disetup):",
+        msg,
+      );
+    }
     return null;
   }
 }

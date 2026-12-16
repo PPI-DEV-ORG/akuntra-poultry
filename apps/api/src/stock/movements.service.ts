@@ -68,8 +68,12 @@ export class MovementsService {
 
   /** Agregat per SKU per gudang: masuk, keluar, transfer masuk/keluar, saldo, low stock (PRD gudang). */
   async summary(q: SummaryQuery) {
+    const balanceWhere = {
+      ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
+      ...(q.productId ? { productId: q.productId } : {}),
+    };
     const balances = await this.prisma.main.stockBalance.findMany({
-      where: q.warehouseId ? { warehouseId: q.warehouseId } : {},
+      where: balanceWhere,
       include: {
         warehouse: { select: { id: true, name: true } },
         product: { select: { name: true, sku: true, unit: true, minStock: true, hasSerial: true } },
@@ -79,9 +83,12 @@ export class MovementsService {
     const moves = await this.prisma.main.stockMovement.groupBy({
       by: ["productId", "type", "fromWarehouseId", "toWarehouseId"],
       _sum: { qty: true },
-      where: q.warehouseId
-        ? { OR: [{ fromWarehouseId: q.warehouseId }, { toWarehouseId: q.warehouseId }] }
-        : {},
+      where: {
+        ...(q.productId ? { productId: q.productId } : {}),
+        ...(q.warehouseId
+          ? { OR: [{ fromWarehouseId: q.warehouseId }, { toWarehouseId: q.warehouseId }] }
+          : {}),
+      },
     });
     const totals = await this.prisma.main.stockBalance.groupBy({
       by: ["productId"],
