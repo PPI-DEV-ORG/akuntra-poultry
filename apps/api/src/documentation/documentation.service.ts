@@ -255,27 +255,30 @@ export class DocumentationService {
       const s = await this.prisma.main.survey.findUnique({
         where: { id: entityId },
         include: {
-          lead: { include: { customer: { select: { name: true, city: true } } } },
+          lead: { select: { name: true, need: true, customer: { select: { name: true, city: true } } } },
           requester: { select: { name: true } },
           members: { include: { user: { select: { name: true, role: true } } } },
         },
       });
       if (!s) throw new NotFoundException("Survey tidak ditemukan");
+      const needText = s.need?.trim() || s.lead.need?.trim() || "-";
+      content.push(this.sectionBox("Deskripsi Kebutuhan", needText, [0, 0, 0, 10]));
       content.push(
         this.infoTable([
           ["Nomor", `#${s.id}`],
           ["Lead", s.lead.name],
           ["Customer", s.lead.customer?.name ?? "-"],
           ["Lokasi", s.location],
-          ["Kebutuhan", s.need ?? "-"],
           ["Jadwal", s.scheduleAt ? new Date(s.scheduleAt).toLocaleDateString("id-ID") : "-"],
           ["Status", s.status],
           ["Biaya", `Rp${Number(s.cost).toLocaleString("id-ID")}`],
           ["Pemohon", s.requester.name],
           ["Tim", s.members.map((m) => `${m.user.name} (${m.user.role})`).join(", ") || "-"],
-          ...(s.notes ? [["Catatan Teknis", s.notes] as [string, string]] : []),
         ]),
       );
+      if (s.notes?.trim()) {
+        content.push(this.sectionBox("Hasil Survey / Catatan Teknis", s.notes.trim(), [0, 10, 0, 0]));
+      }
     } else if (kind === "project") {
       const p = await this.prisma.main.project.findUnique({
         where: { id: entityId },
@@ -623,20 +626,23 @@ export class DocumentationService {
     if (!photos.length) {
       content.push({ text: "Belum ada foto atau dokumen bukti terlampir.", fontSize: 9, color: "#666666" });
     }
+    const imageCards: Array<{ key: string; caption: string; num: number }> = [];
+    const nonImageBlocks: Record<string, unknown>[] = [];
+    const failedPhotos: string[] = [];
     let i = 0;
     for (const p of photos) {
       const key = `img${i++}`;
+      const caption = (p.caption || p.file.originalName || `Foto ${i}`).trim();
       if (p.file.mimeType.startsWith("image/") || ["png", "jpg", "jpeg", "webp"].includes((p.file.originalName || "").split(".").pop()?.toLowerCase() || "")) {
         try {
           const { buffer } = await this.upload.read(p.fileId);
           images[key] = `data:${p.file.mimeType};base64,${buffer.toString("base64")}`;
-          content.push({ text: p.caption || p.file.originalName, fontSize: 9, bold: true, margin: [0, 8, 0, 2] });
-          content.push({ image: key, width: 400, margin: [0, 0, 0, 4] });
+          imageCards.push({ key, caption, num: imageCards.length + 1 });
         } catch {
-          content.push({ text: `[Foto tidak dapat dimuat: ${p.file.originalName}]`, fontSize: 9, color: "#999999" });
+          failedPhotos.push(p.file.originalName);
         }
       } else if (p.file.mimeType === "application/pdf" || (p.file.originalName || "").toLowerCase().endsWith(".pdf")) {
-        content.push({
+        nonImageBlocks.push({
           table: {
             widths: ["*"],
             body: [
@@ -645,7 +651,7 @@ export class DocumentationService {
                   stack: [
                     {
                       text: [
-                        { text: "📄 DOKUMEN PDF BUKTI: ", bold: true, color: "#dc2626", fontSize: 9.5 },
+                        { text: "DOKUMEN PDF BUKTI: ", bold: true, color: "#dc2626", fontSize: 9.5 },
                         { text: p.caption ? `${p.caption} ` : "", bold: true, fontSize: 9.5 },
                         { text: `(${p.file.originalName} — ${(p.file.size / 1024).toFixed(1)} KB)`, fontSize: 8.5, color: "#475569" },
                       ],
@@ -667,13 +673,56 @@ export class DocumentationService {
           margin: [0, 4, 0, 6],
         });
       } else {
-        content.push({
+        nonImageBlocks.push({
           text: `[${p.file.originalName} — format ${p.file.mimeType} tidak mendukung embedding, lihat lampiran asli]`,
           fontSize: 9,
           color: "#999999",
+          margin: [0, 2, 0, 4],
         });
       }
     }
+
+    const baseContentCount = content.length;
+    if (imageCards.length > 0) {
+      const gridRows: Record<string, unknown>[][] = [];
+      for (let idx = 0; idx < imageCards.length; idx += 2) {
+        const pair = imageCards.slice(idx, idx + 2);
+        const rowCells: Record<string, unknown>[] = pair.map((card) => ({
+          stack: [
+            { image: card.key, fit: [230, 185], alignment: "center", margin: [0, 0, 0, 6] },
+            { text: `${card.num}. ${card.caption}`, fontSize: 8.5, bold: true, color: "#1e293b", alignment: "center", lineHeight: 1.25 },
+          ],
+          fillColor: "#ffffff",
+          margin: [4, 6, 4, 6],
+        }));
+        if (rowCells.length === 1) {
+          rowCells.push({ text: "", border: [false, false, false, false] });
+        }
+        gridRows.push(rowCells);
+      }
+      content.push({
+        table: {
+          widths: ["*", "*"],
+          dontBreakRows: true,
+          body: gridRows,
+        },
+        layout: {
+          hLineWidth: () => 0.5,
+          vLineWidth: () => 0.5,
+          hLineColor: () => "#e2e8f0",
+          vLineColor: () => "#e2e8f0",
+          paddingLeft: () => 6,
+          paddingRight: () => 6,
+          paddingTop: () => 4,
+          paddingBottom: () => 4,
+        },
+        margin: [0, 2, 0, 8],
+      });
+    }
+    for (const name of failedPhotos) {
+      content.push({ text: `[Foto tidak dapat dimuat: ${name}]`, fontSize: 9, color: "#999999", margin: [0, 2, 0, 2] });
+    }
+    content.push(...nonImageBlocks);
 
     const entityLabel = await this.entityExists(kind, entityId);
     const company = await this.settings.getCompanyProfile().catch(() => null);
@@ -713,19 +762,27 @@ export class DocumentationService {
       ],
     });
 
-    const contentNoImg = content.filter(
-      (c) => !(typeof c === "object" && c !== null && "image" in c),
-    );
     let buffer: Buffer;
     try {
       buffer = await renderPdf(build(images, content));
     } catch {
       // Gambar rusak/tidak didukung pdfmake — render tanpa embedding gambar.
-      const fallback = contentNoImg.map((c) =>
-        typeof c === "object" && c !== null && "text" in c && String((c as { text: unknown }).text).startsWith("[Foto")
-          ? c
-          : c,
-      );
+      const fallback: Record<string, unknown>[] = [
+        ...content.slice(0, baseContentCount),
+        ...imageCards.map((c) => ({
+          text: `${c.num}. [Foto tidak dapat disematkan: ${c.caption}]`,
+          fontSize: 9,
+          color: "#64748b",
+          margin: [0, 2, 0, 2],
+        })),
+        ...failedPhotos.map((name) => ({
+          text: `[Foto tidak dapat dimuat: ${name}]`,
+          fontSize: 9,
+          color: "#999999",
+          margin: [0, 2, 0, 2],
+        })),
+        ...nonImageBlocks,
+      ];
       buffer = await renderPdf(build({}, fallback));
     }
 
@@ -733,11 +790,46 @@ export class DocumentationService {
     return { buffer, filename: `dokumentasi-${kind}-${safe}.pdf` };
   }
 
+  private sectionBox(
+    title: string,
+    body: string,
+    margin: [number, number, number, number] = [0, 0, 0, 8],
+  ): Record<string, unknown> {
+    return {
+      table: {
+        widths: ["*"],
+        body: [
+          [
+            {
+              stack: [
+                { text: title, fontSize: 9.5, bold: true, color: "#0f172a", margin: [0, 0, 0, 3] },
+                { text: body, fontSize: 9, color: "#1e293b", lineHeight: 1.35 },
+              ],
+              fillColor: "#f8fafc",
+              margin: [4, 4, 4, 4],
+            },
+          ],
+        ],
+      },
+      layout: {
+        hLineWidth: () => 0.5,
+        vLineWidth: (idx: number) => (idx === 0 ? 2.5 : 0.5),
+        hLineColor: () => "#cbd5e1",
+        vLineColor: (idx: number) => (idx === 0 ? "#0f766e" : "#cbd5e1"),
+        paddingLeft: () => 6,
+        paddingRight: () => 6,
+        paddingTop: () => 4,
+        paddingBottom: () => 4,
+      },
+      margin,
+    };
+  }
+
   private infoTable(rows: Array<[string, string]>): Record<string, unknown> {
     return {
       table: {
-        widths: [120, "auto"],
-        body: rows.map(([k, v]) => [{ text: k, bold: true }, { text: v }]),
+        widths: [120, "*"],
+        body: rows.map(([k, v]) => [{ text: k, bold: true, color: "#334155" }, { text: v, color: "#0f172a" }]),
       },
       layout: "lightHorizontalLines",
       fontSize: 9,

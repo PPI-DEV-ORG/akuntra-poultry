@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE `Survey` MODIFY COLUMN `need` TEXT NULL,
+    MODIFY COLUMN `notes` TEXT NULL;
