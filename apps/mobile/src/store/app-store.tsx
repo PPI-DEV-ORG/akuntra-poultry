@@ -385,7 +385,7 @@ const EAGER_MODULES = [
   "poc-reports", "visit-reports", "maintenance-reports", "visit-activity-types", "payrollSlips",
 ] as const;
 
-async function fetchList(module: string): Promise<Row[]> {
+async function fetchListOrNull(module: string): Promise<Row[] | null> {
   const path = PATHS[module];
   if (!path) return [];
   if (module === "payrollSlips") {
@@ -393,8 +393,10 @@ async function fetchList(module: string): Promise<Row[]> {
       const res = await api<any[]>("GET", "/hr/payroll/slips");
       if (Array.isArray(res)) return res as unknown as Row[];
       if ((res as any)?.items && Array.isArray((res as any).items)) return (res as any).items as unknown as Row[];
-    } catch {}
-    return [];
+      return [];
+    } catch {
+      return null;
+    }
   }
   try {
     const limit = module === "serials" ? 1000 : 200;
@@ -402,21 +404,31 @@ async function fetchList(module: string): Promise<Row[]> {
     const rawItems = Array.isArray(res) ? res : (res?.items ?? res?.data ?? []);
     const rows = adaptRows(module, rawItems);
     if (rows.length > 0 || (module !== "users" && module !== "tasks")) return rows;
-  } catch {}
+  } catch {
+    if (module !== "users" && module !== "tasks") return null;
+  }
   if (module === "tasks") {
     try {
       const pRes = await api<Page<any>>("GET", "/projects?limit=200");
       const projects = adaptRows("projects", pRes.items);
       return await fetchTasks(projects);
-    } catch {}
+    } catch {
+      return null;
+    }
   }
   if (module === "users") {
     try {
       const opts = await api<any[]>("GET", "/users/options");
       return adaptRows("users", Array.isArray(opts) ? opts : []);
-    } catch {}
+    } catch {
+      return null;
+    }
   }
   return [];
+}
+
+async function fetchList(module: string): Promise<Row[]> {
+  return (await fetchListOrNull(module)) ?? [];
 }
 
 async function fetchTasks(projects: Row[]): Promise<Row[]> {
@@ -1131,7 +1143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       return taskRows;
     }
-    const rows = await fetchList(module);
+    const rows = await fetchListOrNull(module);
     let extraStock: any = undefined;
     if (module === "products" || module === "serials" || module === "stock" || module === "warehouses") {
       const items = await fetchAllStockSummary();
@@ -1144,16 +1156,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ) {
       void refreshApprovals();
     }
+    if (rows === null && !extraStock) {
+      return [];
+    }
     setData((d) => {
       const next = overlayPendingAdds({
         ...d,
-        [module]: rows,
+        ...(rows !== null ? { [module]: rows } : {}),
         ...(extraStock ? { stockSummary: extraStock } : {}),
       }, offlineQueueRef.current);
       scheduleCacheDbWrite(next);
       return next;
     });
-    return rows;
+    return rows ?? [];
   }, [refreshApprovals]);
 
   React.useEffect(() => {
@@ -1279,7 +1294,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const created = await api<any>("POST", path, body);
         const adapted = adaptRow(module, created);
         setData((d) => {
-          const next = { ...d, [module]: [adapted, ...(d[module] ?? [])] };
+          const prevList = (d[module] ?? []).filter((r: Row) => String(r.id) !== String(adapted.id));
+          let nextStockSummary = d.stockSummary;
+          if (module === "products" && Number(row.initialStock ?? 0) > 0 && row.warehouseId) {
+            const wh = (d.warehouses ?? []).find((w: Row) => String(w.id) === String(row.warehouseId));
+            const optimisticSummary = {
+              id: `${adapted.id}-${row.warehouseId}`,
+              productId: String(adapted.id),
+              sku: adapted.sku ?? "",
+              produk: adapted.nama ?? "",
+              warehouseId: String(row.warehouseId),
+              gudang: wh?.nama ?? "",
+              saldo: Number(row.initialStock),
+              satuan: adapted.satuan ?? "unit",
+            };
+            const prevSummary = (d.stockSummary ?? []).filter(
+              (s: any) => !(String(s.productId) === String(adapted.id) && String(s.warehouseId) === String(row.warehouseId)),
+            );
+            nextStockSummary = [optimisticSummary, ...prevSummary];
+          }
+          const next = {
+            ...d,
+            [module]: [adapted, ...prevList],
+            ...(nextStockSummary !== d.stockSummary ? { stockSummary: nextStockSummary } : {}),
+          };
           writeStorageJson(STORAGE_CACHE_DB_KEY, next);
           return next;
         });

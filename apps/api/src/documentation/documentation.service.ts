@@ -222,6 +222,44 @@ export class DocumentationService {
     return { total: results.length, items: results };
   }
 
+  async updateCaption(id: number, caption: string | undefined, user: RequestUser) {
+    const row = await this.prisma.main.documentationPhoto.findUnique({
+      where: { id },
+      include: { file: { select: { id: true, originalName: true, mimeType: true, size: true, uploadedById: true } } },
+    });
+    if (!row) throw new NotFoundException("Foto dokumentasi tidak ditemukan");
+    const kind = row.entityType as DocKind;
+    const isUploader = row.file.uploadedById === user.id;
+    if (!isUploader && !["SUPER_ADMIN", "ADMIN", "BOS"].includes(user.role)) {
+      this.assertAttach(kind, user);
+    }
+    const nextCaption = caption?.trim() || null;
+    const updated = await this.prisma.main.documentationPhoto.update({
+      where: { id },
+      data: { caption: nextCaption },
+      include: { file: { select: { id: true, originalName: true, mimeType: true, size: true } } },
+    });
+    await this.audit.log({
+      actor: user,
+      action: "UBAH_CAPTION_DOKUMENTASI",
+      entityType: "documentationPhoto",
+      entityId: id,
+      detail: `${kind} #${row.entityId} — caption="${nextCaption ?? ""}"`,
+    });
+    return {
+      id: updated.id,
+      kind,
+      entityId: updated.entityId,
+      fileId: updated.fileId,
+      caption: updated.caption,
+      url: `/api/files/${updated.fileId}`,
+      originalName: updated.file.originalName,
+      mimeType: updated.file.mimeType,
+      size: updated.file.size,
+      createdAt: updated.createdAt,
+    };
+  }
+
   async remove(id: number, user: RequestUser) {
     const row = await this.prisma.main.documentationPhoto.findUnique({
       where: { id },

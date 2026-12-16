@@ -391,9 +391,10 @@ export default function StockScreen() {
         onSave={async (payload) => {
           const created = await addRow("products", payload);
           if (!created) throw new Error("Gagal menyimpan produk");
+          if (itemFilter !== "all") setItemFilter("all");
           if (Number(payload.initialStock ?? 0) > 0) {
-            await Promise.all([
-              refreshModule("products"),
+            // refreshModule("products") + stockSummary sudah dipicu oleh addRow; cukup sinkronkan serial & mutasi di background
+            void Promise.all([
               refreshModule("serials"),
               refreshModule("movements"),
             ]).catch(() => {});
