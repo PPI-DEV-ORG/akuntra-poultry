@@ -348,6 +348,10 @@ export class ProductsService {
         .catch(() => {});
     }
 
+    this.notifications?.dataChange("products", "create", (created as { id?: number }).id);
+    if (initialStock > 0) {
+      this.notifications?.dataChange("stock", "create", (created as { id?: number }).id);
+    }
     return created;
   }
 
