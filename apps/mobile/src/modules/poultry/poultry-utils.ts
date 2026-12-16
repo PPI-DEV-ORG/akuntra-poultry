@@ -88,3 +88,16 @@ export function formatEggStockUnits(qtyIkat: number): { trays: number; butir: nu
     butir: Math.round(safe * EGGS_PER_IKAT),
   };
 }
+
+function fmtEggDecimal(val: number, maxDecimals = 2): string {
+  return new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals,
+  }).format(Math.max(0, Number(val) || 0));
+}
+
+export function formatEggIkatKg(qtyIkat: number, qtyKg?: number): string {
+  const safeIkat = Math.max(0, Number(qtyIkat) || 0);
+  const safeKg = Math.max(0, qtyKg !== undefined ? Number(qtyKg) || 0 : safeIkat * 15);
+  return `${fmtEggDecimal(safeIkat, 2)} Ikat / ${fmtEggDecimal(safeKg, 1)} Kg`;
+}

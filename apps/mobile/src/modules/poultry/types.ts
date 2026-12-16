@@ -137,6 +137,7 @@ export interface LpWarehouseSorting {
     ageWeeks: number;
     cyclePhase: string;
     totalGoodEggs: number;
+    totalBrokenEggs?: number;
     totalFeedKg: number;
     hdpPct: number;
   };
@@ -175,6 +176,7 @@ export interface LpInventorySnapshot {
     totalFeedStockKg: number;
     avgDailyFeedKg: number;
     daysOfFeedLeft: number | null;
+    totalBrokenEggs?: number;
   };
 }
 

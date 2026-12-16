@@ -56,6 +56,7 @@ import {
   type WizardStepDef,
 } from "./poultry-ui";
 import {
+  formatEggIkatKg,
   formatEggStockUnits,
   formatPhaseLabel,
   num,
@@ -254,8 +255,12 @@ export function PoultryDashboardScreen() {
   }, [batchDateFilter, batchQuery, batchStatusFilter, batches]);
   const totalLiveBirds = activeBatches.reduce((s, b) => s + Number(b.livePopulation || 0), 0);
   const totalDailyAmort = activeBatches.reduce((s, b) => s + Number(b.dailyAmortAmount || 0), 0);
-  const eggAIkat = Number(inventory?.eggs?.find((e) => e.gradeType === "GRADE_A")?.qtyIkat ?? 0);
-  const eggBIkat = Number(inventory?.eggs?.find((e) => e.gradeType === "GRADE_B")?.qtyIkat ?? 0);
+  const eggAInv = inventory?.eggs?.find((e) => e.gradeType === "GRADE_A");
+  const eggBInv = inventory?.eggs?.find((e) => e.gradeType === "GRADE_B");
+  const eggAIkat = Number(eggAInv?.qtyIkat ?? 0);
+  const eggBIkat = Number(eggBInv?.qtyIkat ?? 0);
+  const eggAKg = Number(eggAInv?.qtyKg ?? 0);
+  const eggBKg = Number(eggBInv?.qtyKg ?? 0);
   const daysOfFeedLeft = inventory?.summary?.daysOfFeedLeft ?? null;
 
   const openSetupWizard = () => {
@@ -530,42 +535,60 @@ export function PoultryDashboardScreen() {
       </Panel>
 
       {/* Ringkasan Kondisi Kandang & Gudang */}
-      <KpiRow>
-        <KpiCard
-          label="Ayam Hidup Saat Ini"
-          value={`${fmtNum(totalLiveBirds)} ekor`}
-          hint={`${activeBatches.length} kelompok ayam aktif`}
-          icon={Egg}
-          tone="info"
-        />
-        <KpiCard
-          label="Stok Telur di Gudang"
-          value={`${fmtNum(eggAIkat + eggBIkat)} Ikat`}
-          hint={`Grade A: ${fmtNum(eggAIkat)} • Grade B: ${fmtNum(eggBIkat)} (~${fmtNum(formatEggStockUnits(eggAIkat + eggBIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(eggAIkat + eggBIkat).butir)} Btr)`}
-          icon={Package}
-          tone="success"
-        />
-        <KpiCard
-          label="Stok Pakan di Gudang"
-          value={`${fmtNum(inventory?.summary?.totalFeedStockKg ?? 0)} Kg`}
-          hint={
-            daysOfFeedLeft != null
-              ? `Cukup untuk sekitar ${daysOfFeedLeft} hari`
-              : "Belum ada stok pakan"
-          }
-          icon={Package}
-          tone={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? "danger" : "info"}
-        />
-        {canSeePrice ? (
+      <View className="gap-3">
+        <KpiRow>
           <KpiCard
-            label="Biaya Susut Ayam / Hari"
-            value={rupiah(totalDailyAmort)}
-            hint="Otomatis masuk hitungan modal telur"
-            icon={CalendarClock}
+            label="Ayam Hidup Saat Ini"
+            value={`${fmtNum(totalLiveBirds)} ekor`}
+            hint={`${activeBatches.length} kelompok ayam aktif`}
+            icon={Egg}
             tone="info"
           />
-        ) : null}
-      </KpiRow>
+          <KpiCard
+            label="Stok Pakan di Gudang"
+            value={`${fmtNum(inventory?.summary?.totalFeedStockKg ?? 0)} Kg`}
+            hint={
+              daysOfFeedLeft != null
+                ? `Cukup untuk sekitar ${daysOfFeedLeft} hari`
+                : "Belum ada stok pakan"
+            }
+            icon={Package}
+            tone={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? "danger" : "info"}
+          />
+          {canSeePrice ? (
+            <KpiCard
+              label="Biaya Susut Ayam / Hari"
+              value={rupiah(totalDailyAmort)}
+              hint="Otomatis masuk hitungan modal telur"
+              icon={CalendarClock}
+              tone="info"
+            />
+          ) : null}
+        </KpiRow>
+        <KpiRow>
+          <KpiCard
+            label="Stok Telur Grade A"
+            value={formatEggIkatKg(eggAIkat, eggAKg)}
+            hint={`~${fmtNum(formatEggStockUnits(eggAIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(eggAIkat).butir)} Btr`}
+            icon={Package}
+            tone="success"
+          />
+          <KpiCard
+            label="Stok Telur Grade B"
+            value={formatEggIkatKg(eggBIkat, eggBKg)}
+            hint={`~${fmtNum(formatEggStockUnits(eggBIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(eggBIkat).butir)} Btr`}
+            icon={Package}
+            tone="info"
+          />
+          <KpiCard
+            label="Telur Pecah / Retak"
+            value={`${fmtNum(inventory?.summary?.totalBrokenEggs ?? 0)} Butir`}
+            hint={`~${fmtNum(Math.floor(Number(inventory?.summary?.totalBrokenEggs ?? 0) / 30))} Tray · Dari batch aktif`}
+            icon={AlertTriangle}
+            tone="warning"
+          />
+        </KpiRow>
+      </View>
 
       {/* Daftar Kelompok Ayam Aktif */}
       <Panel

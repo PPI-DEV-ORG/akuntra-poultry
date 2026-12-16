@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { Eye, Package, Scale } from "lucide-react-native";
+import { AlertTriangle, Eye, Package, Scale } from "lucide-react-native";
 import {
   EmptyState,
   FormField,
@@ -34,7 +34,7 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { formatEggStockUnits, num } from "./poultry-utils";
+import { formatEggIkatKg, formatEggStockUnits, num } from "./poultry-utils";
 import type { LpDailyFarmLog, LpInventorySnapshot, LpWarehouseSorting } from "./types";
 
 const SORTING_STEPS: WizardStepDef[] = [
@@ -189,8 +189,8 @@ export function PoultrySortingScreen() {
       <KpiRow>
         <KpiCard
           label="Stok Telur Grade A"
-          value={`${Number(eggA?.qtyIkat ?? 0).toFixed(2)} Ikat`}
-          hint={`${Number(eggA?.qtyKg ?? 0).toFixed(1)} Kg (~${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).butir)} Btr)${
+          value={formatEggIkatKg(Number(eggA?.qtyIkat ?? 0), Number(eggA?.qtyKg ?? 0))}
+          hint={`~${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).butir)} Btr${
             canSeePrice && eggA?.movingAvgHppPerKg
               ? ` • Modal ${rupiah(eggA.movingAvgHppPerKg)}/Kg`
               : ""
@@ -200,14 +200,21 @@ export function PoultrySortingScreen() {
         />
         <KpiCard
           label="Stok Telur Grade B"
-          value={`${Number(eggB?.qtyIkat ?? 0).toFixed(2)} Ikat`}
-          hint={`${Number(eggB?.qtyKg ?? 0).toFixed(1)} Kg (~${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).butir)} Btr)${
+          value={formatEggIkatKg(Number(eggB?.qtyIkat ?? 0), Number(eggB?.qtyKg ?? 0))}
+          hint={`~${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).butir)} Btr${
             canSeePrice && eggB?.movingAvgHppPerKg
               ? ` • Modal ${rupiah(eggB.movingAvgHppPerKg)}/Kg`
               : ""
           }`}
           icon={Package}
           tone="info"
+        />
+        <KpiCard
+          label="Telur Pecah / Retak"
+          value={`${fmtNum(inventory?.summary?.totalBrokenEggs ?? 0)} Butir`}
+          hint={`~${fmtNum(Math.floor(Number(inventory?.summary?.totalBrokenEggs ?? 0) / 30))} Tray · Dari batch aktif`}
+          icon={AlertTriangle}
+          tone="warning"
         />
         <KpiCard
           label="Sisa Pakan Gudang"
@@ -249,7 +256,7 @@ export function PoultrySortingScreen() {
                     active={selectedLogId === l.id}
                     title={`${l.batch?.batchCode ?? `Batch #${l.batchId}`} — ${tanggal(l.logDate)}`}
                     badge={`Umur ${l.ageWeeks} Mgg`}
-                    subtitle={`Telur utuh: ${fmtNum(l.totalGoodEggs)} butir (${l.totalTrays} Tray + ${l.remainderEggs}) • Pakan dipakai: ${Number(l.totalFeedKg).toFixed(1)} Kg`}
+                    subtitle={`Telur utuh: ${fmtNum(l.totalGoodEggs)} btr (${l.totalTrays} Tray + ${l.remainderEggs}) • Retak: ${fmtNum(l.totalBrokenEggs ?? 0)} btr • Pakan: ${Number(l.totalFeedKg).toFixed(1)} Kg`}
                     onPress={() => setSelectedLogId(l.id)}
                   />
                 ))}
@@ -513,6 +520,10 @@ export function PoultrySortingScreen() {
                     <SummaryRow
                       label="Telur Utuh dari Kandang"
                       value={`${fmtNum(detailSorting.dailyLog.totalGoodEggs)} butir (HDP ${Number(detailSorting.dailyLog.hdpPct).toFixed(1)}%)`}
+                    />
+                    <SummaryRow
+                      label="Telur Retak dari Kandang"
+                      value={`${fmtNum(detailSorting.dailyLog.totalBrokenEggs ?? 0)} butir`}
                     />
                     <SummaryRow
                       label="Pakan Terpakai"

@@ -3,6 +3,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   CalendarClock,
   CheckCircle2,
@@ -44,7 +45,7 @@ import { number as fmtNum, rupiah } from "@/lib/format";
 import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { PoultryPagination, SummaryRow } from "./poultry-ui";
-import { formatPhaseLabel, num, todayWibIsoClient } from "./poultry-utils";
+import { formatEggIkatKg, formatPhaseLabel, num, todayWibIsoClient } from "./poultry-utils";
 import type { LpBatch, LpBatchAnalytics } from "./types";
 
 function describeFcr(fcr: number): string {
@@ -181,10 +182,6 @@ export function PoultryAnalyticsScreen() {
     }
   };
 
-  const totalEggStockKg =
-    Number(analytics?.kpi?.eggStockGradeAKg ?? 0) +
-    Number(analytics?.kpi?.eggStockGradeBKg ?? 0);
-  const totalEggStockIkat = totalEggStockKg / 15;
   const depletionPct = analytics
     ? Math.max(0, 100 - Number(analytics.kpi.survivalRatePct ?? 100))
     : 0;
@@ -315,16 +312,38 @@ export function PoultryAnalyticsScreen() {
                 tone="warning"
               />
             ) : null}
+          </KpiRow>
+          <KpiRow>
             <KpiCard
-              label={canSeePrice ? "Stok Telur & Piutang" : "Stok Telur Gudang"}
-              value={`${totalEggStockIkat.toFixed(1)} Ikat (${totalEggStockKg.toFixed(0)} Kg)`}
-              hint={
-                canSeePrice
-                  ? `Piutang Berjalan: ${rupiah(analytics.kpi.arOutstanding ?? 0)}`
-                  : `Grade A: ${analytics.kpi.eggStockGradeAKg.toFixed(0)} Kg · B: ${analytics.kpi.eggStockGradeBKg.toFixed(0)} Kg`
-              }
+              label="Stok Telur Grade A"
+              value={formatEggIkatKg(
+                Number(analytics.kpi.eggStockGradeAKg ?? 0) / 15,
+                Number(analytics.kpi.eggStockGradeAKg ?? 0),
+              )}
+              hint="Siap kirim dari gudang"
               icon={Package}
               tone="success"
+            />
+            <KpiCard
+              label="Stok Telur Grade B"
+              value={formatEggIkatKg(
+                Number(analytics.kpi.eggStockGradeBKg ?? 0) / 15,
+                Number(analytics.kpi.eggStockGradeBKg ?? 0),
+              )}
+              hint={
+                canSeePrice
+                  ? `Piutang: ${rupiah(analytics.kpi.arOutstanding ?? 0)}`
+                  : "Siap kirim dari gudang"
+              }
+              icon={Package}
+              tone="info"
+            />
+            <KpiCard
+              label="Telur Pecah / Retak"
+              value={`${fmtNum(analytics.kpi.totalBrokenEggs ?? 0)} Butir`}
+              hint={`Total panen utuh: ${fmtNum(analytics.kpi.totalGoodEggs ?? 0)} Butir`}
+              icon={AlertTriangle}
+              tone="warning"
             />
           </KpiRow>
 

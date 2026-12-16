@@ -68,7 +68,7 @@ export class PoultrySortingService {
    */
   async getInventory(warehouseId: number | undefined, user: RequestUser) {
     const whFilter = warehouseId ? { warehouseId } : {};
-    const [eggBalances, feedBalances, recentLogs] = await Promise.all([
+    const [eggBalances, feedBalances, recentLogs, brokenAgg] = await Promise.all([
       this.prisma.main.lpEggInventoryBalance.findMany({
         where: whFilter,
         include: { warehouse: { select: { id: true, name: true } } },
@@ -97,6 +97,15 @@ export class PoultrySortingService {
         orderBy: { logDate: "desc" },
         take: 14,
       }),
+      this.prisma.main.lpDailyFarmLog.aggregate({
+        where: {
+          batch: {
+            status: "ACTIVE",
+            ...(warehouseId ? { warehouseId } : {}),
+          },
+        },
+        _sum: { totalBrokenEggs: true },
+      }),
     ]);
 
     const totalFeedStockKg = round4(
@@ -123,6 +132,7 @@ export class PoultrySortingService {
         totalFeedStockKg,
         avgDailyFeedKg,
         daysOfFeedLeft,
+        totalBrokenEggs: Number(brokenAgg._sum.totalBrokenEggs ?? 0),
       },
     };
 

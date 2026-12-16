@@ -23,7 +23,11 @@ import { hasUserPermission } from "@/constants/modules";
 import { number as fmtNum, rupiah, tanggal } from "@/lib/format";
 import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
-import { formatPhaseLabel } from "@/modules/poultry/poultry-utils";
+import {
+  formatEggIkatKg,
+  formatEggStockUnits,
+  formatPhaseLabel,
+} from "@/modules/poultry/poultry-utils";
 import type {
   LpBatch,
   LpDailyFarmLog,
@@ -87,68 +91,89 @@ export function PoultryOverviewSection({
     (s, b) => s + Number(b.dailyAmortAmount || 0),
     0,
   );
-  const eggAIkat = Number(
-    inventory?.eggs?.find((e) => e.gradeType === "GRADE_A")?.qtyIkat ?? 0,
-  );
-  const eggBIkat = Number(
-    inventory?.eggs?.find((e) => e.gradeType === "GRADE_B")?.qtyIkat ?? 0,
-  );
+  const eggA = inventory?.eggs?.find((e) => e.gradeType === "GRADE_A");
+  const eggB = inventory?.eggs?.find((e) => e.gradeType === "GRADE_B");
+  const eggAIkat = Number(eggA?.qtyIkat ?? 0);
+  const eggBIkat = Number(eggB?.qtyIkat ?? 0);
+  const eggAKg = Number(eggA?.qtyKg ?? 0);
+  const eggBKg = Number(eggB?.qtyKg ?? 0);
   const totalFeedKg = Number(inventory?.summary?.totalFeedStockKg ?? 0);
+  const totalBrokenEggs = Number(inventory?.summary?.totalBrokenEggs ?? 0);
   const daysOfFeedLeft = inventory?.summary?.daysOfFeedLeft ?? null;
   const pendingSortingCount = logs.filter((l) => l.status === "SUBMITTED").length;
 
   return (
     <View className="gap-4">
       {!compact ? (
-        <KpiRow>
-          <KpiCard
-            label="Batch & Ayam Aktif"
-            value={`${activeBatches.length} Batch`}
-            hint={`${fmtNum(totalLiveBirds)} ekor hidup`}
-            icon={Egg}
-            tone="info"
-            onPress={() => router.push("/poultry" as any)}
-          />
-          <KpiCard
-            label="Stok Telur Gudang"
-            value={`${(eggAIkat + eggBIkat).toFixed(1)} Ikat`}
-            hint={`Grade A: ${eggAIkat.toFixed(1)} · Grade B: ${eggBIkat.toFixed(1)}`}
-            icon={Package}
-            tone="success"
-            onPress={() => router.push("/poultry/sorting" as any)}
-          />
-          <KpiCard
-            label="Stok Pakan Gudang"
-            value={`${fmtNum(Math.round(totalFeedKg))} Kg`}
-            hint={
-              daysOfFeedLeft != null
-                ? `Cukup sekitar ${daysOfFeedLeft} hari`
-                : "Belum ada estimasi hari"
-            }
-            icon={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? AlertTriangle : Package}
-            tone={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? "danger" : "info"}
-            onPress={() => router.push("/poultry/sorting" as any)}
-          />
-          {canSeePrice ? (
+        <View className="gap-3">
+          <KpiRow>
             <KpiCard
-              label="Biaya Susut Ayam / Hr"
-              value={rupiah(totalDailyAmort)}
-              hint={`${pendingSortingCount} laporan siap ditimbang`}
-              icon={CalendarClock}
-              tone={pendingSortingCount > 0 ? "warning" : "info"}
-              onPress={() => router.push("/poultry/analytics" as any)}
+              label="Batch & Ayam Aktif"
+              value={`${activeBatches.length} Batch`}
+              hint={`${fmtNum(totalLiveBirds)} ekor hidup`}
+              icon={Egg}
+              tone="info"
+              onPress={() => router.push("/poultry" as any)}
             />
-          ) : (
             <KpiCard
-              label="Menunggu Ditimbang"
-              value={`${pendingSortingCount} Laporan`}
-              hint="Laporan kandang siap sortir gudang"
-              icon={Scale}
-              tone={pendingSortingCount > 0 ? "warning" : "info"}
+              label="Stok Pakan Gudang"
+              value={`${fmtNum(Math.round(totalFeedKg))} Kg`}
+              hint={
+                daysOfFeedLeft != null
+                  ? `Cukup sekitar ${daysOfFeedLeft} hari`
+                  : "Belum ada estimasi hari"
+              }
+              icon={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? AlertTriangle : Package}
+              tone={daysOfFeedLeft != null && daysOfFeedLeft <= 3 ? "danger" : "info"}
               onPress={() => router.push("/poultry/sorting" as any)}
             />
-          )}
-        </KpiRow>
+            {canSeePrice ? (
+              <KpiCard
+                label="Biaya Susut Ayam / Hr"
+                value={rupiah(totalDailyAmort)}
+                hint={`${pendingSortingCount} laporan siap ditimbang`}
+                icon={CalendarClock}
+                tone={pendingSortingCount > 0 ? "warning" : "info"}
+                onPress={() => router.push("/poultry/analytics" as any)}
+              />
+            ) : (
+              <KpiCard
+                label="Menunggu Ditimbang"
+                value={`${pendingSortingCount} Laporan`}
+                hint="Laporan kandang siap sortir gudang"
+                icon={Scale}
+                tone={pendingSortingCount > 0 ? "warning" : "info"}
+                onPress={() => router.push("/poultry/sorting" as any)}
+              />
+            )}
+          </KpiRow>
+          <KpiRow>
+            <KpiCard
+              label="Stok Telur Grade A"
+              value={formatEggIkatKg(eggAIkat, eggAKg)}
+              hint={`~${fmtNum(formatEggStockUnits(eggAIkat).trays)} Tray (${fmtNum(formatEggStockUnits(eggAIkat).butir)} Btr)`}
+              icon={Package}
+              tone="success"
+              onPress={() => router.push("/poultry/sorting" as any)}
+            />
+            <KpiCard
+              label="Stok Telur Grade B"
+              value={formatEggIkatKg(eggBIkat, eggBKg)}
+              hint={`~${fmtNum(formatEggStockUnits(eggBIkat).trays)} Tray (${fmtNum(formatEggStockUnits(eggBIkat).butir)} Btr)`}
+              icon={Package}
+              tone="info"
+              onPress={() => router.push("/poultry/sorting" as any)}
+            />
+            <KpiCard
+              label="Telur Pecah / Retak"
+              value={`${fmtNum(totalBrokenEggs)} Butir`}
+              hint={`~${fmtNum(Math.floor(totalBrokenEggs / 30))} Tray · Dari batch aktif`}
+              icon={AlertTriangle}
+              tone="warning"
+              onPress={() => router.push("/poultry/daily-logs" as any)}
+            />
+          </KpiRow>
+        </View>
       ) : null}
 
       <View className={isMobile ? "gap-4" : "flex-row gap-4 items-start"}>
@@ -256,8 +281,20 @@ export function PoultryOverviewSection({
                       </Text>
                       <StatusBadge status={l.status} />
                     </View>
-                    <Text className="text-xs text-muted-foreground">
-                      Telur: {fmtNum(l.totalGoodEggs)} btr ({l.totalTrays} tray) · Pakan: {fmtNum(Number(l.totalFeedKg))} Kg · Mati: {l.mortalityCount} ekor
+                    <View className="flex-row flex-wrap gap-2 mt-1">
+                      <View className="rounded-lg bg-primary/10 px-2.5 py-1">
+                        <Text className="text-xs font-semibold text-primary">
+                          Utuh: {fmtNum(l.totalGoodEggs)} btr ({l.totalTrays} tray)
+                        </Text>
+                      </View>
+                      <View className="rounded-lg bg-amber-500/10 px-2.5 py-1">
+                        <Text className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                          Retak: {fmtNum(l.totalBrokenEggs ?? 0)} btr
+                        </Text>
+                      </View>
+                    </View>
+                    <Text className="text-xs text-muted-foreground mt-0.5">
+                      Pakan: {fmtNum(Number(l.totalFeedKg))} Kg · Mati: {l.mortalityCount} ekor
                     </Text>
                   </Pressable>
                 ))}

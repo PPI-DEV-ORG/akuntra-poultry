@@ -543,17 +543,30 @@ export function PoultryDailyLogScreen() {
               </View>
             </View>
 
-            {/* Ringkasan Telur */}
-            <View className="rounded-xl border border-primary/40 bg-primary/10 p-3 gap-0.5">
-              <Text className="text-xs font-semibold text-primary uppercase">
-                Total Telur Utuh Hari Ini
-              </Text>
-              <Text className="text-base font-bold text-foreground">
-                {fmtNum(totalGoodEggs)} Butir ({totalTrays} Tray + {remainderEggs} Butir)
-              </Text>
-              <Text className="text-xs text-muted-foreground">
-                Sekitar {hdpPct.toFixed(1)}% ayam bertelur hari ini • Telur retak: {fmtNum(totalBrokenEggs)} butir
-              </Text>
+            {/* Ringkasan Telur: Dipisah antara Telur Utuh dan Telur Retak */}
+            <View className="flex-col sm:flex-row gap-3">
+              <View className="flex-1 rounded-xl border border-primary/40 bg-primary/10 p-3 gap-0.5">
+                <Text className="text-xs font-semibold text-primary uppercase">
+                  Total Telur Utuh
+                </Text>
+                <Text className="text-base font-bold text-foreground">
+                  {fmtNum(totalGoodEggs)} Butir ({totalTrays} Tray + {remainderEggs} Butir)
+                </Text>
+                <Text className="text-xs text-muted-foreground">
+                  Sekitar {hdpPct.toFixed(1)}% ayam bertelur hari ini
+                </Text>
+              </View>
+              <View className="flex-1 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 gap-0.5">
+                <Text className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase">
+                  Total Telur Retak
+                </Text>
+                <Text className="text-base font-bold text-foreground">
+                  {fmtNum(totalBrokenEggs)} Butir
+                </Text>
+                <Text className="text-xs text-muted-foreground">
+                  Total keseluruhan panen: {fmtNum(totalGoodEggs + totalBrokenEggs)} butir
+                </Text>
+              </View>
             </View>
           </View>
         </Panel>
@@ -947,8 +960,20 @@ export function PoultryDailyLogScreen() {
                       <Text className="text-[11px] font-medium text-muted-foreground">Detail</Text>
                     </View>
                   </View>
+                  <View className="flex-row flex-wrap gap-2 mt-1.5">
+                    <View className="rounded-lg bg-primary/10 px-2.5 py-1">
+                      <Text className="text-xs font-semibold text-primary">
+                        Telur Utuh: {fmtNum(l.totalGoodEggs)} btr ({l.totalTrays} Tray + {l.remainderEggs})
+                      </Text>
+                    </View>
+                    <View className="rounded-lg bg-amber-500/10 px-2.5 py-1">
+                      <Text className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                        Telur Retak: {fmtNum(l.totalBrokenEggs)} btr
+                      </Text>
+                    </View>
+                  </View>
                   <Text className="text-sm text-muted-foreground mt-1">
-                    Telur: {fmtNum(l.totalGoodEggs)} butir ({l.totalTrays} Tray + {l.remainderEggs}) • Pakan: {fmtNum(Number(l.totalFeedKg))} Kg • Mati: {l.mortalityCount} ekor
+                    Pakan: {fmtNum(Number(l.totalFeedKg))} Kg • Mati: {l.mortalityCount} ekor
                   </Text>
                 </View>
               </Pressable>
@@ -993,6 +1018,10 @@ export function PoultryDailyLogScreen() {
                     label="Total Telur Utuh"
                     value={`${fmtNum(detailLog.totalGoodEggs)} butir (${detailLog.totalTrays} Tray + ${detailLog.remainderEggs} btr)`}
                     highlight
+                  />
+                  <SummaryRow
+                    label="Total Telur Retak"
+                    value={`${fmtNum(detailLog.totalBrokenEggs)} butir`}
                   />
                   <SummaryRow
                     label="Persentase Bertelur (HDP)"
