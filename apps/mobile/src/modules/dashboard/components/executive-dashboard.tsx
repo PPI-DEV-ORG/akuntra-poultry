@@ -61,6 +61,8 @@ export function ExecutiveDashboard({
   const showPoultry = isPackageEnabled("layer_poultry");
   // Pendapatan & piutang = laporan keuangan -> hanya peran dengan hak Buku Besar
   const seeFinance = can("accounting", "L");
+  const showPendingValuation =
+    isPackageEnabled("finance") && isPackageEnabled("supply_chain") && seeFinance;
   const pendingRequests = (data["purchase-requests"] ?? []).filter((r: any) =>
     ["Diajukan", "Cek stok"].includes(r.status),
   ).length;
@@ -204,6 +206,31 @@ export function ExecutiveDashboard({
     (p: any) => p.status === "Terlambat" || p.pembayaran === "Belum lunas" || p.pembayaran === "Lunas sebagian",
   );
 
+  const expenseCompositionCard = (
+    <ChartCard
+      title="Komposisi Pengeluaran Operasional"
+      subtitle={seeFinance ? `Total biaya tercatat: ${rupiahShort(totalExpenses)}` : "Distribusi biaya per kategori"}
+    >
+      {totalExpenses > 0 && expensePieData.length > 0 ? (
+        <PieChart
+          data={expensePieData}
+          donut={true}
+          centerValue={rupiahShort(totalExpenses)}
+          centerLabel="Pengeluaran"
+          format={(n) => rupiahShort(n)}
+        />
+      ) : (
+        <View className="py-10 items-center justify-center text-center">
+          <Wallet size={32} className="text-muted-foreground/40 mb-2" />
+          <Text className="text-xs font-semibold text-foreground">Belum Ada Catatan Biaya</Text>
+          <Text className="text-[11px] text-muted-foreground mt-0.5">
+            Total pengeluaran operasional di database saat ini Rp 0.
+          </Text>
+        </View>
+      )}
+    </ChartCard>
+  );
+
   return (
     <View className="gap-6">
       <DashboardGreeting name={user.name} roleTitle={ROLE_LABEL[role as Role] ?? user.role} />
@@ -262,50 +289,52 @@ export function ExecutiveDashboard({
       {showPoultry ? <PoultryOverviewSection isMobile={isMobile} /> : null}
 
       {/* Row 2: Wave Chart Tren Arus Kas & Donut Chart Kesehatan Proyek */}
-      <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
-        {seeFinance ? (
-          <ChartCard
-            title="Tren Arus Kas Masuk (Cash Inflow)"
-            subtitle="Realisasi penerimaan pembayaran faktur 6 bulan terakhir (Juta Rupiah)"
-          >
-            <WaveChart
-              data={cashFlowWaveData}
-              color={colors.primary}
-              format={(n) => `${n} jt`}
-              badgeText="Realisasi Kas Bulanan"
-            />
-          </ChartCard>
-        ) : null}
-
-        {showProjects ? (
-          <ChartCard
-            title="Distribusi Status Proyek"
-            subtitle="Kondisi kesehatan portofolio proyek aktif & selesai"
-          >
-            {data.projects.length > 0 && projectDonutData.length > 0 ? (
-              <PieChart
-                data={projectDonutData}
-                donut={true}
-                centerValue={`${data.projects.length}`}
-                centerLabel="Proyek"
-                format={(n) => `${n}`}
+      {seeFinance || showProjects ? (
+        <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
+          {seeFinance ? (
+            <ChartCard
+              title="Tren Arus Kas Masuk (Cash Inflow)"
+              subtitle="Realisasi penerimaan pembayaran faktur 6 bulan terakhir (Juta Rupiah)"
+            >
+              <WaveChart
+                data={cashFlowWaveData}
+                color={colors.primary}
+                format={(n) => `${n} jt`}
+                badgeText="Realisasi Kas Bulanan"
               />
-            ) : (
-              <View className="py-10 items-center justify-center text-center">
-                <FolderKanban size={32} className="text-muted-foreground/40 mb-2" />
-                <Text className="text-xs font-semibold text-foreground">Belum Ada Proyek Terdaftar</Text>
-                <Text className="text-[11px] text-muted-foreground mt-0.5">
-                  Total 0 proyek di database sistem.
-                </Text>
-              </View>
-            )}
-          </ChartCard>
-        ) : null}
-      </View>
+            </ChartCard>
+          ) : null}
 
-      {/* Row 3: Line Chart Performa Target & Donut Chart Pengeluaran */}
-      <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
-        {seeFinance ? (
+          {showProjects ? (
+            <ChartCard
+              title="Distribusi Status Proyek"
+              subtitle="Kondisi kesehatan portofolio proyek aktif & selesai"
+            >
+              {data.projects.length > 0 && projectDonutData.length > 0 ? (
+                <PieChart
+                  data={projectDonutData}
+                  donut={true}
+                  centerValue={`${data.projects.length}`}
+                  centerLabel="Proyek"
+                  format={(n) => `${n}`}
+                />
+              ) : (
+                <View className="py-10 items-center justify-center text-center">
+                  <FolderKanban size={32} className="text-muted-foreground/40 mb-2" />
+                  <Text className="text-xs font-semibold text-foreground">Belum Ada Proyek Terdaftar</Text>
+                  <Text className="text-[11px] text-muted-foreground mt-0.5">
+                    Total 0 proyek di database sistem.
+                  </Text>
+                </View>
+              )}
+            </ChartCard>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Row 3: Line Chart Performa Target & Donut Chart Pengeluaran (saat seeFinance aktif) */}
+      {seeFinance ? (
+        <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
           <ChartCard
             title="Performa Penjualan & Realisasi Faktur"
             subtitle="Perbandingan Nilai Faktur Terbit vs Pembayaran Diterima (Juta Rp)"
@@ -319,56 +348,39 @@ export function ExecutiveDashboard({
               format={(n) => `${n} jt`}
             />
           </ChartCard>
-        ) : null}
 
-        <ChartCard
-          title="Komposisi Pengeluaran Operasional"
-          subtitle={seeFinance ? `Total biaya tercatat: ${rupiahShort(totalExpenses)}` : "Distribusi biaya per kategori"}
-        >
-          {totalExpenses > 0 && expensePieData.length > 0 ? (
-            <PieChart
-              data={expensePieData}
-              donut={true}
-              centerValue={rupiahShort(totalExpenses)}
-              centerLabel="Pengeluaran"
-              format={(n) => rupiahShort(n)}
-            />
-          ) : (
-            <View className="py-10 items-center justify-center text-center">
-              <Wallet size={32} className="text-muted-foreground/40 mb-2" />
-              <Text className="text-xs font-semibold text-foreground">Belum Ada Catatan Biaya</Text>
-              <Text className="text-[11px] text-muted-foreground mt-0.5">
-                Total pengeluaran operasional di database saat ini Rp 0.
-              </Text>
-            </View>
-          )}
-        </ChartCard>
-      </View>
+          {expenseCompositionCard}
+        </View>
+      ) : null}
 
       {/* Row 4: BarChart Pendapatan vs Faktur & Funnel Leads */}
-      <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
-        {showCrm ? (
-          <ChartCard title="Funnel Konversi Penjualan" subtitle="Pergerakan dari Prospecting ke Won">
-            <Funnel data={funnelData} />
-          </ChartCard>
-        ) : null}
+      {showCrm || seeFinance ? (
+        <View className={isMobile ? "gap-4" : "flex-row flex-wrap gap-4"}>
+          {showCrm ? (
+            <ChartCard title="Funnel Konversi Penjualan" subtitle="Pergerakan dari Prospecting ke Won">
+              <Funnel data={funnelData} />
+            </ChartCard>
+          ) : null}
 
-        {seeFinance ? (
-          <ChartCard title="Perbandingan Tagihan vs Terbayar" subtitle="Pola penagihan 4 bulan terakhir">
-            <BarChart
-              data={revenueBars}
-              series={[
-                { name: "Nilai Faktur", color: colors.navy },
-                { name: "Terbayar", color: colors.primary },
-              ]}
-              format={(n) => `${n} jt`}
-            />
-          </ChartCard>
-        ) : null}
-      </View>
+          {seeFinance ? (
+            <ChartCard title="Perbandingan Tagihan vs Terbayar" subtitle="Pola penagihan 4 bulan terakhir">
+              <BarChart
+                data={revenueBars}
+                series={[
+                  { name: "Nilai Faktur", color: colors.navy },
+                  { name: "Terbayar", color: colors.primary },
+                ]}
+                format={(n) => `${n} jt`}
+              />
+            </ChartCard>
+          ) : null}
+        </View>
+      ) : null}
 
-      {/* Main Grid: Project Overview & Antrean Persetujuan */}
-      <View className={isMobile ? "gap-6" : "flex-row gap-6 items-start"}>
+      {/* Main Grid: Pengeluaran (jika non-finance), Project Overview, Antrean Persetujuan & Valuasi */}
+      <View className={isMobile ? "gap-4" : "flex-row gap-4 items-start"}>
+        {!seeFinance ? expenseCompositionCard : null}
+
         {showProjects ? (
           <View className={isMobile ? "w-full" : "flex-[1.5]"}>
             <ProjectOverviewCard
@@ -431,9 +443,11 @@ export function ExecutiveDashboard({
           </Panel>
         </View>
 
-        <View className={isMobile ? "w-full" : "flex-1"}>
-          <PendingValuationCard />
-        </View>
+        {showPendingValuation ? (
+          <View className={isMobile ? "w-full" : "flex-1"}>
+            <PendingValuationCard />
+          </View>
+        ) : null}
       </View>
 
       {/* Quick Actions Row */}

@@ -273,6 +273,46 @@ export class PoultrySortingService {
       });
 
       const ovkCostApplied = round2(Number(dailyLog.ovkCost));
+      const ovkQtyUsed = round4(Number(dailyLog.ovkQty ?? 0));
+      if (!dto.ovkFromCash && dailyLog.ovkProductId && ovkQtyUsed > 0) {
+        const ovkBal = await tx.lpFeedBalance.findUnique({
+          where: {
+            warehouseId_productId: { warehouseId, productId: dailyLog.ovkProductId },
+          },
+        });
+        if (ovkBal) {
+          const availOvk = round4(Number(ovkBal.qtyKg ?? 0));
+          if (ovkQtyUsed > availOvk + 0.0001) {
+            throw new BadRequestException(
+              `Stok OVK tidak mencukupi saat kunci sortir (tersedia ${availOvk}, terpakai ${ovkQtyUsed}).`,
+            );
+          }
+          const ovkAvgCost = round4(Number(ovkBal.movingAvgCostPerKg ?? 0));
+          const ovkLineVal = round2(ovkQtyUsed * ovkAvgCost);
+          await tx.lpFeedBalance.update({
+            where: { id: ovkBal.id },
+            data: {
+              qtyKg: round4(Math.max(0, availOvk - ovkQtyUsed)),
+              totalValue: round2(Math.max(0, Number(ovkBal.totalValue ?? 0) - ovkLineVal)),
+            },
+          });
+          await tx.lpFeedMovement.create({
+            data: {
+              warehouseId,
+              productId: dailyLog.ovkProductId,
+              movementDate: sortingDate,
+              type: "OVK_CONSUMPTION_OUT",
+              qtyKg: -ovkQtyUsed,
+              unitCostPerKg: ovkAvgCost,
+              totalValue: -ovkLineVal,
+              refType: "LpDailyFarmLog",
+              refId: dailyLog.id,
+              notes: `Pemakaian OVK ${batch.batchCode} (${sortingDateIso})`,
+              createdById: user.id,
+            },
+          });
+        }
+      }
 
       // 3. Hitung KPI Sortir & Kunci HPP (per Kg, per Ikat, per Butir)
       const hpp = calcWarehouseSortingHpp({

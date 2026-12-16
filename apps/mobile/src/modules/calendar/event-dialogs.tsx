@@ -22,6 +22,7 @@ import { hasUserPermission } from "@/constants/modules";
 import { useApp } from "@/store/app-store";
 import { api } from "@/services/api";
 import { tanggal } from "@/lib/format";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { formatAuditAction } from "@/lib/audit-format";
 import { colors } from "@/tokens";
 import { cn } from "@/lib/utils";
@@ -130,8 +131,10 @@ export function EventFormDialog({
   const isSuperOrAdmin = ["super_admin", "admin", "bos"].includes(userRole);
 
   const canAccessCustomer = isSuperOrAdmin || hasUserPermission(user, "customers", "L");
-  const canAccessProject = isSuperOrAdmin || hasUserPermission(user, "projects", "L");
-  const canAccessLead = isSuperOrAdmin || hasUserPermission(user, "leads", "L");
+  const canAccessProject =
+    isPackageEnabled("projects") && (isSuperOrAdmin || hasUserPermission(user, "projects", "L"));
+  const canAccessLead =
+    isPackageEnabled("crm") && (isSuperOrAdmin || hasUserPermission(user, "leads", "L"));
   const canAccessInvoice = isSuperOrAdmin || hasUserPermission(user, "invoices", "L");
   const canAccessSupplier = isSuperOrAdmin || hasUserPermission(user, "suppliers", "L");
   const hasAnyDocAccess = canAccessCustomer || canAccessProject || canAccessLead || canAccessInvoice || canAccessSupplier;

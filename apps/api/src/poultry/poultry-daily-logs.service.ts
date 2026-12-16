@@ -236,22 +236,39 @@ export class PoultryDailyLogsService {
         s2FeedKg = round4(dto.s2FeedSak * defaultFeedWeightPerSak);
       }
 
-      // Stock Lock untuk pakan default batch bila ada saldo pakan default
+      // Stock Lock untuk pakan default batch (atau total pakan gudang bila feedProductId belum dipilih)
       const requestedTotalFeedKg = round4(s1FeedKg + s2FeedKg);
-      if (batch.feedProductId && requestedTotalFeedKg > 0) {
-        const defBal = await this.prisma.main.lpFeedBalance.findUnique({
-          where: {
-            warehouseId_productId: {
-              warehouseId: batch.warehouseId,
-              productId: batch.feedProductId,
+      if (requestedTotalFeedKg > 0) {
+        if (batch.feedProductId) {
+          const defBal = await this.prisma.main.lpFeedBalance.findUnique({
+            where: {
+              warehouseId_productId: {
+                warehouseId: batch.warehouseId,
+                productId: batch.feedProductId,
+              },
             },
-          },
-        });
-        const availKg = round4(Number(defBal?.qtyKg ?? 0));
-        if (requestedTotalFeedKg > availKg + 0.0001) {
-          throw new BadRequestException(
-            `Stok pakan tidak mencukupi (tersedia ${availKg} Kg, diminta ${requestedTotalFeedKg} Kg). Lakukan penerimaan PO pakan terlebih dahulu.`,
+          });
+          const availKg = round4(Number(defBal?.qtyKg ?? 0));
+          if (requestedTotalFeedKg > availKg + 0.0001) {
+            throw new BadRequestException(
+              `Stok pakan tidak mencukupi (tersedia ${availKg} Kg, diminta ${requestedTotalFeedKg} Kg). Lakukan penerimaan PO pakan terlebih dahulu.`,
+            );
+          }
+        } else {
+          const whFeeds = await this.prisma.main.lpFeedBalance.findMany({
+            where: { warehouseId: batch.warehouseId },
+            include: { product: { select: { poultryItemType: true } } },
+          });
+          const totalAvailKg = round4(
+            whFeeds
+              .filter((f) => f.product?.poultryItemType !== "OVK")
+              .reduce((s, f) => s + Number(f.qtyKg ?? 0), 0),
           );
+          if (requestedTotalFeedKg > totalAvailKg + 0.0001) {
+            throw new BadRequestException(
+              `Stok pakan gudang tidak mencukupi (tersedia ${totalAvailKg} Kg, diminta ${requestedTotalFeedKg} Kg). Lakukan penerimaan PO pakan terlebih dahulu.`,
+            );
+          }
         }
       }
     }

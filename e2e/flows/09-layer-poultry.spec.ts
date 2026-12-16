@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ApiAssertClient, testApiUrl } from "../helpers/api-assert";
-import { openRolePage, pickSearchableSelect } from "../helpers/role-context";
+import { openRolePage } from "../helpers/role-context";
 
 function addDaysIso(iso: string, days: number): string {
   const t = new Date(`${iso}T00:00:00.000Z`).getTime();
@@ -18,6 +18,38 @@ async function fillByAriaLabel(
   const input = root.getByLabel(label).first();
   await expect(input).toBeVisible({ timeout: 10_000 });
   await input.fill(value);
+}
+
+const MONTHS_ID_E2E = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
+
+async function pickDatePicker(page: Page, trigger: Locator, targetIso: string): Promise<void> {
+  const [yStr, mStr, dStr] = targetIso.split("-");
+  const year = Number(yStr);
+  const monthIdx = Number(mStr) - 1;
+  const day = Number(dStr);
+  await trigger.click();
+  const dpDialog = page.getByRole("dialog").last();
+  await expect(dpDialog).toBeVisible({ timeout: 10_000 });
+  await dpDialog
+    .getByText(/Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember/i)
+    .first()
+    .click();
+  await dpDialog.getByText(String(year), { exact: true }).first().click();
+  await dpDialog.getByText(MONTHS_ID_E2E[monthIdx]!.slice(0, 3), { exact: true }).first().click();
+  await dpDialog.getByText(String(day), { exact: true }).last().click();
+  await expect(dpDialog).toBeHidden({ timeout: 10_000 });
+}
+
+async function pickBatchTableSelect(page: Page, trigger: Locator, batchCode: string): Promise<void> {
+  await expect(trigger).toBeVisible({ timeout: 15_000 });
+  await trigger.click();
+  const batchModal = page.getByRole("dialog").last();
+  await expect(batchModal).toBeVisible({ timeout: 10_000 });
+  await batchModal.getByPlaceholder(/Cari kode batch/i).fill(batchCode);
+  await batchModal.getByText(batchCode, { exact: false }).first().click();
 }
 
 test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", () => {
@@ -118,9 +150,16 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
 
       // Langkah 1: Kandang & Tanggal
       await setupDialog.getByPlaceholder(/Contoh: BATCH-2026-01/i).fill(batchCode);
-      await setupDialog.getByText(coopName, { exact: false }).first().click();
+      await setupDialog.getByText(/Pilih kandang/i).first().click();
+      const coopPickerModal = admin.page.getByRole("dialog").last();
+      await expect(coopPickerModal).toBeVisible({ timeout: 10_000 });
+      await coopPickerModal.getByPlaceholder(/Cari kode atau nama kandang/i).fill(coopCode);
+      await coopPickerModal.getByText(coopName, { exact: false }).first().click();
       await setupDialog.getByText(warehouseName, { exact: false }).first().click();
-      await setupDialog.getByPlaceholder("2026-01-01").fill(intakeDate);
+      const intakeTrigger = setupDialog
+        .getByText(/\d{1,2}\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agt|Agu|Sep|Okt|Nov|Des)\s+\d{4}/i)
+        .first();
+      await pickDatePicker(admin.page, intakeTrigger, intakeDate);
       await setupDialog.getByRole("button", { name: /Lanjut/i }).click();
 
       // Langkah 2: Jumlah & Harga + Stok Pakan Awal
@@ -220,9 +259,11 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
 
       // Langkah 1: Pilih Kandang & Tanggal W30
       const batchPicker = kandang.page.getByText(/Umur \d+ Mgg|Pilih kandang \/ batch\.\.\./i).first();
-      await expect(batchPicker).toBeVisible({ timeout: 15_000 });
-      await pickSearchableSelect(kandang.page, batchPicker, batchCode);
-      await kandang.page.getByPlaceholder("2026-07-15").fill(w30Date);
+      await pickBatchTableSelect(kandang.page, batchPicker, batchCode);
+      const logDateTrigger = kandang.page
+        .getByText(/\d{1,2}\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agt|Agu|Sep|Okt|Nov|Des)\s+\d{4}/i)
+        .first();
+      await pickDatePicker(kandang.page, logDateTrigger, w30Date);
       await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
 
       // Langkah 2: Panen Telur Pagi & Sore (4.520 butir = 150 Tray + 20 Butir)
@@ -449,8 +490,7 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
       const batchPicker = finance.page
         .getByText(/\(W\d+\)|\(CLOSED\)|Pilih batch ayam\.\.\./i)
         .first();
-      await expect(batchPicker).toBeVisible({ timeout: 15_000 });
-      await pickSearchableSelect(finance.page, batchPicker, batchCode);
+      await pickBatchTableSelect(finance.page, batchPicker, batchCode);
 
       await expect(finance.page.getByText(/Rapor Performa Teknis Batch/i)).toBeVisible({
         timeout: 15_000,

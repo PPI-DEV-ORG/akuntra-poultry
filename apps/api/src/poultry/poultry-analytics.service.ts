@@ -84,7 +84,7 @@ export class PoultryAnalyticsService {
       weekPeakEnd: batch.weekPeakEnd,
     });
 
-    const [eggBalances, feedBalances, deliveryAgg] = await Promise.all([
+    const [eggBalances, feedBalances, deliveryAgg, warehouseSortingAgg] = await Promise.all([
       this.prisma.main.lpEggInventoryBalance.findMany({
         where: { warehouseId: batch.warehouseId },
       }),
@@ -95,12 +95,17 @@ export class PoultryAnalyticsService {
       this.prisma.main.lpDeliveryNote.findMany({
         where: { warehouseId: batch.warehouseId },
         select: {
+          gradeType: true,
           totalInvoiceAmount: true,
           cogsAmount: true,
           grossProfit: true,
           qtyKg: true,
           arStatus: true,
         },
+      }),
+      this.prisma.main.lpWarehouseSorting.aggregate({
+        where: { warehouseId: batch.warehouseId },
+        _sum: { gradeAKg: true, gradeBKg: true, totalWeightKg: true },
       }),
     ]);
 
@@ -254,14 +259,26 @@ export class PoultryAnalyticsService {
     const totalOvkCost = round(batch.sortings.reduce((s, x) => s + Number(x.ovkCostApplied), 0));
     const totalProductionCost = round(totalFeedCost + totalAmortCost + totalOvkCost);
 
+    // Alokasikan penjualan telur gudang secara proporsional per grade agar tidak double-count bila >1 batch berbagi 1 gudang
+    const whGradeAKg = Number(warehouseSortingAgg._sum.gradeAKg ?? 0);
+    const whGradeBKg = Number(warehouseSortingAgg._sum.gradeBKg ?? 0);
+    const whTotalKg = Number(warehouseSortingAgg._sum.totalWeightKg ?? 0);
+    const shareGradeA = whGradeAKg > 0 ? Math.min(1, totalGradeAKg / whGradeAKg) : 0;
+    const shareGradeB = whGradeBKg > 0 ? Math.min(1, totalGradeBKg / whGradeBKg) : 0;
+    const shareTotal = whTotalKg > 0 ? Math.min(1, totalEggWeightKg / whTotalKg) : 1;
+    const gradeShare = (grade: string) =>
+      grade === "GRADE_A" ? shareGradeA || shareTotal : grade === "GRADE_B" ? shareGradeB || shareTotal : shareTotal;
+
     const totalEggSalesRevenue = round(
-      deliveryAgg.reduce((s, d) => s + Number(d.totalInvoiceAmount), 0),
+      deliveryAgg.reduce((s, d) => s + Number(d.totalInvoiceAmount) * gradeShare(d.gradeType), 0),
     );
-    const totalEggCogs = round(deliveryAgg.reduce((s, d) => s + Number(d.cogsAmount), 0));
+    const totalEggCogs = round(
+      deliveryAgg.reduce((s, d) => s + Number(d.cogsAmount) * gradeShare(d.gradeType), 0),
+    );
     const arOutstanding = round(
       deliveryAgg
         .filter((d) => d.arStatus !== "PAID")
-        .reduce((s, d) => s + Number(d.totalInvoiceAmount), 0),
+        .reduce((s, d) => s + Number(d.totalInvoiceAmount) * gradeShare(d.gradeType), 0),
     );
 
     const mortalityWriteOffLoss = round(

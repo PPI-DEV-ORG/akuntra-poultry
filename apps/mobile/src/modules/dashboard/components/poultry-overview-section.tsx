@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import {
   AlertTriangle,
@@ -172,8 +172,13 @@ export function PoultryOverviewSection({
                 text="Tambahkan kelompok ayam baru di menu Peternakan untuk memulai."
               />
             ) : (
-              <View className="gap-2.5">
-                {activeBatches.slice(0, 5).map((b) => (
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                style={{ maxHeight: 360 }}
+                contentContainerStyle={{ gap: 10, paddingRight: 4 }}
+              >
+                {activeBatches.map((b) => (
                   <Pressable
                     key={b.id}
                     onPress={() => router.push("/poultry" as any)}
@@ -196,7 +201,7 @@ export function PoultryOverviewSection({
                     </Text>
                   </Pressable>
                 ))}
-              </View>
+              </ScrollView>
             )}
           </Panel>
         </View>
@@ -231,8 +236,13 @@ export function PoultryOverviewSection({
                 text="Laporan harian dari anak kandang akan tampil otomatis di sini."
               />
             ) : (
-              <View className="gap-2">
-                {logs.slice(0, 5).map((l) => (
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                style={{ maxHeight: 360 }}
+                contentContainerStyle={{ gap: 8, paddingRight: 4 }}
+              >
+                {logs.slice(0, 30).map((l) => (
                   <Pressable
                     key={l.id}
                     onPress={() =>
@@ -251,7 +261,7 @@ export function PoultryOverviewSection({
                     </Text>
                   </Pressable>
                 ))}
-              </View>
+              </ScrollView>
             )}
           </Panel>
         </View>
