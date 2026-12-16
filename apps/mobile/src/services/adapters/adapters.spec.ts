@@ -240,3 +240,25 @@ describe("po-client: nomor PO customer pada SO", () => {
     expect(body.number).toBeUndefined();
   });
 });
+
+describe("expenses: sumber kas / bank (paidAccountCode)", () => {
+  it("buildPatchBody mempertahankan paidAccountCode dan adaptRow memetakannya kembali", () => {
+    const body = buildPatchBody("expenses", {
+      paidAccountCode: "1000.02",
+      paymentMethod: "Transfer Bank",
+    });
+    expect(body.paidAccountCode).toBe("1000.02");
+    expect(body.paymentMethod).toBe("Transfer Bank");
+
+    const row = adaptRow("expenses", {
+      id: 77,
+      amount: 50000,
+      description: "Bensin",
+      status: "DILAPORKAN",
+      fundingSource: "PERUSAHAAN",
+      paymentMethod: "Transfer Bank",
+      paidAccountCode: "1000.02",
+    });
+    expect(row.paidAccountCode).toBe("1000.02");
+  });
+});
