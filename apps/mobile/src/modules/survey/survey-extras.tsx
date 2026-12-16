@@ -354,7 +354,7 @@ export function SurveyExtras({
           {onEditInfo && canUpdate ? (
             <Pressable onPress={onEditInfo} className="flex-row items-center gap-1.5 self-start">
               <Pencil size={13} color={colors.primary} />
-              <Text className="text-xs font-semibold text-primary">{editInfoOpen ? "Tutup form ubah data" : "Ubah jadwal / tim / lokasi"}</Text>
+              <Text className="text-xs font-semibold text-primary">{editInfoOpen ? "Tutup form ubah data" : "Ubah data survey (jadwal / tim / lokasi / kebutuhan)"}</Text>
             </Pressable>
           ) : null}
         </View>

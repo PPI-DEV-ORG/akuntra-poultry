@@ -13,6 +13,7 @@ import {
   Plus,
   Image as ImageIcon,
   Check,
+  Pencil,
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Button } from "@/components/ui/button";
@@ -337,6 +338,40 @@ export function DocumentationPhotosPanel({
     }
   }
 
+  const [editingPhotoId, setEditingPhotoId] = React.useState<number | null>(null);
+  const [editingCaption, setEditingCaption] = React.useState("");
+  const [savingCaption, setSavingCaption] = React.useState(false);
+
+  function startEditCaption(p: DocPhotoItem) {
+    setEditingPhotoId(p.id);
+    setEditingCaption(p.caption || "");
+  }
+
+  function cancelEditCaption() {
+    setEditingPhotoId(null);
+    setEditingCaption("");
+  }
+
+  async function handleSaveCaption(id: number) {
+    if (savingCaption) return;
+    setSavingCaption(true);
+    try {
+      const updated = await api<DocPhotoItem>("PATCH", `/documentation/photos/${id}`, {
+        caption: editingCaption.trim(),
+      });
+      setPhotos((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, caption: updated?.caption ?? (editingCaption.trim() || null) } : item)),
+      );
+      setEditingPhotoId(null);
+      setEditingCaption("");
+      toast("Keterangan berhasil diperbarui");
+    } catch (e: any) {
+      toast(e?.message || "Gagal memperbarui keterangan", "danger");
+    } finally {
+      setSavingCaption(false);
+    }
+  }
+
   async function handleRemovePhoto(id: number) {
     try {
       await api("DELETE", `/documentation/photos/${id}`);
@@ -478,13 +513,22 @@ export function DocumentationPhotosPanel({
                           Dokumen PDF #{idx + 1}
                         </Text>
                       </View>
-                      <Pressable
-                        onPress={() => handleRemovePhoto(p.id)}
-                        hitSlop={8}
-                        className="hover:opacity-70 p-1"
-                      >
-                        <Trash2 size={13} color={colors.danger} />
-                      </Pressable>
+                      <View className="flex-row items-center gap-1">
+                        <Pressable
+                          onPress={() => startEditCaption(p)}
+                          hitSlop={8}
+                          className="hover:opacity-70 p-1"
+                        >
+                          <Pencil size={13} color={colors.primary} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => handleRemovePhoto(p.id)}
+                          hitSlop={8}
+                          className="hover:opacity-70 p-1"
+                        >
+                          <Trash2 size={13} color={colors.danger} />
+                        </Pressable>
+                      </View>
                     </View>
 
                     <Pressable
@@ -506,11 +550,30 @@ export function DocumentationPhotosPanel({
                       </View>
                     </Pressable>
 
-                    <View className="gap-0.5">
+                    <View className="gap-1">
                       <Text className="text-[10px] text-muted-foreground uppercase font-semibold">Keterangan Dokumen:</Text>
-                      <Text className="text-xs font-medium text-foreground leading-snug">
-                        {p.caption || p.originalName}
-                      </Text>
+                      {editingPhotoId === p.id ? (
+                        <View className="gap-1.5">
+                          <Input
+                            value={editingCaption}
+                            onChangeText={setEditingCaption}
+                            placeholder="Tulis keterangan dokumen..."
+                            className="h-8 text-xs"
+                          />
+                          <View className="flex-row items-center gap-1.5">
+                            <Button size="sm" disabled={savingCaption} onPress={() => void handleSaveCaption(p.id)}>
+                              <Text className="text-[11px] font-semibold text-white">{savingCaption ? "Menyimpan..." : "Simpan"}</Text>
+                            </Button>
+                            <Button size="sm" variant="outline" disabled={savingCaption} onPress={cancelEditCaption}>
+                              <Text className="text-[11px]">Batal</Text>
+                            </Button>
+                          </View>
+                        </View>
+                      ) : (
+                        <Text className="text-xs font-medium text-foreground leading-snug">
+                          {p.caption || p.originalName}
+                        </Text>
+                      )}
                     </View>
                   </View>
                 );
@@ -528,13 +591,22 @@ export function DocumentationPhotosPanel({
                         Foto #{idx + 1}
                       </Text>
                     </View>
-                    <Pressable
-                      onPress={() => handleRemovePhoto(p.id)}
-                      hitSlop={8}
-                      className="hover:opacity-70 p-1"
-                    >
-                      <Trash2 size={13} color={colors.danger} />
-                    </Pressable>
+                    <View className="flex-row items-center gap-1">
+                      <Pressable
+                        onPress={() => startEditCaption(p)}
+                        hitSlop={8}
+                        className="hover:opacity-70 p-1"
+                      >
+                        <Pencil size={13} color={colors.primary} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleRemovePhoto(p.id)}
+                        hitSlop={8}
+                        className="hover:opacity-70 p-1"
+                      >
+                        <Trash2 size={13} color={colors.danger} />
+                      </Pressable>
+                    </View>
                   </View>
 
                   <Pressable
@@ -552,11 +624,30 @@ export function DocumentationPhotosPanel({
                     </View>
                   </Pressable>
 
-                  <View className="gap-0.5">
+                  <View className="gap-1">
                     <Text className="text-[10px] text-muted-foreground uppercase font-semibold">Deskripsi / Keterangan:</Text>
-                    <Text className="text-xs font-medium text-foreground leading-snug">
-                      {p.caption || p.originalName}
-                    </Text>
+                    {editingPhotoId === p.id ? (
+                      <View className="gap-1.5">
+                        <Input
+                          value={editingCaption}
+                          onChangeText={setEditingCaption}
+                          placeholder="Tulis keterangan foto..."
+                          className="h-8 text-xs"
+                        />
+                        <View className="flex-row items-center gap-1.5">
+                          <Button size="sm" disabled={savingCaption} onPress={() => void handleSaveCaption(p.id)}>
+                            <Text className="text-[11px] font-semibold text-white">{savingCaption ? "Menyimpan..." : "Simpan"}</Text>
+                          </Button>
+                          <Button size="sm" variant="outline" disabled={savingCaption} onPress={cancelEditCaption}>
+                            <Text className="text-[11px]">Batal</Text>
+                          </Button>
+                        </View>
+                      </View>
+                    ) : (
+                      <Text className="text-xs font-medium text-foreground leading-snug">
+                        {p.caption || p.originalName}
+                      </Text>
+                    )}
                     <Text className="text-[10px] text-muted-foreground font-mono mt-0.5" numberOfLines={1}>
                       {p.originalName} {p.size ? `· ${formatBytes(p.size)}` : ""}
                     </Text>
