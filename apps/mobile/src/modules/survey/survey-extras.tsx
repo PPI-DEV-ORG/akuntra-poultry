@@ -63,7 +63,9 @@ export function SurveyExtras({
 
   // ── Catatan hasil survey ──
   const [noteOpen, setNoteOpen] = React.useState(false);
-  const [localNotes, setLocalNotes] = React.useState<string | null>(null);
+  const [savingNotes, setSavingNotes] = React.useState(false);
+  const [localNotesState, setLocalNotesState] = React.useState<{ rowId: string; value: string } | null>(null);
+  const localNotes = localNotesState?.rowId === String(row.id) ? localNotesState.value : null;
   const notes = localNotes ?? (row.catatanTeknis || row.notes || row.catatan || "");
   const [noteInput, setNoteInput] = React.useState(notes);
 
@@ -149,14 +151,20 @@ export function SurveyExtras({
   }
 
   async function handleSaveNotes() {
+    if (savingNotes) return;
     const val = noteInput.trim();
-    setLocalNotes(val);
-    setNoteOpen(false);
+    setSavingNotes(true);
     try {
-      await patchRow("surveys", row.id, { catatanTeknis: val, notes: val });
+      const ok = await patchRow("surveys", String(row.id), { catatanTeknis: val, notes: val });
+      if (!ok) return;
+      setLocalNotesState({ rowId: String(row.id), value: val });
+      setNoteOpen(false);
+      await onRefresh?.();
       toast("Catatan hasil survey disimpan");
     } catch (e: any) {
       toast(e?.message ?? "Gagal menyimpan catatan", "danger");
+    } finally {
+      setSavingNotes(false);
     }
   }
 
@@ -459,11 +467,11 @@ export function SurveyExtras({
             <Textarea value={noteInput} onChangeText={setNoteInput} placeholder="Contoh: plafon gypsum, jarak ke panel listrik ±15 m, akses lewat lantai 2..." numberOfLines={5} />
           </View>
           <DialogFooter>
-            <Button variant="outline" onPress={() => setNoteOpen(false)}>
+            <Button variant="outline" disabled={savingNotes} onPress={() => setNoteOpen(false)}>
               <Text>Batal</Text>
             </Button>
-            <Button onPress={handleSaveNotes}>
-              <Text>Simpan</Text>
+            <Button disabled={savingNotes} onPress={handleSaveNotes}>
+              <Text>{savingNotes ? "Menyimpan..." : "Simpan"}</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -407,6 +407,7 @@ export default function StockScreen() {
         onClose={() => setSelectedDetail(null)}
         stockSummary={stockSummary}
         serials={serials}
+        onRefresh={reload}
         onOpenBatchSn={(prodId) => {
           setBatchSnDefaultProductId(prodId);
           setBatchSnOpen(true);

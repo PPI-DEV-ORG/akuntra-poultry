@@ -478,6 +478,30 @@ function overlayPendingAdds(base: DB, queue: OfflineQueueItem[]): DB {
   return copy;
 }
 
+/** Ambil seluruh halaman /stock/summary agar saldo gudang ke-2 dst. tidak terpotong batas limit=200. */
+async function fetchAllStockSummary(): Promise<any[] | null> {
+  try {
+    const pageSize = 200;
+    const first = await api<Page<any>>("GET", `/stock/summary?page=1&limit=${pageSize}`);
+    const items = Array.isArray(first?.items) ? [...first.items] : [];
+    const total = Number(first?.total ?? items.length);
+    if (total > items.length) {
+      const totalPages = Math.min(25, Math.ceil(total / pageSize));
+      const rest = await Promise.all(
+        Array.from({ length: totalPages - 1 }, (_, i) =>
+          api<Page<any>>("GET", `/stock/summary?page=${i + 2}&limit=${pageSize}`).catch(() => null),
+        ),
+      );
+      for (const r of rest) {
+        if (Array.isArray(r?.items)) items.push(...r.items);
+      }
+    }
+    return items;
+  } catch {
+    return null;
+  }
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = React.useState<"dark" | "light">(() => {
     const initial = readInitialTheme();
@@ -677,11 +701,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })(),
       (async () => {
         if (!needStockSummary) return null;
-        try {
-          return await api<Page<any>>("GET", "/stock/summary?limit=200");
-        } catch {
-          return null;
-        }
+        return fetchAllStockSummary();
       })(),
       (async () => {
         if (!needSettings) return null;
@@ -731,7 +751,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setData((prev) => {
       const next = { ...prev };
       for (const [m, rows] of pairs) (next as any)[m] = rows;
-      if (stockRes?.items) next.stockSummary = stockRes.items;
+      if (stockRes) next.stockSummary = stockRes;
       scheduleCacheDbWrite(next);
       withOfflineResult = overlayPendingAdds(next, offlineQueueRef.current);
       return withOfflineResult;
@@ -987,10 +1007,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
 
     const refreshStockSummary = async () => {
-      try {
-        const res = await api<Page<any>>("GET", "/stock/summary?limit=200");
-        if (mounted) setData((d) => ({ ...d, stockSummary: res.items ?? [] }));
-      } catch {}
+      const items = await fetchAllStockSummary();
+      if (mounted && items) setData((d) => ({ ...d, stockSummary: items }));
     };
 
     const handleDataChange = async (c: WsDataChange) => {
@@ -1116,10 +1134,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const rows = await fetchList(module);
     let extraStock: any = undefined;
     if (module === "products" || module === "serials" || module === "stock" || module === "warehouses") {
-      try {
-        const sRes = await api<Page<any>>("GET", "/stock/summary?limit=200");
-        if (sRes?.items) extraStock = sRes.items;
-      } catch {}
+      const items = await fetchAllStockSummary();
+      if (items) extraStock = items;
     }
     if (
       ["quotations", "surveys", "purchase-requests", "supplier-pos", "receiving", "delivery-notes", "expenses", "opname"].includes(

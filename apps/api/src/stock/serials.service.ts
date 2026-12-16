@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { StockService } from "./stock.service.js";
 import { MappingService } from "../accounting/mapping.service.js";
@@ -13,7 +13,10 @@ import type {
   ReplaceSerialDto,
   SerialListQuery,
   SerialStatusDto,
+  UpdateSerialDto,
 } from "./dto.js";
+
+const DELETE_SERIAL_ROLES = new Set(["SUPER_ADMIN", "ADMIN", "BOS"]);
 
 type SerialStatus = "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK";
 
@@ -539,5 +542,100 @@ export class SerialsService {
         warehouseName: r.warehouse?.name ?? null,
       })),
     };
+  }
+
+  /** Koreksi teks Serial Number (hanya untuk unit berstatus DI_GUDANG). */
+  async updateSn(id: number, dto: UpdateSerialDto, user: RequestUser) {
+    const newSn = String(dto.sn ?? "").trim();
+    if (!newSn) {
+      throw new BadRequestException("Serial Number baru wajib diisi.");
+    }
+
+    const unit = await this.prisma.main.serialUnit.findUnique({ where: { id } });
+    if (!unit) throw new NotFoundException("Unit serial tidak ditemukan.");
+    if (unit.status !== "DI_GUDANG") {
+      throw new BadRequestException(
+        `Serial Number hanya dapat diedit saat berstatus DI_GUDANG (status saat ini: ${unit.status}).`,
+      );
+    }
+    if (newSn === unit.sn) {
+      return unit;
+    }
+
+    const dup = await this.prisma.main.serialUnit.findFirst({
+      where: { sn: newSn, id: { not: id } },
+      select: { id: true, sn: true },
+    });
+    if (dup) {
+      throw new BadRequestException(`Serial Number ${newSn} sudah terdaftar di sistem.`);
+    }
+
+    return this.prisma.main.$transaction(async (tx) => {
+      const updated = await tx.serialUnit.update({
+        where: { id },
+        data: { sn: newSn },
+        include: { product: true, warehouse: true },
+      });
+      await tx.serialUnitHistory.create({
+        data: {
+          serialUnitId: id,
+          status: unit.status,
+          warehouseId: unit.warehouseId,
+          projectId: unit.projectId,
+          note: dto.note?.trim() || `Koreksi SN dari ${unit.sn} menjadi ${newSn}`,
+          changedById: user.id,
+        },
+      });
+      return updated;
+    });
+  }
+
+  /** Hapus Serial Number salah input (khusus SUPER_ADMIN / ADMIN / BOS, hanya unit DI_GUDANG tanpa riwayat keluar/reservasi/kerusakan). */
+  async remove(id: number, user: RequestUser) {
+    if (!DELETE_SERIAL_ROLES.has(String(user?.role ?? "").toUpperCase())) {
+      throw new ForbiddenException(
+        "Hanya Super Admin, Admin, atau Direktur/Bos yang dapat menghapus Serial Number.",
+      );
+    }
+
+    const unit = await this.prisma.main.serialUnit.findUnique({ where: { id } });
+    if (!unit) throw new NotFoundException("Unit serial tidak ditemukan.");
+    if (unit.status !== "DI_GUDANG") {
+      throw new BadRequestException(
+        `Serial Number hanya dapat dihapus saat berstatus DI_GUDANG (status saat ini: ${unit.status}).`,
+      );
+    }
+
+    const [reservationCount, damageCount, replacementCount, blockingMovementCount] = await Promise.all([
+      this.prisma.main.stockReservation.count({ where: { serialUnitId: id } }),
+      this.prisma.main.damageReport.count({ where: { serialUnitId: id } }),
+      this.prisma.main.serialUnit.count({ where: { replacedFromId: id } }),
+      this.prisma.main.stockMovement.count({
+        where: { serialUnitId: id, type: { in: ["OUT", "TRANSFER"] } },
+      }),
+    ]);
+
+    if (reservationCount > 0 || damageCount > 0 || replacementCount > 0 || blockingMovementCount > 0) {
+      throw new BadRequestException(
+        `Serial Number ${unit.sn} sudah memiliki riwayat transaksi (reservasi/pengiriman/transfer/kerusakan) sehingga tidak dapat dihapus.`,
+      );
+    }
+
+    await this.prisma.main.$transaction(async (tx) => {
+      // Lepas referensi movement masuk agar delete tidak gagal FK
+      await tx.stockMovement.updateMany({
+        where: { serialUnitId: id },
+        data: { serialUnitId: null },
+      });
+      await tx.serialUnit.delete({ where: { id } });
+      if (unit.warehouseId) {
+        await tx.stockBalance.updateMany({
+          where: { productId: unit.productId, warehouseId: unit.warehouseId, qty: { gt: 0 } },
+          data: { qty: { decrement: 1 } },
+        });
+      }
+    });
+
+    return { deleted: true, id, sn: unit.sn };
   }
 }
