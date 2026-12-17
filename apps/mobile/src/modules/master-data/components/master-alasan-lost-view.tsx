@@ -65,6 +65,8 @@ export function MasterAlasanLostView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari alasan lost..."
         columns={[
           { key: "nama", label: "Alasan Lost / Pembatalan", primary: true, flex: 2 },
           { key: "status", label: "Status", fmt: "status", flex: 1 },

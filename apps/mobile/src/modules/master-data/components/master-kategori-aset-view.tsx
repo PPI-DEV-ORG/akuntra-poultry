@@ -198,6 +198,8 @@ export function MasterKategoriAsetView({
       />
 
       <DataTable
+        searchable
+        searchPlaceholder="Cari nama atau kode kategori aset..."
         columns={[
           { key: "nama", label: "Nama Kategori", primary: true, flex: 1.8 },
           { key: "tipe", label: "Tipe", flex: 1 },

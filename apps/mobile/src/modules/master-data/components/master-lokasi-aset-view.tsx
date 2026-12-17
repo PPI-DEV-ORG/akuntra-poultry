@@ -177,6 +177,8 @@ export function MasterLokasiAsetView({
       />
 
       <DataTable
+        searchable
+        searchPlaceholder="Cari nama lokasi, gedung, lantai, atau ruangan..."
         columns={[
           { key: "nama", label: "Nama Lokasi", primary: true, flex: 2 },
           { key: "gedung", label: "Gedung / Area", flex: 1.2 },

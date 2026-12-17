@@ -71,6 +71,8 @@ export function MasterJenisKunjunganView({
       />
 
       <DataTable
+        searchable
+        searchPlaceholder="Cari jenis kunjungan..."
         columns={[
           { key: "name", label: "Nama Aktivitas", primary: true, flex: 2 },
           { key: "status", label: "Status", fmt: "status", flex: 1 },
