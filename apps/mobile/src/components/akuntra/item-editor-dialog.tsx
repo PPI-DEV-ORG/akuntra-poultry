@@ -102,7 +102,7 @@ export interface ItemEditorDialogProps {
   allowDiscount?: boolean;
 }
 
-const COMMON_UNITS = ["Unit", "Pcs", "Paket", "Titik", "Set", "Meter", "Roll", "Box"];
+const COMMON_UNITS = ["Unit", "Pcs", "Meter", "Roll", "Box", "Pack", "Set", "Batang", "Lembar", "Kg", "Liter", "Paket", "Titik", "Lot"];
 
 export function ItemEditorDialog(props: ItemEditorDialogProps) {
   const { open, onOpenChange, item: rawItem, initialItem, itemIndex } = props;

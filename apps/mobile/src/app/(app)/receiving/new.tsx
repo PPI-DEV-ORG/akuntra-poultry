@@ -11,6 +11,7 @@ import { PageHeader, Panel, FormField } from "@/components/akuntra/basics";
 import {
   DatePicker,
   SearchableSelect,
+  PRODUCT_UNITS,
   SupplierPoSelect,
   PurchaseRequestSelect,
   DraftReceivingSelect,
@@ -1166,7 +1167,8 @@ export default function NewReceivingScreen() {
                 <SearchableSelect
                   value={newSatuan}
                   onChange={setNewSatuan}
-                  options={["unit", "roll", "meter", "box", "pcs", "pack", "set"]}
+                  options={PRODUCT_UNITS}
+                  allowCustom
                 />
               </FormField>
             </View>
