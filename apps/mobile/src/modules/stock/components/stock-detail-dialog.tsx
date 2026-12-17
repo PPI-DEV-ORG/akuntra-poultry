@@ -84,7 +84,10 @@ export function StockDetailDialog({
 
   return (
     <Dialog open={!!selectedDetail} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="w-[96vw] max-w-xl md:max-w-2xl max-h-[85vh] p-4 sm:p-6 overflow-y-auto">
+      <DialogContent
+        scrollable
+        className="w-[96vw] max-w-xl md:max-w-2xl max-h-[85vh] p-4 sm:p-6 overflow-y-auto"
+      >
         <DialogHeader className="pr-8">
           <DialogTitle>
             {selectedDetail?.type === "product" && "Detail Barang & Stok"}
@@ -145,8 +148,8 @@ export function StockDetailDialog({
                 <StatusBadge status={p.statusStok ?? "Tersedia"} />
               </View>
 
-              <View className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <View className="bg-card border-border rounded-lg border p-3">
+              <View className="flex-row flex-wrap gap-2.5">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Total Stok Gudang</Text>
                   <Text className="text-base font-bold text-foreground">{totalDisplayText}</Text>
                   {p.berSN && (
@@ -155,15 +158,15 @@ export function StockDetailDialog({
                     </Text>
                   )}
                 </View>
-                <View className="bg-card border-border rounded-lg border p-3">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Batas Minimal</Text>
                   <Text className="text-base font-bold text-foreground">{p.minDisplay ?? "0"}</Text>
                 </View>
-                <View className="bg-card border-border rounded-lg border p-3">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Wajib SN</Text>
                   <Text className="text-base font-bold text-foreground">{p.berSN ? "Ya" : "Tidak"}</Text>
                 </View>
-                <View className="bg-card border-border rounded-lg border p-3">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Garansi</Text>
                   <Text className="text-base font-bold text-foreground">{p.garansi ? `${p.garansi} Bln` : "-"}</Text>
                 </View>
@@ -188,7 +191,7 @@ export function StockDetailDialog({
 
               {/* Sebaran Stok per Gudang */}
               <View className="gap-2">
-                <View className="flex-row items-center justify-between">
+                <View className="flex-row flex-wrap items-center justify-between gap-1">
                   <Text className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Sebaran Stok per Gudang
                   </Text>
@@ -202,14 +205,14 @@ export function StockDetailDialog({
                       const whObj = warehouses.find((w: any) => String(w.id) === String(wh.warehouseId));
                       const whName = wh.warehouseName || whObj?.nama || whObj?.name || `Gudang #${wh.warehouseId}`;
                       return (
-                        <View key={wh.warehouseId} className="flex-row items-center justify-between p-3">
-                          <View className="gap-0.5">
+                        <View key={wh.warehouseId} className="flex-row items-center justify-between gap-2 p-3">
+                          <View className="flex-1 gap-0.5">
                             <Text className="text-sm font-semibold text-foreground">{whName}</Text>
                             <Text className="text-[11px] text-muted-foreground">
                               {whObj?.kota ? `Lokasi: ${whObj.kota}` : `ID Gudang: ${wh.warehouseId}`}
                             </Text>
                           </View>
-                          <View className="items-end">
+                          <View className="items-end shrink-0">
                             <Text className="text-sm font-bold text-primary">{wh.saldo} {p.satuan ?? ""}</Text>
                             <Text className="text-[10px] text-muted-foreground">Saldo Fisik</Text>
                           </View>
@@ -225,8 +228,8 @@ export function StockDetailDialog({
               {/* Unit Serial Number */}
               {p.berSN && (
                 <View className="gap-2">
-                  <View className="flex-row items-center justify-between">
-                    <View>
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <View className="flex-1 min-w-[180px]">
                       <Text className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                         Daftar Unit Fisik di Gudang ({inWarehouseSerials.length} Unit)
                       </Text>
@@ -240,7 +243,7 @@ export function StockDetailDialog({
                       onPress={() => onOpenBatchSn(String(p.id))}
                     >
                       <Plus size={14} color={colors.text} />
-                      <Text className="text-xs">+ Tambah Unit SN</Text>
+                      <Text className="text-xs">Tambah Unit SN</Text>
                     </Button>
                   </View>
                   {inWarehouseSerials.length > 0 ? (() => {
@@ -338,9 +341,9 @@ export function StockDetailDialog({
                     <View className="mt-2 pt-2 border-t border-border">
                       <Pressable
                         onPress={() => setShowInstalled((prev) => !prev)}
-                        className="flex-row items-center justify-between py-2 px-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 hover:bg-emerald-500/15"
+                        className="flex-row items-center justify-between gap-2 py-2 px-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 hover:bg-emerald-500/15"
                       >
-                        <View>
+                        <View className="flex-1">
                           <Text className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                             Unit Terpasang di Proyek ({installedSerials.length} Unit)
                           </Text>
@@ -466,11 +469,11 @@ export function StockDetailDialog({
                 </View>
               )}
 
-              <View className="flex-row gap-2 pt-3 border-t border-border mt-1">
+              <View className="flex-row flex-wrap gap-2 pt-3 border-t border-border mt-1">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="flex-1"
+                  className="flex-1 min-w-[140px]"
                   onPress={() => {
                     onClose();
                     router.push("/opname");
@@ -480,7 +483,7 @@ export function StockDetailDialog({
                 </Button>
                 <Button
                   size="sm"
-                  className="flex-1"
+                  className="flex-1 min-w-[140px]"
                   onPress={() => {
                     onClose();
                     router.push("/receiving/new" as any);
@@ -514,20 +517,20 @@ export function StockDetailDialog({
                 <StatusBadge status={wp.statusStok ?? "Tersedia"} />
               </View>
 
-              <View className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <View className="bg-card border-border rounded-lg border p-3">
+              <View className="flex-row flex-wrap gap-2.5">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Saldo Akhir</Text>
                   <Text className="text-base font-bold text-primary">{wp.saldo}</Text>
                 </View>
-                <View className="bg-card border-border rounded-lg border p-3">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Barang Masuk</Text>
                   <Text className="text-base font-bold text-emerald-500">{wp.masukDisplay}</Text>
                 </View>
-                <View className="bg-card border-border rounded-lg border p-3">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Barang Keluar</Text>
                   <Text className="text-base font-bold text-amber-500">{wp.keluarDisplay}</Text>
                 </View>
-                <View className="bg-card border-border rounded-lg border p-3">
+                <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Transfer (In / Out)</Text>
                   <Text className="text-base font-bold text-foreground">{wp.transferInDisplay} / {wp.transferOutDisplay}</Text>
                 </View>
