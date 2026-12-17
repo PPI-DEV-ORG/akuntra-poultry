@@ -71,6 +71,8 @@ export function MasterKategoriBarangView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari nama kategori atau deskripsi..."
         columns={[
           { key: "nama", label: "Nama Kategori", primary: true, flex: 2 },
           { key: "deskripsi", label: "Deskripsi", flex: 3 },

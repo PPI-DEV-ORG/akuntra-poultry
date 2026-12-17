@@ -8,11 +8,10 @@ import { Text } from "@/components/ui/text";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { PageHeader, FormField } from "@/components/akuntra/basics";
 import { SearchableSelect, formatThousands } from "@/components/akuntra/dialogs";
-import { formatDecimalId, parseDecimalId } from "@/lib/format";
-import { DataTable } from "@/components/akuntra/data-table";
+import { formatDecimalId, parseDecimalId, rupiah } from "@/lib/format";
+import { DataTable, FilterBar } from "@/components/akuntra/data-table";
 import { BatchSerialRegisterModal } from "@/components/akuntra/serial-item-picker";
 import { colors } from "@/tokens";
-import { rupiah } from "@/lib/format";
 import { useApp } from "@/store/app-store";
 import type { MasterKey } from "../types";
 
@@ -55,6 +54,8 @@ export function MasterBarangView({
   const [barangGaransi, setBarangGaransi] = React.useState("2 tahun");
   const [barangSN, setBarangSN] = React.useState("Ya (Serial Number)");
   const [batchSnOpen, setBatchSnOpen] = React.useState(false);
+  const [search, setSearch] = React.useState("");
+  const [categoryFilter, setCategoryFilter] = React.useState("");
 
   // Edit Harga & Min Stok Dialog State
   const [editPriceOpen, setEditPriceOpen] = React.useState(false);
@@ -204,6 +205,44 @@ export function MasterBarangView({
     );
   }, [data.products]);
 
+  const categoryOptions = React.useMemo(() => {
+    const names = new Set<string>();
+    for (const c of data.productCategories ?? []) {
+      const n = String(c?.nama ?? c?.name ?? "").trim();
+      if (n && n !== "-") names.add(n);
+    }
+    for (const p of masterProducts) {
+      const n = String(p?.kategori ?? p?.category?.name ?? "").trim();
+      if (n && n !== "-") names.add(n);
+    }
+    return ["Semua Kategori", ...Array.from(names).sort((a, b) => a.localeCompare(b))];
+  }, [data.productCategories, masterProducts]);
+
+  const filteredProducts = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return masterProducts.filter((p: any) => {
+      if (categoryFilter) {
+        const cat = String(p.kategori ?? p.category?.name ?? "").trim();
+        if (cat.toLowerCase() !== categoryFilter.toLowerCase()) return false;
+      }
+      if (!q) return true;
+      const hay = [
+        p.nama,
+        p.name,
+        p.merk,
+        p.brand,
+        p.sku,
+        p.kategori,
+        p.category?.name,
+        p.satuan,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [masterProducts, categoryFilter, search]);
+
   return (
     <View className="gap-5">
       <PageHeader
@@ -238,6 +277,21 @@ export function MasterBarangView({
           </View>
         }
       />
+      <FilterBar
+        search={search}
+        onSearch={setSearch}
+        placeholder="Cari nama barang, merk, SKU, atau kategori..."
+        right={
+          <View className="w-full sm:w-56">
+            <SearchableSelect
+              value={categoryFilter || "Semua Kategori"}
+              options={categoryOptions}
+              onChange={(v) => setCategoryFilter(v === "Semua Kategori" ? "" : v)}
+              placeholder="Semua Kategori"
+            />
+          </View>
+        }
+      />
       <DataTable
         columns={[
           { key: "nama", label: "Nama Barang / Jasa", primary: true, flex: 1.8 },
@@ -255,7 +309,7 @@ export function MasterBarangView({
           { key: "minDisplay", label: "Min Stok", flex: 0.8 },
           { key: "tipeSN", label: "Tipe Item", flex: 1 },
         ]}
-        rows={masterProducts.map((p: any) => {
+        rows={filteredProducts.map((p: any) => {
           const rawPrice = Number(p.hargaBeli ?? p.purchasePrice ?? 0);
           const rawSellPrice = Number(p.hargaJual ?? p.price ?? 0);
           const minVal = Number(p.minStock ?? p.min ?? 0);
