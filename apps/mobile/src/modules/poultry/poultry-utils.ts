@@ -72,9 +72,17 @@ export function formatPhaseLabel(phase?: string | null): string {
   }
 }
 
+export { formatThousands } from "@/lib/format";
+
 export function num(v: string | number | undefined | null): number {
   const parsed = Number(String(v ?? "").replace(/,/g, ".").trim());
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function numMoney(v: string | number | undefined | null): number {
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  const digits = String(v ?? "").replace(/\D/g, "");
+  return digits ? Number(digits) : 0;
 }
 
 export const EGGS_PER_TRAY = 30;
@@ -100,4 +108,10 @@ export function formatEggIkatKg(qtyIkat: number, qtyKg?: number): string {
   const safeIkat = Math.max(0, Number(qtyIkat) || 0);
   const safeKg = Math.max(0, qtyKg !== undefined ? Number(qtyKg) || 0 : safeIkat * 15);
   return `${fmtEggDecimal(safeIkat, 2)} Ikat / ${fmtEggDecimal(safeKg, 1)} Kg`;
+}
+
+export function formatSessionLabel(sessionCode?: string | null): string {
+  if (sessionCode === "S1") return "Pagi (10:00)";
+  if (sessionCode === "S2") return "Sore (16:00)";
+  return "Harian";
 }

@@ -24,7 +24,7 @@ import {
   todayWibIso,
   toIsoDate,
 } from "./poultry.calc.js";
-import { PoultryPostingRules } from "./poultry-posting.rules.js";
+import { POULTRY_MAPPING_KEYS, PoultryPostingRules } from "./poultry-posting.rules.js";
 import { stripPoultryPrices } from "./poultry-privacy.util.js";
 import type {
   CloseLpBatchAfkirDto,
@@ -294,6 +294,48 @@ export class PoultryBatchesService {
             data: { intakeJournalEntryId: journalId },
           });
         }
+      }
+
+      // Catat InvoiceIn untuk pembelian ayam (PAYABLE / CASH) agar muncul di daftar tagihan/pembayaran Keuangan
+      if ((acquisitionMode === "PAYABLE" || acquisitionMode === "CASH") && params.totalPulletCost > 0) {
+        let resolvedSupplierId = dto.supplierId ?? null;
+        if (!resolvedSupplierId) {
+          const fallbackSup =
+            (await tx.supplier.findFirst({
+              where: { status: "AKTIF" },
+              orderBy: { id: "asc" },
+            })) ??
+            (await tx.supplier.findFirst({ orderBy: { id: "asc" } }));
+          if (fallbackSup) {
+            resolvedSupplierId = fallbackSup.id;
+          } else {
+            const directSup = await tx.supplier.create({
+              data: {
+                name: "Pembelian Langsung / Non-Vendor",
+                status: "AKTIF",
+                notes: "Vendor default otomatis untuk pembelian pullet / tagihan langsung",
+              },
+            });
+            resolvedSupplierId = directSup.id;
+          }
+        }
+        const dueDate = parseBusinessDate(addCalendarDaysIso(dto.intakeDate, 30));
+        await tx.invoiceIn.create({
+          data: {
+            number: `INV-LP-${batchCode}`,
+            supplierId: resolvedSupplierId,
+            amount: params.totalPulletCost,
+            ppn: 0,
+            total: params.totalPulletCost,
+            paidAmount: acquisitionMode === "CASH" ? params.totalPulletCost : 0,
+            dueDate,
+            date: intakeDate,
+            status: acquisitionMode === "CASH" ? "PAID" : "UNPAID",
+            category: "POULTRY_PULLET",
+            debitAccount: accMap[POULTRY_MAPPING_KEYS.BIO_ASSET] ?? "1510",
+            notes: `Pembelian Pullet Batch ${batchCode} (${dto.initPopulation} ekor) — ${acquisitionMode === "CASH" ? "Lunas Tunai/Transfer" : "Hutang Supplier"}`,
+          },
+        });
       }
 
       // Saldo awal pakan opsional saat setup batch

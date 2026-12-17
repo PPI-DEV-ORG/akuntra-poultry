@@ -88,9 +88,13 @@ export async function saveOfflineDailyLogContextCache(params: {
   }
 }
 
-export function generateSyncKey(batchId: number, logDate: string): string {
+export function generateSyncKey(
+  batchId: number,
+  logDate: string,
+  sessionCode = "FULL",
+): string {
   const rand = Math.random().toString(36).slice(2, 8);
-  return `lp-${batchId}-${logDate}-${Date.now()}-${rand}`;
+  return `lp-${batchId}-${logDate}-${sessionCode}-${Date.now()}-${rand}`;
 }
 
 export async function getOfflineDailyLogQueue(): Promise<OfflineDailyLogEntry[]> {

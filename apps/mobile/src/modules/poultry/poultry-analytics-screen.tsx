@@ -45,7 +45,14 @@ import { number as fmtNum, rupiah } from "@/lib/format";
 import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { PoultryPagination, SummaryRow } from "./poultry-ui";
-import { formatEggIkatKg, formatPhaseLabel, num, todayWibIsoClient } from "./poultry-utils";
+import {
+  formatEggIkatKg,
+  formatPhaseLabel,
+  formatThousands,
+  num,
+  numMoney,
+  todayWibIsoClient,
+} from "./poultry-utils";
 import type { LpBatch, LpBatchAnalytics } from "./types";
 
 function describeFcr(fcr: number): string {
@@ -91,7 +98,7 @@ export function PoultryAnalyticsScreen() {
   const [disposalDate, setDisposalDate] = React.useState(todayWibIsoClient());
   const [buyerName, setBuyerName] = React.useState("Pengepul Ayam Afkir");
   const [actualBirdsSold, setActualBirdsSold] = React.useState("0");
-  const [actualPricePerBird, setActualPricePerBird] = React.useState("36500");
+  const [actualPricePerBird, setActualPricePerBird] = React.useState("36.500");
   const [settlementMode, setSettlementMode] = React.useState<"CASH" | "RECEIVABLE">("CASH");
   const [afkirNotes, setAfkirNotes] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -168,7 +175,7 @@ export function PoultryAnalyticsScreen() {
         disposalDate,
         buyerName: buyerName.trim(),
         actualBirdsSold: Math.round(num(actualBirdsSold)),
-        actualPricePerBird: num(actualPricePerBird),
+        actualPricePerBird: numMoney(actualPricePerBird),
         settlementMode,
         notes: afkirNotes.trim() || undefined,
       });
@@ -185,7 +192,7 @@ export function PoultryAnalyticsScreen() {
   const depletionPct = analytics
     ? Math.max(0, 100 - Number(analytics.kpi.survivalRatePct ?? 100))
     : 0;
-  const estRevenue = Math.round(num(actualBirdsSold) * num(actualPricePerBird));
+  const estRevenue = Math.round(num(actualBirdsSold) * numMoney(actualPricePerBird));
   const remBookVal = Number(analytics?.kpi?.remainingBookValue ?? 0);
   const estGainLoss = estRevenue - remBookVal;
 
@@ -582,7 +589,7 @@ export function PoultryAnalyticsScreen() {
                               accessibilityLabel="Harga Jual Afkir / Ekor (Rp)"
                               className="h-10 text-sm"
                               value={actualPricePerBird}
-                              onChangeText={setActualPricePerBird}
+                              onChangeText={(v) => setActualPricePerBird(formatThousands(v))}
                               keyboardType="numeric"
                             />
                           </FormField>

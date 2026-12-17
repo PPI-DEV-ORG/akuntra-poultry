@@ -34,7 +34,15 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { addDaysIsoClient, EGGS_PER_IKAT, formatEggStockUnits, num, todayWibIsoClient } from "./poultry-utils";
+import {
+  addDaysIsoClient,
+  EGGS_PER_IKAT,
+  formatEggStockUnits,
+  formatThousands,
+  num,
+  numMoney,
+  todayWibIsoClient,
+} from "./poultry-utils";
 import type { LpDeliveryNote, LpSalesOrder } from "./types";
 
 const PO_STEPS: WizardStepDef[] = [
@@ -102,9 +110,9 @@ export function PoultrySalesScreen() {
   const [paymentTermDays, setPaymentTermDays] = React.useState("7");
   const [poUnit, setPoUnit] = React.useState<"IKAT" | "BUTIR">("IKAT");
   const [contractedA, setContractedA] = React.useState("50");
-  const [priceA, setPriceA] = React.useState("28000");
+  const [priceA, setPriceA] = React.useState("28.000");
   const [contractedB, setContractedB] = React.useState("10");
-  const [priceB, setPriceB] = React.useState("24000");
+  const [priceB, setPriceB] = React.useState("24.000");
   const [poNotes, setPoNotes] = React.useState("");
 
   // Form Kirim Telur (Surat Jalan Parsial)
@@ -196,9 +204,9 @@ export function PoultrySalesScreen() {
         pickupWindowDays: Math.round(num(pickupWindowDays)) || 10,
         paymentTermDays: Math.round(num(paymentTermDays)),
         contractedGradeAIkat: Number(poAIkat.toFixed(4)),
-        priceGradeAPerKg: num(priceA),
+        priceGradeAPerKg: numMoney(priceA),
         contractedGradeBIkat: Number(poBIkat.toFixed(4)),
-        priceGradeBPerKg: num(priceB),
+        priceGradeBPerKg: numMoney(priceB),
         notes: poNotes.trim() || undefined,
       });
       toast("Pesanan pembeli (PO) berhasil dibuat.");
@@ -258,7 +266,7 @@ export function PoultrySalesScreen() {
     warehouses.find((w) => String(w.id) === sjWarehouseId)?.name || "-";
 
   const poEstValue = Math.round(
-    poAIkat * 15 * num(priceA) + poBIkat * 15 * num(priceB),
+    poAIkat * 15 * numMoney(priceA) + poBIkat * 15 * numMoney(priceB),
   );
   const sjQtyKg = sjIkatEff * 15;
   const sjUnitPrice = sjPo
@@ -571,7 +579,7 @@ export function PoultrySalesScreen() {
                           accessibilityLabel="Harga Grade A / Kg (Rp)"
                           className="h-10 text-sm"
                           value={priceA}
-                          onChangeText={setPriceA}
+                          onChangeText={(v) => setPriceA(formatThousands(v))}
                           keyboardType="numeric"
                         />
                       </FormField>
@@ -601,7 +609,7 @@ export function PoultrySalesScreen() {
                           accessibilityLabel="Harga Grade B / Kg (Rp)"
                           className="h-10 text-sm"
                           value={priceB}
-                          onChangeText={setPriceB}
+                          onChangeText={(v) => setPriceB(formatThousands(v))}
                           keyboardType="numeric"
                         />
                       </FormField>

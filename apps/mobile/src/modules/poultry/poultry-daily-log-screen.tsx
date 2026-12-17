@@ -51,7 +51,14 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { DEFAULT_CARE_CHECKLIST, num, todayWibIsoClient } from "./poultry-utils";
+import {
+  DEFAULT_CARE_CHECKLIST,
+  formatSessionLabel,
+  formatThousands,
+  num,
+  numMoney,
+  todayWibIsoClient,
+} from "./poultry-utils";
 import type { CareChecklistItem, LpBatch, LpDailyFarmLog, LpInventorySnapshot } from "./types";
 
 interface FeedRowDraft {
@@ -100,6 +107,7 @@ export function PoultryDailyLogScreen() {
 
   // Form Harian Kandang
   const [logDate, setLogDate] = React.useState(todayWibIsoClient());
+  const [manualSessionCode, setManualSessionCode] = React.useState<"S1" | "S2" | null>(null);
   const [s1GoodEggs, setS1GoodEggs] = React.useState("0");
   const [s1BrokenEggs, setS1BrokenEggs] = React.useState("0");
   const [s2GoodEggs, setS2GoodEggs] = React.useState("0");
@@ -108,6 +116,9 @@ export function PoultryDailyLogScreen() {
   const [cullCount, setCullCount] = React.useState("0");
   const [sickCount, setSickCount] = React.useState("0");
   const [mortalityReason, setMortalityReason] = React.useState("");
+  const [ovkMode, setOvkMode] = React.useState<"INVENTORY" | "CASH">("INVENTORY");
+  const [ovkProductId, setOvkProductId] = React.useState<number | null>(null);
+  const [ovkQty, setOvkQty] = React.useState("");
   const [ovkCost, setOvkCost] = React.useState("0");
   const [ovkNotes, setOvkNotes] = React.useState("");
   const [notes, setNotes] = React.useState("");
@@ -216,11 +227,42 @@ export function PoultryDailyLogScreen() {
     () => (inventory?.feeds ?? []).filter((f) => f.product?.poultryItemType !== "OVK"),
     [inventory],
   );
+  const ovkBalances = React.useMemo(
+    () => (inventory?.feeds ?? []).filter((f) => f.product?.poultryItemType === "OVK"),
+    [inventory],
+  );
+  const selectedOvkBal = ovkBalances.find((f) => f.productId === ovkProductId) ?? null;
+  const estimatedOvkCost = React.useMemo(() => {
+    if (ovkMode !== "INVENTORY" || !selectedOvkBal) return numMoney(ovkCost);
+    const qty = Math.max(0, num(ovkQty));
+    return Math.round(qty * Number(selectedOvkBal.movingAvgCostPerKg ?? 0));
+  }, [ovkCost, ovkMode, ovkQty, selectedOvkBal]);
 
-  // Hitungan Otomatis Real-Time
+  // Status sesi Pagi (S1) & Sore (S2) pada batch & tanggal terpilih
+  const logsForDate = React.useMemo(
+    () =>
+      logs.filter(
+        (l) =>
+          l.batchId === selectedBatchId &&
+          String(l.logDate).slice(0, 10) === logDate,
+      ),
+    [logDate, logs, selectedBatchId],
+  );
+  const s1LogForDate = logsForDate.find((l) => l.sessionCode === "S1" || l.sessionCode === "FULL");
+  const s2LogForDate = logsForDate.find((l) => l.sessionCode === "S2" || l.sessionCode === "FULL");
+  const recommendedSession: "S1" | "S2" = s1LogForDate && !s2LogForDate ? "S2" : "S1";
+  const sessionCode: "S1" | "S2" = manualSessionCode ?? recommendedSession;
+
+  // Hitungan Otomatis Real-Time sesuai sesi aktif
   const livePop = selectedBatch?.livePopulation ?? 0;
-  const totalGoodEggs = Math.max(0, Math.round(num(s1GoodEggs)) + Math.round(num(s2GoodEggs)));
-  const totalBrokenEggs = Math.max(0, Math.round(num(s1BrokenEggs)) + Math.round(num(s2BrokenEggs)));
+  const totalGoodEggs =
+    sessionCode === "S1"
+      ? Math.max(0, Math.round(num(s1GoodEggs)))
+      : Math.max(0, Math.round(num(s2GoodEggs)));
+  const totalBrokenEggs =
+    sessionCode === "S1"
+      ? Math.max(0, Math.round(num(s1BrokenEggs)))
+      : Math.max(0, Math.round(num(s2BrokenEggs)));
   const totalTrays = Math.floor(totalGoodEggs / 30);
   const remainderEggs = totalGoodEggs % 30;
   const hdpPct = livePop > 0 ? (totalGoodEggs / livePop) * 100 : 0;
@@ -323,19 +365,35 @@ export function PoultryDailyLogScreen() {
       toast("Pilih kandang terlebih dahulu.", "warning");
       return;
     }
-    const idempKey = generateSyncKey(selectedBatch.id, logDate);
+    if (ovkMode === "INVENTORY" && selectedOvkBal && num(ovkQty) > Number(selectedOvkBal.qtyKg) + 0.0001) {
+      toast(
+        `Stok ${selectedOvkBal.product?.name ?? "OVK"} di gudang tinggal ${fmtNum(Number(selectedOvkBal.qtyKg))} ${selectedOvkBal.product?.unit ?? "Kg"}.`,
+        "warning",
+      );
+      return;
+    }
+    const activeSessionLog = sessionCode === "S1" ? s1LogForDate : s2LogForDate;
+    if (activeSessionLog?.status === "SORTED_LOCKED") {
+      toast(
+        `Laporan ${formatSessionLabel(sessionCode)} tanggal ${logDate} sudah ditimbang & dikunci oleh Gudang.`,
+        "warning",
+      );
+      return;
+    }
+    const idempKey = generateSyncKey(selectedBatch.id, logDate, sessionCode);
     const payload: Record<string, any> = {
       batchId: selectedBatch.id,
       logDate,
+      sessionCode,
       mortalityCount: Math.round(num(mortalityCount)),
       cullCount: Math.round(num(cullCount)),
       sickCount: Math.round(num(sickCount)),
       mortalityReason: mortalityReason.trim() || undefined,
-      s1GoodEggs: Math.round(num(s1GoodEggs)),
-      s1BrokenEggs: Math.round(num(s1BrokenEggs)),
-      s2GoodEggs: Math.round(num(s2GoodEggs)),
-      s2BrokenEggs: Math.round(num(s2BrokenEggs)),
-      submittedSession: "BOTH",
+      s1GoodEggs: sessionCode === "S1" ? Math.round(num(s1GoodEggs)) : 0,
+      s1BrokenEggs: sessionCode === "S1" ? Math.round(num(s1BrokenEggs)) : 0,
+      s2GoodEggs: sessionCode === "S2" ? Math.round(num(s2GoodEggs)) : 0,
+      s2BrokenEggs: sessionCode === "S2" ? Math.round(num(s2BrokenEggs)) : 0,
+      submittedSession: sessionCode,
       feedItems: feedRows
         .filter((r) => num(r.inputQty) > 0)
         .map((r) => ({
@@ -346,8 +404,17 @@ export function PoultryDailyLogScreen() {
           inputQty: num(r.inputQty),
         })),
       careChecklist,
-      ovkCost: num(ovkCost),
-      ovkNotes: ovkNotes.trim() || undefined,
+      ...(ovkMode === "INVENTORY" && ovkProductId && num(ovkQty) > 0
+        ? {
+            ovkProductId,
+            ovkQty: num(ovkQty),
+            ovkCost: estimatedOvkCost,
+            ovkNotes: selectedOvkBal?.product?.name || ovkNotes.trim() || undefined,
+          }
+        : {
+            ovkCost: numMoney(ovkCost),
+            ovkNotes: ovkNotes.trim() || undefined,
+          }),
       notes: notes.trim() || undefined,
       syncIdempotencyKey: idempKey,
     };
@@ -361,6 +428,7 @@ export function PoultryDailyLogScreen() {
           : "Laporan harian kandang berhasil disimpan!",
       );
       setStep(0);
+      setManualSessionCode(null);
       setFeedRows([]);
       setS1GoodEggs("0");
       setS1BrokenEggs("0");
@@ -370,6 +438,8 @@ export function PoultryDailyLogScreen() {
       setCullCount("0");
       setSickCount("0");
       setMortalityReason("");
+      setOvkProductId(null);
+      setOvkQty("");
       setOvkCost("0");
       setOvkNotes("");
       setNotes("");
@@ -456,7 +526,10 @@ export function PoultryDailyLogScreen() {
                       selectedId={selectedBatchId}
                       placeholder="Pilih kandang / batch..."
                       title="Pilih Kandang & Batch Ayam"
-                      onSelect={(b) => setSelectedBatchId(b.id)}
+                      onSelect={(b) => {
+                        setSelectedBatchId(b.id);
+                        setManualSessionCode(null);
+                      }}
                     />
                   </FormField>
                 </View>
@@ -465,7 +538,10 @@ export function PoultryDailyLogScreen() {
                   <FormField label="Tanggal Laporan" required>
                     <DatePicker
                       value={logDate}
-                      onChange={setLogDate}
+                      onChange={(d) => {
+                        setLogDate(d);
+                        setManualSessionCode(null);
+                      }}
                       placeholder="Pilih tanggal laporan"
                     />
                   </FormField>
@@ -474,74 +550,162 @@ export function PoultryDailyLogScreen() {
             )}
 
             {selectedBatch ? (
-              <View className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 flex-row flex-wrap items-center justify-between gap-2">
-                <Text className="text-xs font-semibold text-foreground">
-                  {selectedBatch.coopName} · {selectedBatch.batchCode}
-                </Text>
-                <Text className="text-xs text-muted-foreground">
-                  Umur {selectedBatch.currentAgeWeeks ?? selectedBatch.weekIntake} Minggu · Ayam hidup:{" "}
-                  <Text className="font-semibold text-primary">
-                    {fmtNum(selectedBatch.livePopulation)} ekor
+              <>
+                <View className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 flex-row flex-wrap items-center justify-between gap-2">
+                  <Text className="text-xs font-semibold text-foreground">
+                    {selectedBatch.coopName} · {selectedBatch.batchCode}
                   </Text>
-                </Text>
-              </View>
+                  <Text className="text-xs text-muted-foreground">
+                    Umur {selectedBatch.currentAgeWeeks ?? selectedBatch.weekIntake} Minggu · Ayam hidup:{" "}
+                    <Text className="font-semibold text-primary">
+                      {fmtNum(selectedBatch.livePopulation)} ekor
+                    </Text>
+                  </Text>
+                </View>
+
+                <FormField label="Pilih Sesi Laporan (Pagi & Sore Disimpan Terpisah)" required>
+                  <View className="flex-col sm:flex-row gap-2.5">
+                    <Pressable
+                      onPress={() => setManualSessionCode("S1")}
+                      className={`flex-1 rounded-xl border p-3 gap-1 ${
+                        sessionCode === "S1"
+                          ? "border-primary bg-primary/10"
+                          : "border-border/80 bg-background/60"
+                      }`}
+                    >
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text
+                          className={`text-sm font-bold ${
+                            sessionCode === "S1" ? "text-primary" : "text-foreground"
+                          }`}
+                        >
+                          Sesi Pagi (10:00)
+                        </Text>
+                        <StatusBadge
+                          status={
+                            s1LogForDate
+                              ? s1LogForDate.status === "SORTED_LOCKED"
+                                ? "SELESAI"
+                                : "SUBMITTED"
+                              : "BELUM"
+                          }
+                        />
+                      </View>
+                      <Text className="text-xs text-muted-foreground">
+                        {s1LogForDate
+                          ? s1LogForDate.status === "SORTED_LOCKED"
+                            ? "Sudah ditimbang & dikunci gudang"
+                            : "Sudah diisi (bisa diperbarui sebelum ditimbang)"
+                          : "Belum diisi hari ini"}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => setManualSessionCode("S2")}
+                      className={`flex-1 rounded-xl border p-3 gap-1 ${
+                        sessionCode === "S2"
+                          ? "border-primary bg-primary/10"
+                          : "border-border/80 bg-background/60"
+                      }`}
+                    >
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text
+                          className={`text-sm font-bold ${
+                            sessionCode === "S2" ? "text-primary" : "text-foreground"
+                          }`}
+                        >
+                          Sesi Sore (16:00)
+                        </Text>
+                        <StatusBadge
+                          status={
+                            s2LogForDate
+                              ? s2LogForDate.status === "SORTED_LOCKED"
+                                ? "SELESAI"
+                                : "SUBMITTED"
+                              : "BELUM"
+                          }
+                        />
+                      </View>
+                      <Text className="text-xs text-muted-foreground">
+                        {s2LogForDate
+                          ? s2LogForDate.status === "SORTED_LOCKED"
+                            ? "Sudah ditimbang & dikunci gudang"
+                            : "Sudah diisi (bisa diperbarui sebelum ditimbang)"
+                          : "Belum diisi hari ini"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </FormField>
+              </>
             ) : null}
           </View>
         </Panel>
       ) : null}
 
-      {/* LANGKAH 2: AMBIL TELUR (PAGI & SORE) */}
+      {/* LANGKAH 2: AMBIL TELUR SESUAI SESI TERPILIH */}
       {step === 1 ? (
         <Panel
-          title="Langkah 2: Catat Hasil Panen Telur"
+          title={`Langkah 2: Catat Hasil Panen Telur — ${formatSessionLabel(sessionCode)}`}
           subtitle={`Kandang: ${selectedBatch?.coopName ?? "-"} (${fmtNum(livePop)} ekor hidup)`}
         >
           <View className="gap-4">
-            <View className="flex-col sm:flex-row gap-3">
-              <View className="flex-1 rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
+            {sessionCode === "S1" ? (
+              <View className="rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
                 <Text className="text-base font-bold text-primary">Panen Pagi (Jam 10:00)</Text>
-                <FormField label="Telur Utuh / Bagus (Butir)">
-                  <Input
-                    accessibilityLabel="Telur Utuh Pagi (Butir)"
-                    className="h-10 text-sm font-semibold"
-                    value={s1GoodEggs}
-                    onChangeText={setS1GoodEggs}
-                    keyboardType="numeric"
-                  />
-                </FormField>
-                <FormField label="Telur Retak / Pecah (Butir)">
-                  <Input
-                    accessibilityLabel="Telur Retak Pagi (Butir)"
-                    className="h-10 text-sm"
-                    value={s1BrokenEggs}
-                    onChangeText={setS1BrokenEggs}
-                    keyboardType="numeric"
-                  />
-                </FormField>
+                <View className="flex-col sm:flex-row gap-3">
+                  <View className="flex-1">
+                    <FormField label="Telur Utuh / Bagus (Butir)">
+                      <Input
+                        accessibilityLabel="Telur Utuh Pagi (Butir)"
+                        className="h-10 text-sm font-semibold"
+                        value={s1GoodEggs}
+                        onChangeText={setS1GoodEggs}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1">
+                    <FormField label="Telur Retak / Pecah (Butir)">
+                      <Input
+                        accessibilityLabel="Telur Retak Pagi (Butir)"
+                        className="h-10 text-sm"
+                        value={s1BrokenEggs}
+                        onChangeText={setS1BrokenEggs}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                </View>
               </View>
-
-              <View className="flex-1 rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
+            ) : (
+              <View className="rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
                 <Text className="text-base font-bold text-primary">Panen Sore (Jam 16:00)</Text>
-                <FormField label="Telur Utuh / Bagus (Butir)">
-                  <Input
-                    accessibilityLabel="Telur Utuh Sore (Butir)"
-                    className="h-10 text-sm font-semibold"
-                    value={s2GoodEggs}
-                    onChangeText={setS2GoodEggs}
-                    keyboardType="numeric"
-                  />
-                </FormField>
-                <FormField label="Telur Retak / Pecah (Butir)">
-                  <Input
-                    accessibilityLabel="Telur Retak Sore (Butir)"
-                    className="h-10 text-sm"
-                    value={s2BrokenEggs}
-                    onChangeText={setS2BrokenEggs}
-                    keyboardType="numeric"
-                  />
-                </FormField>
+                <View className="flex-col sm:flex-row gap-3">
+                  <View className="flex-1">
+                    <FormField label="Telur Utuh / Bagus (Butir)">
+                      <Input
+                        accessibilityLabel="Telur Utuh Sore (Butir)"
+                        className="h-10 text-sm font-semibold"
+                        value={s2GoodEggs}
+                        onChangeText={setS2GoodEggs}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1">
+                    <FormField label="Telur Retak / Pecah (Butir)">
+                      <Input
+                        accessibilityLabel="Telur Retak Sore (Butir)"
+                        className="h-10 text-sm"
+                        value={s2BrokenEggs}
+                        onChangeText={setS2BrokenEggs}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                </View>
               </View>
-            </View>
+            )}
 
             {/* Ringkasan Telur: Dipisah antara Telur Utuh dan Telur Retak */}
             <View className="flex-col sm:flex-row gap-3">
@@ -817,27 +981,109 @@ export function PoultryDailyLogScreen() {
                 />
               </FormField>
 
-              <View className="flex-col sm:flex-row gap-3">
-                <View className="flex-1">
-                  <FormField label="Biaya Obat / Vitamin Hari Ini (Rp)">
-                    <Input
-                      className="h-10 text-sm"
-                      keyboardType="numeric"
-                      value={ovkCost}
-                      onChangeText={setOvkCost}
+              <View className="rounded-xl border border-border/80 bg-background/60 p-3 gap-3">
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <Text className="text-sm font-semibold text-foreground">
+                    Obat / Vitamin (OVK)
+                  </Text>
+                  <View className="flex-row gap-1.5">
+                    <Chip
+                      active={ovkMode === "INVENTORY"}
+                      label="Dari Stok Gudang"
+                      onPress={() => setOvkMode("INVENTORY")}
                     />
-                  </FormField>
-                </View>
-                <View className="flex-1">
-                  <FormField label="Nama Obat / Vitamin (Opsional)">
-                    <Input
-                      className="h-10 text-sm"
-                      placeholder="Contoh: Vita Stress"
-                      value={ovkNotes}
-                      onChangeText={setOvkNotes}
+                    <Chip
+                      active={ovkMode === "CASH"}
+                      label="Beli Langsung (Kas)"
+                      onPress={() => setOvkMode("CASH")}
                     />
-                  </FormField>
+                  </View>
                 </View>
+
+                {ovkMode === "INVENTORY" ? (
+                  <View className="gap-2.5">
+                    {ovkBalances.length === 0 ? (
+                      <Text className="text-xs text-muted-foreground">
+                        Belum ada stok vitamin/OVK di gudang ini. Buat PO & Penerimaan Barang dulu, atau pilih mode &quot;Beli Langsung (Kas)&quot;.
+                      </Text>
+                    ) : (
+                      <>
+                        <FormField label="Pilih Vitamin / Obat dari Inventory Gudang">
+                          <View className="flex-row flex-wrap gap-2">
+                            <Chip
+                              active={ovkProductId === null}
+                              label="Tidak Pakai Vitamin"
+                              onPress={() => {
+                                setOvkProductId(null);
+                                setOvkQty("");
+                              }}
+                            />
+                            {ovkBalances.map((ovk) => (
+                              <Chip
+                                key={ovk.id}
+                                active={ovkProductId === ovk.productId}
+                                label={`${ovk.product?.name ?? `#${ovk.productId}`} (Stok: ${Number(ovk.qtyKg).toFixed(1)} ${ovk.product?.unit ?? "Kg"}${canSeePrice && ovk.movingAvgCostPerKg ? ` · ${rupiah(ovk.movingAvgCostPerKg)}` : ""})`}
+                                onPress={() => setOvkProductId(ovk.productId)}
+                              />
+                            ))}
+                          </View>
+                        </FormField>
+
+                        {selectedOvkBal ? (
+                          <View className="flex-col sm:flex-row gap-3 items-start sm:items-end">
+                            <View className="flex-1 w-full">
+                              <FormField
+                                label={`Jumlah Dipakai (${selectedOvkBal.product?.unit ?? "Kg"})`}
+                              >
+                                <Input
+                                  accessibilityLabel="Jumlah Pemakaian Vitamin"
+                                  className="h-10 text-sm font-semibold"
+                                  keyboardType="decimal-pad"
+                                  placeholder="Contoh: 1"
+                                  value={ovkQty}
+                                  onChangeText={setOvkQty}
+                                />
+                              </FormField>
+                            </View>
+                            {canSeePrice ? (
+                              <View className="rounded-lg bg-primary/10 px-3 py-2">
+                                <Text className="text-[11px] text-muted-foreground">
+                                  Biaya Otomatis (Harga Inventory)
+                                </Text>
+                                <Text className="text-sm font-bold text-primary">
+                                  {rupiah(estimatedOvkCost)}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                ) : (
+                  <View className="flex-col sm:flex-row gap-3">
+                    <View className="flex-1">
+                      <FormField label="Biaya Obat / Vitamin Hari Ini (Rp)">
+                        <Input
+                          className="h-10 text-sm"
+                          keyboardType="numeric"
+                          value={ovkCost}
+                          onChangeText={(v) => setOvkCost(formatThousands(v))}
+                        />
+                      </FormField>
+                    </View>
+                    <View className="flex-1">
+                      <FormField label="Nama Obat / Vitamin (Opsional)">
+                        <Input
+                          className="h-10 text-sm"
+                          placeholder="Contoh: Vita Stress"
+                          value={ovkNotes}
+                          onChangeText={setOvkNotes}
+                        />
+                      </FormField>
+                    </View>
+                  </View>
+                )}
               </View>
             </View>
           </Panel>
@@ -952,7 +1198,9 @@ export function PoultryDailyLogScreen() {
                 <View className="min-w-0 flex-1">
                   <View className="flex-row flex-wrap items-center justify-between gap-2">
                     <View className="flex-row flex-wrap items-center gap-2">
-                      <Text className="text-base font-bold text-foreground">{tanggal(l.logDate)}</Text>
+                      <Text className="text-base font-bold text-foreground">
+                        {tanggal(l.logDate)} · {formatSessionLabel(l.sessionCode)}
+                      </Text>
                       <StatusBadge status={l.status} />
                     </View>
                     <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">

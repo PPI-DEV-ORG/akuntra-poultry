@@ -124,14 +124,25 @@ export class PoultryDailyLogsService {
     }
 
     const logDate = parseBusinessDate(dto.logDate);
+    const sessionCode =
+      dto.sessionCode ??
+      (dto.submittedSession === "S1" || dto.submittedSession === "S2"
+        ? dto.submittedSession
+        : "FULL");
     const existingLog = await this.prisma.main.lpDailyFarmLog.findUnique({
-      where: { batchId_logDate: { batchId: batch.id, logDate } },
+      where: {
+        batchId_logDate_sessionCode: {
+          batchId: batch.id,
+          logDate,
+          sessionCode,
+        },
+      },
       include: { feedItems: true },
     });
 
     if (existingLog?.status === "SORTED_LOCKED") {
       throw new BadRequestException(
-        `Log harian tanggal ${dto.logDate} sudah ditimbang & dikunci oleh Gudang Sortir sehingga tidak dapat diubah.`,
+        `Log harian tanggal ${dto.logDate} (${sessionCode === "S1" ? "Pagi" : sessionCode === "S2" ? "Sore" : "Harian"}) sudah ditimbang & dikunci oleh Gudang Sortir sehingga tidak dapat diubah.`,
       );
     }
 
@@ -273,6 +284,32 @@ export class PoultryDailyLogsService {
       }
     }
 
+    // Validasi stok OVK & hitung biaya otomatis dari moving avg inventory bila memilih OVK gudang
+    let resolvedOvkCost = dto.ovkCost;
+    if (dto.ovkProductId && (dto.ovkQty ?? 0) > 0) {
+      const ovkQtyReq = round4(Number(dto.ovkQty));
+      const ovkBal = await this.prisma.main.lpFeedBalance.findUnique({
+        where: {
+          warehouseId_productId: {
+            warehouseId: batch.warehouseId,
+            productId: dto.ovkProductId,
+          },
+        },
+        include: { product: { select: { name: true } } },
+      });
+      const availOvk = round4(Number(ovkBal?.qtyKg ?? 0));
+      if (!ovkBal || ovkQtyReq > availOvk + 0.0001) {
+        const prodName = ovkBal?.product?.name ?? `#${dto.ovkProductId}`;
+        throw new BadRequestException(
+          `Stok vitamin/OVK "${prodName}" di gudang tidak mencukupi (tersedia ${availOvk}, diminta ${ovkQtyReq}). Lakukan penerimaan PO OVK terlebih dahulu.`,
+        );
+      }
+      const autoCost = round2(ovkQtyReq * Number(ovkBal.movingAvgCostPerKg ?? 0));
+      if (!resolvedOvkCost || resolvedOvkCost <= 0) {
+        resolvedOvkCost = autoCost;
+      }
+    }
+
     const s1GoodEggs = dto.s1GoodEggs ?? existingLog?.s1GoodEggs ?? 0;
     const s1BrokenEggs = dto.s1BrokenEggs ?? existingLog?.s1BrokenEggs ?? 0;
     const s2GoodEggs = dto.s2GoodEggs ?? existingLog?.s2GoodEggs ?? 0;
@@ -362,7 +399,7 @@ export class PoultryDailyLogsService {
               totalFeedKg: metrics.totalFeedKg,
               feedGramPerBird: metrics.feedGramPerBird,
               hdpPct: metrics.hdpPct,
-              ovkCost: dto.ovkCost ?? existingLog.ovkCost,
+              ovkCost: resolvedOvkCost ?? existingLog.ovkCost,
               ovkProductId:
                 dto.ovkProductId !== undefined ? dto.ovkProductId : existingLog.ovkProductId,
               ovkQty: dto.ovkQty !== undefined ? dto.ovkQty : existingLog.ovkQty,
@@ -383,6 +420,7 @@ export class PoultryDailyLogsService {
             data: {
               batchId: batch.id,
               logDate,
+              sessionCode,
               ageWeeks,
               cyclePhase,
               livePopulationStart,
@@ -408,7 +446,7 @@ export class PoultryDailyLogsService {
               totalFeedKg: metrics.totalFeedKg,
               feedGramPerBird: metrics.feedGramPerBird,
               hdpPct: metrics.hdpPct,
-              ovkCost: dto.ovkCost ?? 0,
+              ovkCost: resolvedOvkCost ?? 0,
               ovkProductId: dto.ovkProductId ?? null,
               ovkQty: dto.ovkQty ?? null,
               ovkNotes: dto.ovkNotes?.trim() || null,

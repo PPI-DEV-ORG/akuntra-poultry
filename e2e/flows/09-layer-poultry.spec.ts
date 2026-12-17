@@ -162,11 +162,12 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
       await pickDatePicker(admin.page, intakeTrigger, intakeDate);
       await setupDialog.getByRole("button", { name: /Lanjut/i }).click();
 
-      // Langkah 2: Jumlah & Harga + Stok Pakan Awal
+      // Langkah 2: Jumlah & Harga + Saldo Awal Pakan (opsional)
       await fillByAriaLabel(setupDialog, "Jumlah Ayam Masuk (Ekor)", "5000");
       await fillByAriaLabel(setupDialog, "Harga Beli per Ekor (Rp)", "83000");
       await fillByAriaLabel(setupDialog, "Perkiraan Ayam Tersisa saat Afkir (Ekor)", "4571");
       await fillByAriaLabel(setupDialog, "Perkiraan Harga Jual Ayam Afkir (Rp/Ekor)", "35000");
+      await setupDialog.getByText(/Tambah Saldo Awal Pakan/i).click();
       await fillByAriaLabel(setupDialog, "Stok Pakan Awal di Gudang (Kg)", "2000");
       await fillByAriaLabel(setupDialog, "Harga Pakan Awal (Rp/Kg)", "7500");
       await setupDialog.getByRole("button", { name: /Lanjut/i }).click();
@@ -257,21 +258,20 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
         timeout: 15_000,
       });
 
-      // Langkah 1: Pilih Kandang & Tanggal W30
+      // Langkah 1: Pilih Kandang, Tanggal W30 & Sesi Pagi
       const batchPicker = kandang.page.getByText(/Umur \d+ Mgg|Pilih kandang \/ batch\.\.\./i).first();
       await pickBatchTableSelect(kandang.page, batchPicker, batchCode);
       const logDateTrigger = kandang.page
         .getByText(/\d{1,2}\s+(Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agt|Agu|Sep|Okt|Nov|Des)\s+\d{4}/i)
         .first();
       await pickDatePicker(kandang.page, logDateTrigger, w30Date);
+      await kandang.page.getByText(/Sesi Pagi \(10:00\)/i).first().click();
       await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
 
-      // Langkah 2: Panen Telur Pagi & Sore (4.520 butir = 150 Tray + 20 Butir)
+      // Langkah 2: Panen Telur Pagi (2.850 utuh, 12 retak)
       await fillByAriaLabel(kandang.page, "Telur Utuh Pagi (Butir)", "2850");
       await fillByAriaLabel(kandang.page, "Telur Retak Pagi (Butir)", "12");
-      await fillByAriaLabel(kandang.page, "Telur Utuh Sore (Butir)", "1670");
-      await fillByAriaLabel(kandang.page, "Telur Retak Sore (Butir)", "8");
-      await expect(kandang.page.getByText(/4\.520 Butir \(150 Tray \+ 20 Butir\)/i)).toBeVisible();
+      await expect(kandang.page.getByText(/2\.850 Butir \(95 Tray \+ 0 Butir\)/i)).toBeVisible();
       await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
 
       // Langkah 3: Kasih Makan Ayam (560 Kg)
@@ -280,10 +280,21 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
       await fillByAriaLabel(kandang.page, "Jumlah Pakan KG", "560");
       await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
 
-      // Langkah 4: Kesehatan, Centang Perawatan Kandang & Simpan
+      // Langkah 4: Kesehatan, Centang Perawatan Kandang & Simpan Sesi Pagi
       await kandang.page.getByText(/Bersihkan kandang & kotoran/i).first().click();
       await kandang.page.getByRole("button", { name: /Simpan Laporan Hari Ini/i }).click();
       await expect(kandang.page.getByText(/SUBMITTED/i).first()).toBeVisible({ timeout: 15_000 });
+
+      // Input Sesi Sore (1.670 utuh, 8 retak) untuk tanggal W30 yang sama -> menjadi 2 data terpisah!
+      await kandang.page.getByText(/Sesi Sore \(16:00\)/i).first().click();
+      await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
+      await fillByAriaLabel(kandang.page, "Telur Utuh Sore (Butir)", "1670");
+      await fillByAriaLabel(kandang.page, "Telur Retak Sore (Butir)", "8");
+      await expect(kandang.page.getByText(/1\.670 Butir \(55 Tray \+ 20 Butir\)/i)).toBeVisible();
+      await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
+      await kandang.page.getByRole("button", { name: /Lanjut/i }).click();
+      await kandang.page.getByRole("button", { name: /Simpan Laporan Hari Ini/i }).click();
+      await expect(kandang.page.getByText(/Sore \(16:00\)/i).first()).toBeVisible({ timeout: 15_000 });
     } finally {
       await kandang.close();
     }

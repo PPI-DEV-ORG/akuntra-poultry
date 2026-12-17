@@ -85,6 +85,7 @@ describe("Poultry Services — Offline Idempotency, Stock Lock, EVT-02/03/04 & P
       },
       lpFeedMovement: { create: vi.fn().mockResolvedValue({}) },
       lpWarehouseSorting: {
+        findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ id: 55, totalWeightKg: 279, dailyFcr: 2.0072 }),
         update: vi.fn().mockResolvedValue({}),
       },

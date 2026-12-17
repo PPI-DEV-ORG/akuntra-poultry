@@ -27,6 +27,7 @@ import {
   formatEggIkatKg,
   formatEggStockUnits,
   formatPhaseLabel,
+  formatSessionLabel,
 } from "@/modules/poultry/poultry-utils";
 import type {
   LpBatch,
@@ -277,7 +278,7 @@ export function PoultryOverviewSection({
                   >
                     <View className="flex-row flex-wrap items-center justify-between gap-2">
                       <Text className="text-sm font-semibold text-foreground">
-                        {l.batch?.batchCode ?? `Batch #${l.batchId}`} · {tanggal(l.logDate)}
+                        {l.batch?.batchCode ?? `Batch #${l.batchId}`} · {tanggal(l.logDate)} ({formatSessionLabel(l.sessionCode)})
                       </Text>
                       <StatusBadge status={l.status} />
                     </View>

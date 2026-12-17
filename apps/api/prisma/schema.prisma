@@ -4696,6 +4696,7 @@ model LpDailyFarmLog {
   batchId             Int
   batch               LpBatch          @relation(fields: [batchId], references: [id])
   logDate             DateTime         @db.Date
+  sessionCode         String           @default("FULL") @db.VarChar(16) // S1 (Pagi) | S2 (Sore) | FULL
   ageWeeks            Int
   cyclePhase          String           @db.VarChar(32) // GROWING | ADAPTATION | PEAK_PRODUCTIVE | POST_PEAK
   livePopulationStart Int
@@ -4737,7 +4738,7 @@ model LpDailyFarmLog {
   feedItems LpDailyFeedItem[]
   sorting   LpWarehouseSorting?
 
-  @@unique([batchId, logDate])
+  @@unique([batchId, logDate, sessionCode])
   @@index([logDate])
   @@index([status])
   @@index([batchId, ageWeeks])

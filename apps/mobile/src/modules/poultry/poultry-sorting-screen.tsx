@@ -34,7 +34,7 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { formatEggIkatKg, formatEggStockUnits, num } from "./poultry-utils";
+import { formatEggIkatKg, formatEggStockUnits, formatSessionLabel, num } from "./poultry-utils";
 import type { LpDailyFarmLog, LpInventorySnapshot, LpWarehouseSorting } from "./types";
 
 const SORTING_STEPS: WizardStepDef[] = [
@@ -254,7 +254,7 @@ export function PoultrySortingScreen() {
                   <BigChoiceCard
                     key={l.id}
                     active={selectedLogId === l.id}
-                    title={`${l.batch?.batchCode ?? `Batch #${l.batchId}`} — ${tanggal(l.logDate)}`}
+                    title={`${l.batch?.batchCode ?? `Batch #${l.batchId}`} — ${tanggal(l.logDate)} · ${formatSessionLabel(l.sessionCode)}`}
                     badge={`Umur ${l.ageWeeks} Mgg`}
                     subtitle={`Telur utuh: ${fmtNum(l.totalGoodEggs)} btr (${l.totalTrays} Tray + ${l.remainderEggs}) • Retak: ${fmtNum(l.totalBrokenEggs ?? 0)} btr • Pakan: ${Number(l.totalFeedKg).toFixed(1)} Kg`}
                     onPress={() => setSelectedLogId(l.id)}
@@ -460,6 +460,7 @@ export function PoultrySortingScreen() {
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
                   <Text className="text-base font-bold text-foreground">
                     {s.batch?.batchCode ?? `#${s.batchId}`} • {tanggal(s.sortingDate)}
+                    {s.dailyLog?.sessionCode ? ` · ${formatSessionLabel(s.dailyLog.sessionCode)}` : ""}
                   </Text>
                   <View className="flex-row items-center gap-2">
                     <StatusBadge status="SELESAI" />

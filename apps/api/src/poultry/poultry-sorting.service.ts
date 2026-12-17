@@ -269,20 +269,30 @@ export class PoultrySortingService {
         });
       }
 
-      // 2. Hitung amortisasi harian yang diterapkan (Rp 0 untuk W13-W24; capped pada depreciableBase untuk W25-W110)
+      // 2. Hitung amortisasi harian (maksimal 1x per hari kalender bila ada S1 & S2 terpisah)
+      const existingAmortToday = await tx.lpWarehouseSorting.findFirst({
+        where: {
+          batchId: batch.id,
+          amortCostApplied: { gt: 0 },
+          dailyLog: { logDate: dailyLog.logDate },
+        },
+        select: { id: true },
+      });
       const netAccumAmort = round2(
         Number(batch.accumulatedAmort) - Number(batch.writtenOffAccumAmort),
       );
-      const amortCostApplied = calcDailyAmortApplied({
-        ageWeeks: dailyLog.ageWeeks,
-        weekPeakStart: batch.weekPeakStart,
-        weekPeakEnd: batch.weekPeakEnd,
-        dailyAmortAmount: Number(batch.dailyAmortAmount),
-        depreciableBase: Number(batch.depreciableBase),
-        netAccumulatedAmort: netAccumAmort,
-      });
+      const amortCostApplied = existingAmortToday
+        ? 0
+        : calcDailyAmortApplied({
+            ageWeeks: dailyLog.ageWeeks,
+            weekPeakStart: batch.weekPeakStart,
+            weekPeakEnd: batch.weekPeakEnd,
+            dailyAmortAmount: Number(batch.dailyAmortAmount),
+            depreciableBase: Number(batch.depreciableBase),
+            netAccumulatedAmort: netAccumAmort,
+          });
 
-      const ovkCostApplied = round2(Number(dailyLog.ovkCost));
+      let ovkCostApplied = round2(Number(dailyLog.ovkCost));
       const ovkQtyUsed = round4(Number(dailyLog.ovkQty ?? 0));
       if (!dto.ovkFromCash && dailyLog.ovkProductId && ovkQtyUsed > 0) {
         const ovkBal = await tx.lpFeedBalance.findUnique({
@@ -299,6 +309,9 @@ export class PoultrySortingService {
           }
           const ovkAvgCost = round4(Number(ovkBal.movingAvgCostPerKg ?? 0));
           const ovkLineVal = round2(ovkQtyUsed * ovkAvgCost);
+          if (ovkLineVal > 0) {
+            ovkCostApplied = ovkLineVal;
+          }
           await tx.lpFeedBalance.update({
             where: { id: ovkBal.id },
             data: {

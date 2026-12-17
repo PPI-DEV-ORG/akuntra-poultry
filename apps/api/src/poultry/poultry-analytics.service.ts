@@ -122,18 +122,46 @@ export class PoultryAnalyticsService {
     const totalGradeAKg = round4(batch.sortings.reduce((s, x) => s + Number(x.gradeAKg), 0));
     const totalGradeBKg = round4(batch.sortings.reduce((s, x) => s + Number(x.gradeBKg), 0));
 
-    const productiveLogs = batch.dailyLogs.filter((l) => l.totalGoodEggs > 0);
+    // Agregasi per tanggal (S1 + S2 digabung per hari agar HDP%, gr/ekor, & hari tercatat akurat)
+    const dailyAggMap = new Map<
+      string,
+      {
+        ageWeeks: number;
+        goodEggs: number;
+        feedKg: number;
+        endPop: number;
+      }
+    >();
+    for (const l of batch.dailyLogs) {
+      const iso = toIsoDate(l.logDate);
+      const prev = dailyAggMap.get(iso) ?? {
+        ageWeeks: l.ageWeeks,
+        goodEggs: 0,
+        feedKg: 0,
+        endPop: l.livePopulationEnd,
+      };
+      prev.goodEggs += l.totalGoodEggs;
+      prev.feedKg = round4(prev.feedKg + Number(l.totalFeedKg));
+      prev.endPop = l.livePopulationEnd;
+      dailyAggMap.set(iso, prev);
+    }
+    const dailySummaries = Array.from(dailyAggMap.values()).map((d) => ({
+      ...d,
+      hdpPct: d.endPop > 0 ? round2((d.goodEggs / d.endPop) * 100) : 0,
+      feedGramPerBird: d.endPop > 0 ? round2((d.feedKg * 1000) / d.endPop) : 0,
+    }));
+
+    const productiveDaysList = dailySummaries.filter((d) => d.goodEggs > 0);
     const avgHdpPct =
-      productiveLogs.length > 0
+      productiveDaysList.length > 0
         ? round2(
-            productiveLogs.reduce((s, l) => s + Number(l.hdpPct), 0) / productiveLogs.length,
+            productiveDaysList.reduce((s, d) => s + d.hdpPct, 0) / productiveDaysList.length,
           )
         : 0;
     const avgFeedGramPerBird =
-      batch.dailyLogs.length > 0
+      dailySummaries.length > 0
         ? round2(
-            batch.dailyLogs.reduce((s, l) => s + Number(l.feedGramPerBird), 0) /
-              batch.dailyLogs.length,
+            dailySummaries.reduce((s, d) => s + d.feedGramPerBird, 0) / dailySummaries.length,
           )
         : 0;
     const avgFcr = totalEggWeightKg > 0 ? round4(totalFeedKg / totalEggWeightKg) : 0;
@@ -152,10 +180,10 @@ export class PoultryAnalyticsService {
         .filter((f) => f.product?.poultryItemType !== "OVK")
         .reduce((s, f) => s + Number(f.qtyKg), 0),
     );
-    const recent14 = batch.dailyLogs.slice(-14).filter((l) => Number(l.totalFeedKg) > 0);
+    const recent14 = dailySummaries.slice(-14).filter((d) => d.feedKg > 0);
     const recentAvgDailyFeedKg =
       recent14.length > 0
-        ? round4(recent14.reduce((s, l) => s + Number(l.totalFeedKg), 0) / recent14.length)
+        ? round4(recent14.reduce((s, d) => s + d.feedKg, 0) / recent14.length)
         : 0;
     const daysOfFeedLeft =
       recentAvgDailyFeedKg > 0 ? round2(totalFeedStockKg / recentAvgDailyFeedKg) : null;
@@ -167,14 +195,13 @@ export class PoultryAnalyticsService {
       {
         week: number;
         phase: string;
-        daysLogged: number;
+        daysSet: Set<string>;
         endPopulation: number;
         mortality: number;
         goodEggs: number;
         brokenEggs: number;
         feedKg: number;
         eggWeightKg: number;
-        hdpSum: number;
         feedCost: number;
         amortCost: number;
         ovkCost: number;
@@ -187,27 +214,25 @@ export class PoultryAnalyticsService {
       const cur = weekMap.get(log.ageWeeks) ?? {
         week: log.ageWeeks,
         phase: log.cyclePhase,
-        daysLogged: 0,
+        daysSet: new Set<string>(),
         endPopulation: log.livePopulationEnd,
         mortality: 0,
         goodEggs: 0,
         brokenEggs: 0,
         feedKg: 0,
         eggWeightKg: 0,
-        hdpSum: 0,
         feedCost: 0,
         amortCost: 0,
         ovkCost: 0,
         totalProdCost: 0,
       };
-      cur.daysLogged += 1;
+      cur.daysSet.add(toIsoDate(log.logDate));
       cur.endPopulation = log.livePopulationEnd;
       cur.mortality += log.mortalityCount;
       cur.goodEggs += log.totalGoodEggs;
       cur.brokenEggs += log.totalBrokenEggs;
       cur.feedKg = round4(cur.feedKg + Number(log.totalFeedKg));
       cur.eggWeightKg = round4(cur.eggWeightKg + Number(sort?.totalWeightKg ?? 0));
-      cur.hdpSum += Number(log.hdpPct);
       cur.feedCost = round2(cur.feedCost + Number(sort?.feedCostTotal ?? 0));
       cur.amortCost = round2(cur.amortCost + Number(sort?.amortCostApplied ?? 0));
       cur.ovkCost = round2(cur.ovkCost + Number(sort?.ovkCostApplied ?? log.ovkCost ?? 0));
@@ -218,7 +243,12 @@ export class PoultryAnalyticsService {
     const weeklyRollup = Array.from(weekMap.values())
       .sort((a, b) => a.week - b.week)
       .map((w) => {
-        const avgHdp = w.daysLogged > 0 ? round2(w.hdpSum / w.daysLogged) : 0;
+        const daysLogged = w.daysSet.size;
+        const weekDays = dailySummaries.filter((d) => d.ageWeeks === w.week);
+        const avgHdp =
+          weekDays.length > 0
+            ? round2(weekDays.reduce((s, d) => s + d.hdpPct, 0) / weekDays.length)
+            : 0;
         const fcr = w.eggWeightKg > 0 ? round4(w.feedKg / w.eggWeightKg) : 0;
         const gramPerEgg =
           w.goodEggs > 0 && w.eggWeightKg > 0 ? round2((w.eggWeightKg * 1000) / w.goodEggs) : 0;
@@ -226,7 +256,7 @@ export class PoultryAnalyticsService {
         return {
           week: w.week,
           phase: w.phase,
-          daysLogged: w.daysLogged,
+          daysLogged,
           endPopulation: w.endPopulation,
           mortality: w.mortality,
           goodEggs: w.goodEggs,

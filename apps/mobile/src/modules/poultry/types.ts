@@ -75,6 +75,7 @@ export interface LpDailyFarmLog {
   batchId: number;
   batch?: { id: number; batchCode: string; coopName: string; strainType?: string | null; warehouseId: number };
   logDate: string;
+  sessionCode?: "S1" | "S2" | "FULL" | string;
   ageWeeks: number;
   cyclePhase: string;
   livePopulationStart: number;
@@ -134,6 +135,7 @@ export interface LpWarehouseSorting {
   dailyLog?: {
     id: number;
     logDate: string;
+    sessionCode?: "S1" | "S2" | "FULL" | string;
     ageWeeks: number;
     cyclePhase: string;
     totalGoodEggs: number;

@@ -334,6 +334,10 @@ export class CreateLpDailyLogDto {
   logDate!: string;
 
   @IsOptional()
+  @IsIn(["S1", "S2", "FULL"])
+  sessionCode?: "S1" | "S2" | "FULL";
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(0)

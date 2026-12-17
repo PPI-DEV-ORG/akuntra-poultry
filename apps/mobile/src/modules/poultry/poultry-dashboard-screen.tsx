@@ -59,7 +59,9 @@ import {
   formatEggIkatKg,
   formatEggStockUnits,
   formatPhaseLabel,
+  formatThousands,
   num,
+  numMoney,
   previewBatchAmortization,
   todayWibIsoClient,
 } from "./poultry-utils";
@@ -143,6 +145,9 @@ export function PoultryDashboardScreen() {
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [setupStep, setSetupStep] = React.useState(0);
   const [showAdvancedWeeks, setShowAdvancedWeeks] = React.useState(false);
+  const [showOpeningFeed, setShowOpeningFeed] = React.useState(false);
+  const [suppliers, setSuppliers] = React.useState<{ id: number; name: string }[]>([]);
+  const [supplierId, setSupplierId] = React.useState("");
   const [coopOpen, setCoopOpen] = React.useState(false);
   const [coaOpen, setCoaOpen] = React.useState(false);
   const [scheduleBatch, setScheduleBatch] = React.useState<LpBatch | null>(null);
@@ -158,16 +163,16 @@ export function PoultryDashboardScreen() {
   const [feedProductId, setFeedProductId] = React.useState("");
   const [intakeDate, setIntakeDate] = React.useState(todayWibIsoClient());
   const [initPopulation, setInitPopulation] = React.useState("5000");
-  const [pulletUnitCost, setPulletUnitCost] = React.useState("83000");
+  const [pulletUnitCost, setPulletUnitCost] = React.useState("83.000");
   const [estSalvageBirds, setEstSalvageBirds] = React.useState("4571");
-  const [estSalvagePrice, setEstSalvagePrice] = React.useState("35000");
+  const [estSalvagePrice, setEstSalvagePrice] = React.useState("35.000");
   const [weekAdaptStart, setWeekAdaptStart] = React.useState("17");
   const [weekAdaptEnd, setWeekAdaptEnd] = React.useState("24");
   const [weekPeakStart, setWeekPeakStart] = React.useState("25");
   const [weekPeakEnd, setWeekPeakEnd] = React.useState("110");
   const [acquisitionMode, setAcquisitionMode] = React.useState<"PAYABLE" | "CASH" | "OPENING_EQUITY">("PAYABLE");
   const [openingFeedKg, setOpeningFeedKg] = React.useState("0");
-  const [openingFeedCostPerKg, setOpeningFeedCostPerKg] = React.useState("7500");
+  const [openingFeedCostPerKg, setOpeningFeedCostPerKg] = React.useState("7.500");
 
   // Form Coop
   const [newCoopCode, setNewCoopCode] = React.useState("");
@@ -186,18 +191,19 @@ export function PoultryDashboardScreen() {
   const [depDate, setDepDate] = React.useState(todayWibIsoClient());
   const [depBirds, setDepBirds] = React.useState("500");
   const [depReason, setDepReason] = React.useState("");
-  const [depSalePrice, setDepSalePrice] = React.useState("25000");
+  const [depSalePrice, setDepSalePrice] = React.useState("25.000");
   const [depSettlement, setDepSettlement] = React.useState<"CASH" | "RECEIVABLE">("CASH");
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, cRes, invRes, whRes, prodRes] = await Promise.all([
+      const [bRes, cRes, invRes, whRes, prodRes, supRes] = await Promise.all([
         poultryApi.listBatches(),
         poultryApi.listCoops(),
         poultryApi.getInventory().catch(() => null),
         api<any>("GET", "/warehouses").catch(() => []),
         api<any>("GET", "/products?limit=200").catch(() => ({ items: [] })),
+        api<any>("GET", "/suppliers?limit=100").catch(() => ({ items: [] })),
       ]);
       setBatches(Array.isArray(bRes) ? bRes : []);
       setCoops(Array.isArray(cRes) ? cRes : []);
@@ -212,6 +218,8 @@ export function PoultryDashboardScreen() {
       if (!feedProductId && feeds.length > 0) {
         setFeedProductId(String(feeds[0].id));
       }
+      const supList = Array.isArray(supRes) ? supRes : supRes?.items ?? [];
+      setSuppliers(supList);
     } catch (e: any) {
       toast(e?.message || "Gagal memuat data peternakan.", "danger");
     } finally {
@@ -230,9 +238,9 @@ export function PoultryDashboardScreen() {
     () =>
       previewBatchAmortization({
         initPopulation: Math.max(0, Math.round(num(initPopulation))),
-        pulletUnitCost: Math.max(0, num(pulletUnitCost)),
+        pulletUnitCost: Math.max(0, numMoney(pulletUnitCost)),
         estSalvageBirds: Math.max(0, Math.round(num(estSalvageBirds))),
-        estSalvagePrice: Math.max(0, num(estSalvagePrice)),
+        estSalvagePrice: Math.max(0, numMoney(estSalvagePrice)),
         weekPeakStart: Math.max(1, Math.round(num(weekPeakStart))),
         weekPeakEnd: Math.max(1, Math.round(num(weekPeakEnd))),
       }),
@@ -292,7 +300,7 @@ export function PoultryDashboardScreen() {
     }
     if (setupStep === 1) {
       const pop = Math.round(num(initPopulation));
-      const unitCost = num(pulletUnitCost);
+      const unitCost = numMoney(pulletUnitCost);
       if (pop <= 0) {
         toast("Jumlah ayam masuk harus lebih dari 0 ekor.", "warning");
         return;
@@ -318,18 +326,22 @@ export function PoultryDashboardScreen() {
         coopName: coopName.trim(),
         warehouseId: Number(warehouseId),
         feedProductId: feedProductId ? Number(feedProductId) : undefined,
+        supplierId: supplierId ? Number(supplierId) : undefined,
         intakeDate,
         initPopulation: Math.round(num(initPopulation)),
-        pulletUnitCost: num(pulletUnitCost),
+        pulletUnitCost: numMoney(pulletUnitCost),
         estSalvageBirds: Math.round(num(estSalvageBirds)),
-        estSalvagePrice: num(estSalvagePrice),
+        estSalvagePrice: numMoney(estSalvagePrice),
         weekAdaptStart: Math.round(num(weekAdaptStart)),
         weekAdaptEnd: Math.round(num(weekAdaptEnd)),
         weekPeakStart: Math.round(num(weekPeakStart)),
         weekPeakEnd: Math.round(num(weekPeakEnd)),
         acquisitionMode,
-        openingFeedKg: num(openingFeedKg) > 0 ? num(openingFeedKg) : undefined,
-        openingFeedCostPerKg: num(openingFeedCostPerKg) > 0 ? num(openingFeedCostPerKg) : undefined,
+        openingFeedKg: showOpeningFeed && num(openingFeedKg) > 0 ? num(openingFeedKg) : undefined,
+        openingFeedCostPerKg:
+          showOpeningFeed && numMoney(openingFeedCostPerKg) > 0
+            ? numMoney(openingFeedCostPerKg)
+            : undefined,
       });
       toast(`Ayam kelompok ${batchCode.trim().toUpperCase()} berhasil masuk kandang.`);
       setSetupOpen(false);
@@ -403,7 +415,7 @@ export function PoultryDashboardScreen() {
         affectedBirds: Math.round(num(depBirds)),
         reason: depReason.trim(),
         ...(depType === "PARTIAL_CULL_SALE"
-          ? { salePricePerBird: num(depSalePrice), settlementMode: depSettlement }
+          ? { salePricePerBird: numMoney(depSalePrice), settlementMode: depSettlement }
           : {}),
       });
       toast("Kejadian pengurangan ayam berhasil dicatat & pembukuan diperbarui.");
@@ -903,6 +915,8 @@ export function PoultryDashboardScreen() {
                         <Input
                           accessibilityLabel="Jumlah Ayam Masuk (Ekor)"
                           className="h-10 text-sm"
+                          keyboardType="numeric"
+                          value={initPopulation}
                           onChangeText={setInitPopulation}
                         />
                       </FormField>
@@ -912,7 +926,9 @@ export function PoultryDashboardScreen() {
                         <Input
                           accessibilityLabel="Harga Beli per Ekor (Rp)"
                           className="h-10 text-sm"
-                          onChangeText={setPulletUnitCost}
+                          keyboardType="numeric"
+                          value={pulletUnitCost}
+                          onChangeText={(v) => setPulletUnitCost(formatThousands(v))}
                         />
                       </FormField>
                     </View>
@@ -924,6 +940,8 @@ export function PoultryDashboardScreen() {
                         <Input
                           accessibilityLabel="Perkiraan Ayam Tersisa saat Afkir (Ekor)"
                           className="h-10 text-sm"
+                          keyboardType="numeric"
+                          value={estSalvageBirds}
                           onChangeText={setEstSalvageBirds}
                         />
                       </FormField>
@@ -933,7 +951,9 @@ export function PoultryDashboardScreen() {
                         <Input
                           accessibilityLabel="Perkiraan Harga Jual Ayam Afkir (Rp/Ekor)"
                           className="h-10 text-sm"
-                          onChangeText={setEstSalvagePrice}
+                          keyboardType="numeric"
+                          value={estSalvagePrice}
+                          onChangeText={(v) => setEstSalvagePrice(formatThousands(v))}
                         />
                       </FormField>
                     </View>
@@ -944,13 +964,13 @@ export function PoultryDashboardScreen() {
                       <BigChoiceCard
                         active={acquisitionMode === "PAYABLE"}
                         title="Hutang ke Supplier (Bayar Nanti)"
-                        subtitle="Dicatat sebagai tagihan yang akan dibayar bagian keuangan."
+                        subtitle="Otomatis membuat Tagihan Masuk (InvoiceIn) agar bisa dibayar bagian keuangan."
                         onPress={() => setAcquisitionMode("PAYABLE")}
                       />
                       <BigChoiceCard
                         active={acquisitionMode === "CASH"}
                         title="Bayar Tunai / Transfer Langsung"
-                        subtitle="Langsung memotong saldo Kas / Bank."
+                        subtitle="Langsung memotong saldo Kas / Bank & tercatat lunas di daftar tagihan."
                         onPress={() => setAcquisitionMode("CASH")}
                       />
                       <BigChoiceCard
@@ -962,26 +982,103 @@ export function PoultryDashboardScreen() {
                     </View>
                   </FormField>
 
-                  <View className="flex-col sm:flex-row gap-3">
-                    <View className="flex-1">
-                      <FormField label="Stok Pakan Awal di Gudang (Kg, opsional)">
-                        <Input
-                          accessibilityLabel="Stok Pakan Awal di Gudang (Kg)"
-                          className="h-10 text-sm"
-                          onChangeText={setOpeningFeedKg}
+                  {acquisitionMode !== "OPENING_EQUITY" && suppliers.length > 0 ? (
+                    <FormField label="Supplier / Pemasok Ayam (Opsional)">
+                      <View className="flex-row flex-wrap gap-2">
+                        <Chip
+                          active={!supplierId}
+                          label="Vendor Default"
+                          onPress={() => setSupplierId("")}
                         />
-                      </FormField>
-                    </View>
-                    <View className="flex-1">
-                      <FormField label="Harga Pakan Awal (Rp/Kg)">
-                        <Input
-                          accessibilityLabel="Harga Pakan Awal (Rp/Kg)"
-                          className="h-10 text-sm"
-                          onChangeText={setOpeningFeedCostPerKg}
-                        />
-                      </FormField>
-                    </View>
-                  </View>
+                        {suppliers.slice(0, 12).map((sup) => (
+                          <Chip
+                            key={sup.id}
+                            active={supplierId === String(sup.id)}
+                            label={sup.name}
+                            onPress={() => setSupplierId(String(sup.id))}
+                          />
+                        ))}
+                      </View>
+                    </FormField>
+                  ) : null}
+
+                  {/* Stok Pakan dari Inventory Gudang (Tidak Menambah Stok Baru) */}
+                  {(() => {
+                    const whFeeds = (inventory?.feeds ?? []).filter(
+                      (f) =>
+                        String(f.warehouseId) === warehouseId &&
+                        f.product?.poultryItemType !== "OVK",
+                    );
+                    const totalWhFeedKg = whFeeds.reduce((s, f) => s + Number(f.qtyKg ?? 0), 0);
+                    return (
+                      <View className="rounded-xl border border-primary/30 bg-primary/5 p-3 gap-2">
+                        <Text className="text-xs font-semibold uppercase text-primary">
+                          Stok Pakan di Gudang Terpilih (Dari PO / Inventory)
+                        </Text>
+                        {whFeeds.length === 0 ? (
+                          <Text className="text-xs text-muted-foreground">
+                            Belum ada stok pakan di gudang ini. Buat PO Pakan & Penerimaan Barang, atau gunakan opsi Saldo Awal Pakan di bawah bila perlu.
+                          </Text>
+                        ) : (
+                          <>
+                            <Text className="text-xs text-foreground">
+                              Total stok tersedia:{" "}
+                              <Text className="font-bold">{fmtNum(Math.round(totalWhFeedKg))} Kg</Text>{" "}
+                              (batch otomatis mengambil pakan & harga rata-rata dari stok ini).
+                            </Text>
+                            <View className="flex-row flex-wrap gap-2">
+                              {whFeeds.map((f) => (
+                                <Chip
+                                  key={f.id}
+                                  active={feedProductId === String(f.productId)}
+                                  label={`${f.product?.name ?? `#${f.productId}`} (${fmtNum(Math.round(Number(f.qtyKg)))} Kg · ${rupiah(f.movingAvgCostPerKg ?? 0)}/Kg)`}
+                                  onPress={() => setFeedProductId(String(f.productId))}
+                                />
+                              ))}
+                            </View>
+                          </>
+                        )}
+
+                        <Pressable
+                          onPress={() => setShowOpeningFeed((prev) => !prev)}
+                          className="flex-row items-center justify-between pt-1"
+                        >
+                          <Text className="text-xs font-medium text-muted-foreground underline">
+                            {showOpeningFeed
+                              ? "Sembunyikan input Saldo Awal Pakan"
+                              : "+ Tambah Saldo Awal Pakan (hanya bila belum masuk dari PO)"}
+                          </Text>
+                        </Pressable>
+
+                        {showOpeningFeed ? (
+                          <View className="flex-col sm:flex-row gap-3 pt-1">
+                            <View className="flex-1">
+                              <FormField label="Stok Pakan Awal di Gudang (Kg)">
+                                <Input
+                                  accessibilityLabel="Stok Pakan Awal di Gudang (Kg)"
+                                  className="h-10 text-sm"
+                                  keyboardType="numeric"
+                                  value={openingFeedKg}
+                                  onChangeText={setOpeningFeedKg}
+                                />
+                              </FormField>
+                            </View>
+                            <View className="flex-1">
+                              <FormField label="Harga Pakan Awal (Rp/Kg)">
+                                <Input
+                                  accessibilityLabel="Harga Pakan Awal (Rp/Kg)"
+                                  className="h-10 text-sm"
+                                  keyboardType="numeric"
+                                  value={openingFeedCostPerKg}
+                                  onChangeText={(v) => setOpeningFeedCostPerKg(formatThousands(v))}
+                                />
+                              </FormField>
+                            </View>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })()}
 
                   {/* Pengaturan Lanjutan Tersembunyi (Umur Minggu) */}
                   <Pressable
@@ -1068,10 +1165,10 @@ export function PoultryDashboardScreen() {
                     value={`${rupiah(preview.dailyAmortAmount)} / hari (${preview.productiveDays} hari)`}
                   />
                   <SummaryRow label="Cara Pembayaran" value={acquisitionLabel} />
-                  {num(openingFeedKg) > 0 ? (
+                  {showOpeningFeed && num(openingFeedKg) > 0 ? (
                     <SummaryRow
                       label="Stok Pakan Awal"
-                      value={`${fmtNum(num(openingFeedKg))} Kg (${rupiah(num(openingFeedCostPerKg))}/Kg)`}
+                      value={`${fmtNum(num(openingFeedKg))} Kg (${rupiah(numMoney(openingFeedCostPerKg))}/Kg)`}
                     />
                   ) : null}
                 </View>
@@ -1283,7 +1380,7 @@ export function PoultryDashboardScreen() {
                     className="h-10 text-sm"
                     keyboardType="numeric"
                     value={depSalePrice}
-                    onChangeText={setDepSalePrice}
+                    onChangeText={(v) => setDepSalePrice(formatThousands(v))}
                   />
                 </FormField>
                 <FormField label="Cara Pembayaran Pembeli">
