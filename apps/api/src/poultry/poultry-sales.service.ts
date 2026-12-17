@@ -112,27 +112,99 @@ export class PoultrySalesService {
       throw new ConflictException(`Nomor PO "${poNumber}" sudah terdaftar.`);
     }
 
-    const created = await this.prisma.main.lpSalesOrder.create({
-      data: {
-        poNumber,
-        customerId: dto.customerId,
-        poDate: parseBusinessDate(dto.poDate),
-        pickupWindowDays,
-        maxPickupDate: parseBusinessDate(maxPickupIso),
-        contractedGradeAIkat: gradeAIkat,
-        deliveredGradeAIkat: 0,
-        priceGradeAPerKg: round2(dto.priceGradeAPerKg ?? 0),
-        contractedGradeBIkat: gradeBIkat,
-        deliveredGradeBIkat: 0,
-        priceGradeBPerKg: round2(dto.priceGradeBPerKg ?? 0),
-        paymentTermDays: dto.paymentTermDays,
-        status: "OPEN",
-        notes: dto.notes?.trim() || null,
-        createdById: user.id,
-      },
-      include: {
-        customer: { select: { id: true, name: true, company: true } },
-      },
+    const poDateObj = parseBusinessDate(dto.poDate);
+    const maxPickupDateObj = parseBusinessDate(maxPickupIso);
+    const priceA = round2(dto.priceGradeAPerKg ?? 0);
+    const priceB = round2(dto.priceGradeBPerKg ?? 0);
+    const totalContractAmount = round2(gradeAIkat * 15 * priceA + gradeBIkat * 15 * priceB);
+
+    const created = await this.prisma.main.$transaction(async (tx) => {
+      let clientPoId: number | null = null;
+      if (tx.clientPO) {
+        const eggProds = tx.product
+          ? await tx.product.findMany({
+              where: {
+                OR: [
+                  { poultryItemType: { in: ["EGG_A", "EGG_B"] } },
+                  { sku: { in: ["TELUR-GRADE-A", "TELUR-GRADE-B"] } },
+                ],
+              },
+              select: { id: true, sku: true, name: true, poultryItemType: true },
+            })
+          : [];
+        const prodA = eggProds.find((p) => p.poultryItemType === "EGG_A" || p.sku === "TELUR-GRADE-A");
+        const prodB = eggProds.find((p) => p.poultryItemType === "EGG_B" || p.sku === "TELUR-GRADE-B");
+        const soItems: Array<{
+          productId: number | null;
+          name: string;
+          qty: number;
+          unit: string;
+          price: number;
+          subtotal: number;
+        }> = [];
+        if (gradeAIkat > 0) {
+          soItems.push({
+            productId: prodA?.id ?? null,
+            name: prodA?.name ?? "Telur Ayam Layer Grade A (15 Kg/Ikat)",
+            qty: gradeAIkat,
+            unit: "ikat",
+            price: round2(15 * priceA),
+            subtotal: round2(gradeAIkat * 15 * priceA),
+          });
+        }
+        if (gradeBIkat > 0) {
+          soItems.push({
+            productId: prodB?.id ?? null,
+            name: prodB?.name ?? "Telur Ayam Layer Grade B (15 Kg/Ikat)",
+            qty: gradeBIkat,
+            unit: "ikat",
+            price: round2(15 * priceB),
+            subtotal: round2(gradeBIkat * 15 * priceB),
+          });
+        }
+        const coreSo = await tx.clientPO.create({
+          data: {
+            number: poNumber,
+            soNumber: poNumber.replace(/^PO-LP-/, "SO-LP-"),
+            poClientNumber: poNumber,
+            docMode: "BOTH",
+            customerId: dto.customerId,
+            date: poDateObj,
+            amount: totalContractAmount,
+            ppn: 0,
+            tipePpn: "NON_PPN",
+            settlementType: "TEMPO",
+            paymentStatus: "PENDING",
+            items: soItems,
+            notes: dto.notes?.trim() || `Pesanan Telur Layer Poultry (${poNumber})`,
+          },
+        });
+        clientPoId = coreSo.id;
+      }
+
+      return tx.lpSalesOrder.create({
+        data: {
+          poNumber,
+          customerId: dto.customerId,
+          poDate: poDateObj,
+          pickupWindowDays,
+          maxPickupDate: maxPickupDateObj,
+          contractedGradeAIkat: gradeAIkat,
+          deliveredGradeAIkat: 0,
+          priceGradeAPerKg: priceA,
+          contractedGradeBIkat: gradeBIkat,
+          deliveredGradeBIkat: 0,
+          priceGradeBPerKg: priceB,
+          paymentTermDays: dto.paymentTermDays,
+          status: "OPEN",
+          clientPoId,
+          notes: dto.notes?.trim() || null,
+          createdById: user.id,
+        },
+        include: {
+          customer: { select: { id: true, name: true, company: true } },
+        },
+      });
     });
 
     await this.auditService.log({
@@ -270,6 +342,23 @@ export class PoultrySalesService {
           ...(newEggKg <= 0 ? { movingAvgHppPerKg: 0 } : {}),
         },
       });
+      let syncedEggProdId: number | null = null;
+      if (tx.product) {
+        const pType = dto.gradeType === "GRADE_A" ? "EGG_A" : "EGG_B";
+        const skuFallback = dto.gradeType === "GRADE_A" ? "TELUR-GRADE-A" : "TELUR-GRADE-B";
+        const eggProd = await tx.product.findFirst({
+          where: { OR: [{ poultryItemType: pType }, { sku: skuFallback }] },
+          select: { id: true },
+        });
+        syncedEggProdId = eggProd?.id ?? null;
+        if (syncedEggProdId && tx.stockBalance) {
+          await tx.stockBalance.upsert({
+            where: { productId_warehouseId: { productId: syncedEggProdId, warehouseId: dto.warehouseId } },
+            create: { productId: syncedEggProdId, warehouseId: dto.warehouseId, qty: Math.max(0, Math.round(newEggIkat)) },
+            update: { qty: Math.max(0, Math.round(newEggIkat)) },
+          });
+        }
+      }
 
       // 2. Auto-create InvoiceOut terhubung (PPN = 0% sesuai Addendum #7, tanpa double-posting jurnal)
       const invNumber = `INV-${sjNumber}`;
@@ -277,6 +366,7 @@ export class PoultrySalesService {
         data: {
           number: invNumber,
           customerId: po.customerId,
+          ...(po.clientPoId ? { clientPoId: po.clientPoId } : {}),
           description: `Pengiriman Telur ${dto.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} — ${sjNumber} (PO ${po.poNumber}, ${qtyIkat} Ikat / ${qtyKg} Kg)`,
           type: "PELUNASAN",
           amount: totalInvoiceAmount,
@@ -298,6 +388,47 @@ export class PoultrySalesService {
         },
       });
 
+      // 2b. Sinkronkan ke DeliveryNote umum Akuntra agar tampil di modul Surat Jalan & terhubung ke SO
+      let coreDnId: number | null = null;
+      if (tx.deliveryNote) {
+        const coreDn = await tx.deliveryNote.create({
+          data: {
+            number: sjNumber,
+            creatorId: user.id,
+            withGoods: true,
+            date: sjDate,
+            status: "DIKIRIM",
+            clientPoId: po.clientPoId ?? null,
+            invoiceId: invoiceOut.id,
+            warehouseId: dto.warehouseId,
+            warehouseStaffId: user.id,
+            recipientName: po.customer.name,
+            locations: {
+              create: [
+                {
+                  destination: po.customer.name,
+                  reason: `Pengiriman Telur ${po.poNumber} (${sjNumber})`,
+                },
+              ],
+            },
+            ...(syncedEggProdId
+              ? {
+                  items: {
+                    create: [
+                      {
+                        productId: syncedEggProdId,
+                        qty: Math.max(1, Math.round(qtyIkat)),
+                        note: `${dto.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} (${qtyIkat} Ikat / ${qtyKg} Kg)`,
+                      },
+                    ],
+                  },
+                }
+              : {}),
+          },
+        });
+        coreDnId = coreDn.id;
+      }
+
       // 3. Simpan Surat Jalan Parsial
       const dn = await tx.lpDeliveryNote.create({
         data: {
@@ -316,6 +447,7 @@ export class PoultrySalesService {
           grossProfit,
           arStatus: "UNPAID",
           invoiceOutId: invoiceOut.id,
+          deliveryNoteId: coreDnId,
           notes: dto.notes?.trim() || null,
           createdById: user.id,
         },

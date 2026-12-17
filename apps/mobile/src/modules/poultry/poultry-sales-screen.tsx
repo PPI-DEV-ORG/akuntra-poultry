@@ -1,11 +1,13 @@
 import * as React from "react";
 import { ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Eye, Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
+import { Eye, Package, Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
 import {
   Chip,
   EmptyState,
   FormField,
+  KpiCard,
+  KpiRow,
   PageHeader,
   Panel,
   StatusBadge,
@@ -23,7 +25,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { hasUserPermission } from "@/constants/modules";
-import { rupiah, tanggal } from "@/lib/format";
+import { number as fmtNum, rupiah, tanggal } from "@/lib/format";
 import { api, poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import {
@@ -37,13 +39,14 @@ import {
 import {
   addDaysIsoClient,
   EGGS_PER_IKAT,
+  formatEggIkatKg,
   formatEggStockUnits,
   formatThousands,
   num,
   numMoney,
   todayWibIsoClient,
 } from "./poultry-utils";
-import type { LpDeliveryNote, LpSalesOrder } from "./types";
+import type { LpDeliveryNote, LpInventorySnapshot, LpSalesOrder } from "./types";
 
 const PO_STEPS: WizardStepDef[] = [
   {
@@ -96,6 +99,7 @@ export function PoultrySalesScreen() {
   }, [deliveries, dnDateFilter]);
   const [customers, setCustomers] = React.useState<{ id: number; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
+  const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
 
   const [poOpen, setPoOpen] = React.useState(false);
   const [poStep, setPoStep] = React.useState(0);
@@ -125,14 +129,16 @@ export function PoultrySalesScreen() {
 
   const loadAll = React.useCallback(async () => {
     try {
-      const [poRes, dnRes, custRes, whRes] = await Promise.all([
+      const [poRes, dnRes, custRes, whRes, invRes] = await Promise.all([
         poultryApi.listSalesOrders(),
         poultryApi.listDeliveryNotes(),
         api<any>("GET", "/customers?limit=100").catch(() => []),
         api<any>("GET", "/warehouses").catch(() => []),
+        poultryApi.getInventory().catch(() => null),
       ]);
       setOrders(Array.isArray(poRes) ? poRes : []);
       setDeliveries(Array.isArray(dnRes) ? dnRes : []);
+      setInventory(invRes);
       const cList = Array.isArray(custRes) ? custRes : custRes?.items ?? [];
       setCustomers(cList);
       if (!customerId && cList.length > 0) setCustomerId(String(cList[0].id));
@@ -265,6 +271,27 @@ export function PoultrySalesScreen() {
   const selectedSjWarehouseName =
     warehouses.find((w) => String(w.id) === sjWarehouseId)?.name || "-";
 
+  const totalEggAIkat = (inventory?.eggs ?? [])
+    .filter((e) => e.gradeType === "GRADE_A")
+    .reduce((s, e) => s + Number(e.qtyIkat ?? 0), 0);
+  const totalEggAKg = (inventory?.eggs ?? [])
+    .filter((e) => e.gradeType === "GRADE_A")
+    .reduce((s, e) => s + Number(e.qtyKg ?? 0), 0);
+  const totalEggBIkat = (inventory?.eggs ?? [])
+    .filter((e) => e.gradeType === "GRADE_B")
+    .reduce((s, e) => s + Number(e.qtyIkat ?? 0), 0);
+  const totalEggBKg = (inventory?.eggs ?? [])
+    .filter((e) => e.gradeType === "GRADE_B")
+    .reduce((s, e) => s + Number(e.qtyKg ?? 0), 0);
+  const sjWhEggA = inventory?.eggs?.find(
+    (e) => String(e.warehouseId) === sjWarehouseId && e.gradeType === "GRADE_A",
+  );
+  const sjWhEggB = inventory?.eggs?.find(
+    (e) => String(e.warehouseId) === sjWarehouseId && e.gradeType === "GRADE_B",
+  );
+  const sjAvailIkat =
+    sjGrade === "GRADE_A" ? Number(sjWhEggA?.qtyIkat ?? 0) : Number(sjWhEggB?.qtyIkat ?? 0);
+
   const poEstValue = Math.round(
     poAIkat * 15 * numMoney(priceA) + poBIkat * 15 * numMoney(priceB),
   );
@@ -292,6 +319,24 @@ export function PoultrySalesScreen() {
           ) : null
         }
       />
+
+      {/* Stok Telur di Inventory Gudang */}
+      <KpiRow>
+        <KpiCard
+          label="Stok Telur Grade A (Inventory)"
+          value={formatEggIkatKg(totalEggAIkat, totalEggAKg)}
+          hint={`~${fmtNum(formatEggStockUnits(totalEggAIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(totalEggAIkat).butir)} Butir`}
+          icon={Package}
+          tone="success"
+        />
+        <KpiCard
+          label="Stok Telur Grade B (Inventory)"
+          value={formatEggIkatKg(totalEggBIkat, totalEggBKg)}
+          hint={`~${fmtNum(formatEggStockUnits(totalEggBIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(totalEggBIkat).butir)} Butir`}
+          icon={Package}
+          tone="info"
+        />
+      </KpiRow>
 
       {/* Daftar Pesanan Pembeli (PO) */}
       <Panel
@@ -541,6 +586,16 @@ export function PoultrySalesScreen() {
 
               {poStep === 1 ? (
                 <View className="gap-3">
+                  <View className="rounded-xl border border-primary/30 bg-primary/5 p-3 gap-1">
+                    <Text className="text-xs font-semibold uppercase text-primary">
+                      Stok Telur di Inventory Gudang
+                    </Text>
+                    <Text className="text-xs text-foreground">
+                      Grade A: <Text className="font-bold">{formatEggIkatKg(totalEggAIkat, totalEggAKg)}</Text> · Grade B:{" "}
+                      <Text className="font-bold">{formatEggIkatKg(totalEggBIkat, totalEggBKg)}</Text>
+                    </Text>
+                  </View>
+
                   <FormField label="Satuan Input Pesanan">
                     <View className="flex-row flex-wrap gap-2">
                       <Chip
@@ -694,13 +749,13 @@ export function PoultrySalesScreen() {
                       <BigChoiceCard
                         active={sjGrade === "GRADE_A"}
                         title="Telur Grade A"
-                        subtitle={`Sisa kuota pesanan: ${Number(sjPo.remainingGradeAIkat ?? 0).toFixed(2)} Ikat`}
+                        subtitle={`Sisa kuota PO: ${Number(sjPo.remainingGradeAIkat ?? 0).toFixed(2)} Ikat • Stok gudang: ${formatEggIkatKg(Number(sjWhEggA?.qtyIkat ?? 0), Number(sjWhEggA?.qtyKg ?? 0))}`}
                         onPress={() => setSjGrade("GRADE_A")}
                       />
                       <BigChoiceCard
                         active={sjGrade === "GRADE_B"}
                         title="Telur Grade B"
-                        subtitle={`Sisa kuota pesanan: ${Number(sjPo.remainingGradeBIkat ?? 0).toFixed(2)} Ikat`}
+                        subtitle={`Sisa kuota PO: ${Number(sjPo.remainingGradeBIkat ?? 0).toFixed(2)} Ikat • Stok gudang: ${formatEggIkatKg(Number(sjWhEggB?.qtyIkat ?? 0), Number(sjWhEggB?.qtyKg ?? 0))}`}
                         onPress={() => setSjGrade("GRADE_B")}
                       />
                     </View>
@@ -744,6 +799,11 @@ export function PoultrySalesScreen() {
                           keyboardType="decimal-pad"
                         />
                       </FormField>
+                      {sjIkatEff > sjAvailIkat + 0.0001 ? (
+                        <Text className="text-[11px] font-semibold text-destructive mt-1">
+                          Stok di gudang terpilih tidak cukup (tersedia {sjAvailIkat.toFixed(2)} Ikat).
+                        </Text>
+                      ) : null}
                       {sjUnit === "BUTIR" ? (
                         <Text className="text-[11px] text-primary mt-1">
                           ≈ {sjIkatEff.toFixed(2)} Ikat ({formatEggStockUnits(sjIkatEff).trays} Tray · {sjQtyKg.toFixed(1)} Kg)

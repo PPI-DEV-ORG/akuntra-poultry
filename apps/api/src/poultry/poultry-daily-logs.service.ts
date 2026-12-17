@@ -183,7 +183,12 @@ export class PoultryDailyLogsService {
           throw new NotFoundException(`Produk pakan #${item.productId} tidak ditemukan.`);
         }
         const unit = item.inputUnit ?? "KG";
-        const weightPerUnit = unit === "SAK" ? Number(prod.weightPerUnitKg ?? 50) || 50 : 1;
+        const weightPerUnit =
+          unit === "SAK"
+            ? item.weightPerUnitKg && item.weightPerUnitKg > 0
+              ? item.weightPerUnitKg
+              : Number(prod.weightPerUnitKg ?? 50) || 50
+            : 1;
         const qtyKg = round4(item.inputQty * weightPerUnit);
         const bal = balMap.get(item.productId);
         const unitCostPerKg = round4(Number(bal?.movingAvgCostPerKg ?? 0));

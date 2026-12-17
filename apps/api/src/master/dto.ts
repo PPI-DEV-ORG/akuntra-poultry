@@ -208,6 +208,12 @@ export class ProductDto {
   @IsOptional() @IsNumber()
   hargaBeli?: number;
 
+  @IsOptional() @IsString()
+  poultryItemType?: string | null;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0)
+  weightPerUnitKg?: number | null;
+
   @Transform(({ value }) => normalizeActiveStatus(value))
   @IsOptional() @IsIn(["AKTIF", "NONAKTIF"])
   status?: "AKTIF" | "NONAKTIF";

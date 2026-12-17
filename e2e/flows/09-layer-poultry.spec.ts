@@ -394,6 +394,7 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
     const orders = await adminApi.get<any[]>("/poultry/sales-orders");
     const createdPo = orders[0];
     expect(createdPo).toBeDefined();
+    expect(createdPo.clientPoId).toBeTruthy();
     poId = createdPo.id;
     poNumber = createdPo.poNumber;
 
@@ -451,6 +452,7 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
     const dn = dnList[0];
     expect(dn).toBeDefined();
     expect(dn.invoiceOutId).toBeTruthy();
+    expect(dn.deliveryNoteId).toBeTruthy();
     await adminApi.expectBalancedJournals("LpDeliveryNote", dn.id, 1);
 
     const invOut = await financeApi.getInvoiceOut(dn.invoiceOutId);

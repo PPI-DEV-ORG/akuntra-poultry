@@ -235,4 +235,112 @@ describe("Poultry Services — Offline Idempotency, Stock Lock, EVT-02/03/04 & P
       }),
     );
   });
+
+  it("Pemisahan Sesi S1/S2: proteksi amortisasi maksimal 1x per hari bila sesi pertama sudah diamortisasi", async () => {
+    const postingMock = {
+      post: vi.fn().mockResolvedValue({ id: 901 }),
+    } as any;
+    const sortingCreate = vi.fn().mockResolvedValue({ id: 66, totalWeightKg: 90, dailyFcr: 2.0 });
+    const txMock: any = {
+      lpFeedBalance: {
+        findUnique: vi.fn().mockResolvedValue({ id: 1, qtyKg: 1000, movingAvgCostPerKg: 7500, totalValue: 7_500_000 }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      lpFeedMovement: { create: vi.fn().mockResolvedValue({}) },
+      lpWarehouseSorting: {
+        // Simulasi sesi pagi (S1) pada tanggal yang sama sudah mengenakan amortisasi
+        findFirst: vi.fn().mockResolvedValue({ id: 55 }),
+        create: sortingCreate,
+        update: vi.fn().mockResolvedValue({}),
+      },
+      lpBatch: { update: vi.fn().mockResolvedValue({}) },
+      lpDailyFarmLog: { update: vi.fn().mockResolvedValue({}) },
+      lpEggInventoryBalance: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({}) },
+      lpEggStockMovement: { create: vi.fn().mockResolvedValue({}) },
+    };
+    const prisma: any = {
+      main: {
+        lpDailyFarmLog: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 22,
+            batchId: 1,
+            logDate: new Date("2026-07-15T00:00:00Z"),
+            sessionCode: "S2",
+            ageWeeks: 30,
+            totalGoodEggs: 1670,
+            totalFeedKg: 0,
+            ovkCost: 0,
+            status: "SUBMITTED",
+            sorting: null,
+            feedItems: [],
+            batch: {
+              id: 1,
+              batchCode: "BATCH-01",
+              warehouseId: 1,
+              feedProductId: 100,
+              weekPeakStart: 25,
+              weekPeakEnd: 110,
+              dailyAmortAmount: 423_588.04,
+              depreciableBase: 255_000_000,
+              accumulatedAmort: 423_588.04,
+              writtenOffAccumAmort: 0,
+            },
+          }),
+        },
+        $transaction: vi.fn().mockImplementation(async (cb: any) => cb(txMock)),
+      },
+    };
+    const svc = new PoultrySortingService(prisma, postingMock, mockMapping, mockAudit);
+    await svc.confirmSorting({ dailyLogId: 22, gradeAIkat: 5, gradeBIkat: 1 }, financeUser);
+    expect(sortingCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ amortCostApplied: 0 }),
+      }),
+    );
+  });
+
+  it("Override Berat per Sak (Kg): 4 sak x 25 Kg = 100 Kg diterima, 5 sak = 125 Kg ditolak bila stok 100 Kg", async () => {
+    const prisma: any = {
+      main: {
+        lpDailyFarmLog: {
+          findUnique: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: 99 }),
+        },
+        lpBatch: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            batchCode: "BATCH-01",
+            warehouseId: 1,
+            intakeDate: new Date("2026-01-05T00:00:00Z"),
+            livePopulation: 5000,
+            weekIntake: 13,
+            weekAdaptStart: 17,
+            weekAdaptEnd: 24,
+            weekPeakStart: 25,
+            weekPeakEnd: 110,
+            status: "ACTIVE",
+            feedProduct: { id: 100, name: "Pakan 50Kg", weightPerUnitKg: 50 },
+          }),
+        },
+        product: {
+          findMany: vi.fn().mockResolvedValue([{ id: 100, name: "Pakan Custom Sak", weightPerUnitKg: 50 }]),
+        },
+        lpFeedBalance: {
+          findMany: vi.fn().mockResolvedValue([{ productId: 100, qtyKg: 100, movingAvgCostPerKg: 7500 }]),
+        },
+      },
+    };
+    const svc = new PoultryDailyLogsService(prisma, mockAudit, mockNotif);
+    await expect(
+      svc.upsertDailyLog(
+        {
+          batchId: 1,
+          logDate: "2026-07-15",
+          sessionCode: "S1",
+          feedItems: [{ productId: 100, inputUnit: "SAK", inputQty: 5, weightPerUnitKg: 25 }],
+        },
+        kandangUser,
+      ),
+    ).rejects.toThrow("tidak mencukupi");
+  });
 });

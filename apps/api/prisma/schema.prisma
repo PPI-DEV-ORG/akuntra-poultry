@@ -1160,8 +1160,9 @@ model ClientPO {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  invoices      InvoiceOut[]
-  deliveryNotes DeliveryNote[]
+  invoices        InvoiceOut[]
+  deliveryNotes   DeliveryNote[]
+  lpSalesOrders   LpSalesOrder[]
 
   @@index([customerId])
   @@index([supplierId])
@@ -2038,8 +2039,9 @@ model DeliveryNote {
   locations    DeliveryNoteLocation[]
   items        DeliveryNoteItem[]
   movements    StockMovement[]
-  expenses     Expense[]
-  cashAdvances CashAdvance[]
+  expenses        Expense[]
+  cashAdvances    CashAdvance[]
+  lpDeliveryNotes LpDeliveryNote[]
 
   @@index([status])
   @@index([creatorId])
@@ -4877,6 +4879,8 @@ model LpSalesOrder {
   priceGradeBPerKg     Decimal    @default(0) @db.Decimal(18, 2)
   paymentTermDays      Int        @default(7)
   status               LpPoStatus @default(OPEN)
+  clientPoId           Int?
+  clientPo             ClientPO?  @relation(fields: [clientPoId], references: [id], onDelete: SetNull)
   notes                String?    @db.Text
   createdById          Int?
   createdAt            DateTime   @default(now())
@@ -4888,6 +4892,7 @@ model LpSalesOrder {
   @@index([poDate])
   @@index([maxPickupDate])
   @@index([status])
+  @@index([clientPoId])
   @@map("lp_sales_orders")
 }
 
@@ -4910,7 +4915,9 @@ model LpDeliveryNote {
   grossProfit        Decimal      @db.Decimal(18, 2)
   arStatus           String       @default("UNPAID") @db.VarChar(24) // UNPAID | PARTIAL | PAID
   invoiceOutId       Int?
-  invoiceOut         InvoiceOut?  @relation(fields: [invoiceOutId], references: [id], onDelete: SetNull)
+  invoiceOut         InvoiceOut?   @relation(fields: [invoiceOutId], references: [id], onDelete: SetNull)
+  deliveryNoteId     Int?
+  deliveryNote       DeliveryNote? @relation(fields: [deliveryNoteId], references: [id], onDelete: SetNull)
   journalEntryId     Int?
   notes              String?      @db.Text
   createdById        Int?
@@ -4922,6 +4929,7 @@ model LpDeliveryNote {
   @@index([sjDate])
   @@index([dueDate])
   @@index([invoiceOutId])
+  @@index([deliveryNoteId])
   @@map("lp_delivery_notes")
 }
 

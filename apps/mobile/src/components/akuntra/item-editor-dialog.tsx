@@ -219,6 +219,14 @@ function ItemEditorInner({
 
   // Financial preview calculation (harga satuan presisi 4 desimal, total baris Rupiah utuh)
   const parsedQty = Math.max(0.001, parseFloat(qty.replace(/,/g, ".")) || 1);
+  const selectedMasterProduct = React.useMemo(
+    () =>
+      (data.products || []).find(
+        (p) => String(p.id ?? p.productId) === String(selectedProductId),
+      ),
+    [data.products, selectedProductId],
+  );
+  const weightPerUnit = Number(selectedMasterProduct?.weightPerUnitKg ?? 0);
   const parsedPrice = parseDecimalId(price);
   const grossLine = Math.round(parsedQty * parsedPrice);
   const discPct = allowDiscount && discType === "percent" ? Math.min(100, Math.max(0, parseFloat(discInput.replace(",", ".")) || 0)) : 0;
@@ -444,6 +452,18 @@ function ItemEditorInner({
               </FormField>
             </View>
           </View>
+
+          {/* Info Estimasi Berat / Isi Total untuk barang ber-konversi (Pakan, OVK, Telur) */}
+          {effectiveMode === "master" && weightPerUnit > 0 ? (
+            <View className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
+              <Text className="text-xs text-foreground">
+                Isi per {unit || "satuan"}: <Text className="font-bold">{weightPerUnit} Kg/Ltr</Text> • Total estimasi:{" "}
+                <Text className="font-bold text-primary">
+                  {(parsedQty * weightPerUnit).toLocaleString("id-ID", { maximumFractionDigits: 2 })} Kg/Ltr
+                </Text>
+              </Text>
+            </View>
+          ) : null}
 
           {/* Unit suggestion pills */}
           <View className="flex-row flex-wrap items-center gap-1.5 -mt-1.5">

@@ -300,6 +300,12 @@ export class DailyFeedItemInputDto {
   inputQty!: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.1)
+  weightPerUnitKg?: number;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }

@@ -74,6 +74,7 @@ export function PoultrySortingScreen() {
   }, [sortDateFilter, sortings]);
 
   const [kgPerIkat, setKgPerIkat] = React.useState("15");
+  const [estEggsPerIkat, setEstEggsPerIkat] = React.useState("240");
   const [gradeAIkat, setGradeAIkat] = React.useState("0");
   const [gradeBIkat, setGradeBIkat] = React.useState("0");
   const [closeWithoutEggs, setCloseWithoutEggs] = React.useState(false);
@@ -297,6 +298,16 @@ export function PoultrySortingScreen() {
 
                 {!closeWithoutEggs ? (
                   <View className="gap-3">
+                    <View className="rounded-xl border border-border/80 bg-muted/40 p-3 gap-1">
+                      <Text className="text-xs font-semibold uppercase text-muted-foreground">
+                        Data Panen dari Kandang
+                      </Text>
+                      <Text className="text-sm text-foreground">
+                        Telur Utuh: <Text className="font-bold text-primary">{fmtNum(goodEggs)} butir</Text> • Telur Retak:{" "}
+                        <Text className="font-bold text-amber-600">{fmtNum(selectedLog.totalBrokenEggs ?? 0)} butir</Text>
+                      </Text>
+                    </View>
+
                     <View className="flex-col sm:flex-row gap-3">
                       <View className="flex-1">
                         <FormField label="Telur Grade A (Ikat)" required>
@@ -320,13 +331,23 @@ export function PoultrySortingScreen() {
                           />
                         </FormField>
                       </View>
-                      <View className="w-full sm:w-32">
-                        <FormField label="Berat per Ikat (Kg)">
+                      <View className="w-full sm:w-28">
+                        <FormField label="Kg / Ikat">
                           <Input
                             className="h-10 text-sm"
                             value={kgPerIkat}
                             onChangeText={setKgPerIkat}
                             keyboardType="decimal-pad"
+                          />
+                        </FormField>
+                      </View>
+                      <View className="w-full sm:w-32">
+                        <FormField label="Est. Butir / Ikat">
+                          <Input
+                            className="h-10 text-sm"
+                            value={estEggsPerIkat}
+                            onChangeText={setEstEggsPerIkat}
+                            keyboardType="numeric"
                           />
                         </FormField>
                       </View>
@@ -340,8 +361,18 @@ export function PoultrySortingScreen() {
                         Total {(aIkat + bIkat).toFixed(2)} Ikat ({totalWeightKg.toFixed(1)} Kg)
                       </Text>
                       <Text className="text-xs text-muted-foreground">
-                        Grade A: {gradeAKg.toFixed(1)} Kg • Grade B: {gradeBKg.toFixed(1)} Kg • Rata-rata {avgGramPerEgg.toFixed(1)} gram/butir
+                        Grade A: {gradeAKg.toFixed(1)} Kg • Grade B: {gradeBKg.toFixed(1)} Kg • Rata-rata{" "}
+                        {avgGramPerEgg.toFixed(1)} gr/butir (~
+                        {aIkat + bIkat > 0 && goodEggs > 0
+                          ? fmtNum(Math.round(goodEggs / (aIkat + bIkat)))
+                          : fmtNum(Math.round(num(estEggsPerIkat)))} btr/ikat)
                       </Text>
+                      {num(estEggsPerIkat) > 0 && aIkat + bIkat > 0 ? (
+                        <Text className="text-xs text-muted-foreground">
+                          Perkiraan isi berdasar standar {fmtNum(Math.round(num(estEggsPerIkat)))} btr/ikat: ~
+                          {fmtNum(Math.round((aIkat + bIkat) * num(estEggsPerIkat)))} butir
+                        </Text>
+                      ) : null}
                     </View>
                   </View>
                 ) : (

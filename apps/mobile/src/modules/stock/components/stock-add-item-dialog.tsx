@@ -14,6 +14,7 @@ import {
   SerialCheckSummary,
 } from "@/components/akuntra/serial-checker";
 import { formatDecimalId, parseDecimalId, rupiah } from "@/lib/format";
+import { isPackageEnabled } from "@/lib/entitlements";
 import { colors } from "@/tokens";
 import { useApp } from "@/store/app-store";
 import type { ItemKind } from "../types";
@@ -51,7 +52,10 @@ export function StockAddItemDialog({
   const [initialWarehouse, setInitialWarehouse] = React.useState("");
   const [initialQty, setInitialQty] = React.useState("0");
   const [initialSerials, setInitialSerials] = React.useState("");
+  const [poultryItemType, setPoultryItemType] = React.useState<string>("");
+  const [weightPerUnitKg, setWeightPerUnitKg] = React.useState<string>("");
   const [saving, setSaving] = React.useState(false);
+  const hasPoultry = isPackageEnabled("layer_poultry");
 
   const isJasa = newItemKind === "JASA";
   const isSn = newItemKind === "BARANG_SN";
@@ -147,6 +151,14 @@ export function StockAddItemDialog({
           : {}),
         min: isJasa ? 0 : (Number(newItemMin) || 0),
         berSN: isSn,
+        ...(hasPoultry && !isJasa
+          ? {
+              poultryItemType: poultryItemType || null,
+              weightPerUnitKg: weightPerUnitKg.trim()
+                ? parseDecimalId(weightPerUnitKg) || null
+                : null,
+            }
+          : {}),
         ...(initialStock > 0
           ? {
               initialStock,
@@ -170,6 +182,8 @@ export function StockAddItemDialog({
     setInitialWarehouse("");
     setInitialQty("0");
     setInitialSerials("");
+    setPoultryItemType("");
+    setWeightPerUnitKg("");
     toast(
       `${isJasa ? "Jasa" : isSn ? "Barang Ber-SN" : "Barang Non-SN"} berhasil ditambahkan${
         initialStock > 0 ? ` dengan stok awal ${initialStock} ${newItemUnit}` : ""
@@ -248,7 +262,13 @@ export function StockAddItemDialog({
                 <SearchableSelect
                   value={newItemUnit}
                   onChange={setNewItemUnit}
-                  options={newItemKind === "JASA" ? ["lot", "titik", "unit", "paket", "hari"] : ["unit", "pcs", "roll", "box", "pack", "set"]}
+                  options={
+                    newItemKind === "JASA"
+                      ? ["lot", "titik", "unit", "paket", "hari"]
+                      : hasPoultry
+                        ? ["unit", "pcs", "sak", "ikat", "kg", "botol", "liter", "roll", "box", "pack", "set"]
+                        : ["unit", "pcs", "roll", "box", "pack", "set"]
+                  }
                 />
               </FormField>
             </View>
@@ -265,6 +285,45 @@ export function StockAddItemDialog({
               </View>
             ) : null}
           </View>
+
+          {hasPoultry && !isJasa ? (
+            <View className="border-border bg-input/20 gap-3 rounded-xl border p-3">
+              <FormField label="Kategori Modul Poultry (Opsional)">
+                <View className="flex-row flex-wrap gap-1.5">
+                  {(
+                    [
+                      { key: "", label: "Umum", unit: "", weight: "" },
+                      { key: "FEED", label: "Pakan Ternak", unit: "sak", weight: "50" },
+                      { key: "OVK", label: "Vitamin / Obat (OVK)", unit: "botol", weight: "1" },
+                      { key: "EGG_A", label: "Telur Grade A", unit: "ikat", weight: "15" },
+                      { key: "EGG_B", label: "Telur Grade B", unit: "ikat", weight: "15" },
+                    ] as const
+                  ).map((opt) => (
+                    <Button
+                      key={opt.key || "NONE"}
+                      size="sm"
+                      variant={poultryItemType === opt.key ? "default" : "outline"}
+                      onPress={() => {
+                        setPoultryItemType(opt.key);
+                        if (opt.unit) setNewItemUnit(opt.unit);
+                        if (opt.weight) setWeightPerUnitKg(opt.weight);
+                      }}
+                    >
+                      <Text className="text-xs">{opt.label}</Text>
+                    </Button>
+                  ))}
+                </View>
+              </FormField>
+              <FormField label={`Berat / Isi per ${newItemUnit || "Satuan"} (Kg atau Liter)`}>
+                <Input
+                  value={weightPerUnitKg}
+                  onChangeText={(v) => setWeightPerUnitKg(formatDecimalId(v))}
+                  keyboardType="decimal-pad"
+                  placeholder="Contoh: 50 (untuk 50 Kg/sak), 1 (untuk 1 Liter/botol), 15 (untuk 15 Kg/ikat)"
+                />
+              </FormField>
+            </View>
+          ) : null}
 
           {!isJasa ? (
             <View className="border-border bg-input/20 gap-3 rounded-xl border p-3">

@@ -68,6 +68,7 @@ interface FeedRowDraft {
   productId: number;
   inputUnit: "SAK" | "KG";
   inputQty: string;
+  weightPerSak: string;
 }
 
 const DAILY_STEPS: WizardStepDef[] = [
@@ -270,7 +271,7 @@ export function PoultryDailyLogScreen() {
   const totalFeedKg = React.useMemo(() => {
     return feedRows.reduce((sum, row) => {
       const bal = feedBalances.find((f) => f.productId === row.productId);
-      const wPerSak = Number(bal?.product?.weightPerUnitKg ?? 50) || 50;
+      const wPerSak = Math.max(0.1, num(row.weightPerSak) || Number(bal?.product?.weightPerUnitKg ?? 50) || 50);
       const qty = Math.max(0, num(row.inputQty));
       return sum + (row.inputUnit === "SAK" ? qty * wPerSak : qty);
     }, 0);
@@ -283,11 +284,13 @@ export function PoultryDailyLogScreen() {
   const checkedCareCount = careChecklist.filter((c) => c.done).length;
 
   const addFeedRow = (session: "PAGI" | "SORE") => {
-    const firstProd = feedBalances[0]?.productId ?? selectedBatch?.feedProductId ?? 0;
+    const firstBal = feedBalances[0];
+    const firstProd = firstBal?.productId ?? selectedBatch?.feedProductId ?? 0;
     if (!firstProd) {
       toast("Stok pakan di gudang masih kosong. Terima kiriman pakan dulu di menu Penerimaan Barang.", "warning");
       return;
     }
+    const defWeight = String(Number(firstBal?.product?.weightPerUnitKg ?? 50) || 50);
     setFeedRows((prev) => [
       ...prev,
       {
@@ -297,6 +300,7 @@ export function PoultryDailyLogScreen() {
         productId: firstProd,
         inputUnit: "SAK",
         inputQty: "1",
+        weightPerSak: defWeight,
       },
     ]);
   };
@@ -340,7 +344,7 @@ export function PoultryDailyLogScreen() {
       const usedPerSku = new Map<number, number>();
       for (const row of feedRows) {
         const bal = feedBalances.find((f) => f.productId === row.productId);
-        const wPerSak = Number(bal?.product?.weightPerUnitKg ?? 50) || 50;
+        const wPerSak = Math.max(0.1, num(row.weightPerSak) || Number(bal?.product?.weightPerUnitKg ?? 50) || 50);
         const qty = Math.max(0, num(row.inputQty));
         const kg = row.inputUnit === "SAK" ? qty * wPerSak : qty;
         usedPerSku.set(row.productId, (usedPerSku.get(row.productId) ?? 0) + kg);
@@ -402,6 +406,9 @@ export function PoultryDailyLogScreen() {
           productId: r.productId,
           inputUnit: r.inputUnit,
           inputQty: num(r.inputQty),
+          ...(r.inputUnit === "SAK" && num(r.weightPerSak) > 0
+            ? { weightPerUnitKg: num(r.weightPerSak) }
+            : {}),
         })),
       careChecklist,
       ...(ovkMode === "INVENTORY" && ovkProductId && num(ovkQty) > 0
@@ -796,7 +803,7 @@ export function PoultryDailyLogScreen() {
               <View className="gap-3">
                 {feedRows.map((row) => {
                   const bal = feedBalances.find((f) => f.productId === row.productId);
-                  const wPerSak = Number(bal?.product?.weightPerUnitKg ?? 50) || 50;
+                  const wPerSak = Math.max(0.1, num(row.weightPerSak) || Number(bal?.product?.weightPerUnitKg ?? 50) || 50);
                   const qtyNum = Math.max(0, num(row.inputQty));
                   const rowKg = row.inputUnit === "SAK" ? qtyNum * wPerSak : qtyNum;
                   const overStock = bal ? rowKg > Number(bal.qtyKg) + 0.0001 : false;
@@ -834,7 +841,13 @@ export function PoultryDailyLogScreen() {
                               onPress={() =>
                                 setFeedRows((prev) =>
                                   prev.map((r) =>
-                                    r.id === row.id ? { ...r, productId: f.productId } : r,
+                                    r.id === row.id
+                                      ? {
+                                          ...r,
+                                          productId: f.productId,
+                                          weightPerSak: String(Number(f.product?.weightPerUnitKg ?? 50) || 50),
+                                        }
+                                      : r,
                                   ),
                                 )
                               }
@@ -888,6 +901,23 @@ export function PoultryDailyLogScreen() {
                             />
                           </FormField>
                         </View>
+                        {row.inputUnit === "SAK" ? (
+                          <View className="w-full sm:w-32">
+                            <FormField label="Berat / Sak (Kg)">
+                              <Input
+                                accessibilityLabel="Berat per Sak (Kg)"
+                                className="h-10 text-sm"
+                                keyboardType="decimal-pad"
+                                value={row.weightPerSak}
+                                onChangeText={(val) =>
+                                  setFeedRows((prev) =>
+                                    prev.map((r) => (r.id === row.id ? { ...r, weightPerSak: val } : r)),
+                                  )
+                                }
+                              />
+                            </FormField>
+                          </View>
+                        ) : null}
                       </View>
 
                       <Text className={overStock ? "text-sm font-bold text-destructive" : "text-sm font-semibold text-foreground"}>

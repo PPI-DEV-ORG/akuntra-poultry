@@ -170,6 +170,14 @@ export function StockDetailDialog({
                   <Text className="text-[11px] text-muted-foreground">Garansi</Text>
                   <Text className="text-base font-bold text-foreground">{p.garansi ? `${p.garansi} Bln` : "-"}</Text>
                 </View>
+                {p.weightPerUnitKg ? (
+                  <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
+                    <Text className="text-[11px] text-muted-foreground">Berat / Isi per Satuan</Text>
+                    <Text className="text-base font-bold text-foreground">
+                      {Number(p.weightPerUnitKg)} Kg / {p.satuan || "unit"}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
               {canPrice ? (

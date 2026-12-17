@@ -213,6 +213,18 @@ export class PoultrySortingService {
             where: { id: bal!.id },
             data: { qtyKg: newQty, totalValue: newVal },
           });
+          if (tx.product && tx.stockBalance) {
+            const pRow = await tx.product.findUnique({
+              where: { id: productId },
+              select: { weightPerUnitKg: true },
+            });
+            const wUnit = Number(pRow?.weightPerUnitKg ?? 50) || 50;
+            await tx.stockBalance.upsert({
+              where: { productId_warehouseId: { productId, warehouseId } },
+              create: { productId, warehouseId, qty: Math.max(0, Math.round(newQty / wUnit)) },
+              update: { qty: Math.max(0, Math.round(newQty / wUnit)) },
+            });
+          }
           await tx.lpFeedMovement.create({
             data: {
               warehouseId,
@@ -252,6 +264,18 @@ export class PoultrySortingService {
           where: { id: bal!.id },
           data: { qtyKg: newQty, totalValue: newVal },
         });
+        if (tx.product && tx.stockBalance) {
+          const pRow = await tx.product.findUnique({
+            where: { id: batch.feedProductId },
+            select: { weightPerUnitKg: true },
+          });
+          const wUnit = Number(pRow?.weightPerUnitKg ?? 50) || 50;
+          await tx.stockBalance.upsert({
+            where: { productId_warehouseId: { productId: batch.feedProductId, warehouseId } },
+            create: { productId: batch.feedProductId, warehouseId, qty: Math.max(0, Math.round(newQty / wUnit)) },
+            update: { qty: Math.max(0, Math.round(newQty / wUnit)) },
+          });
+        }
         await tx.lpFeedMovement.create({
           data: {
             warehouseId,
@@ -312,13 +336,26 @@ export class PoultrySortingService {
           if (ovkLineVal > 0) {
             ovkCostApplied = ovkLineVal;
           }
+          const nextOvkQty = round4(Math.max(0, availOvk - ovkQtyUsed));
           await tx.lpFeedBalance.update({
             where: { id: ovkBal.id },
             data: {
-              qtyKg: round4(Math.max(0, availOvk - ovkQtyUsed)),
+              qtyKg: nextOvkQty,
               totalValue: round2(Math.max(0, Number(ovkBal.totalValue ?? 0) - ovkLineVal)),
             },
           });
+          if (tx.product && tx.stockBalance) {
+            const ovkProd = await tx.product.findUnique({
+              where: { id: dailyLog.ovkProductId },
+              select: { weightPerUnitKg: true },
+            });
+            const wUnit = Number(ovkProd?.weightPerUnitKg ?? 1) || 1;
+            await tx.stockBalance.upsert({
+              where: { productId_warehouseId: { productId: dailyLog.ovkProductId, warehouseId } },
+              create: { productId: dailyLog.ovkProductId, warehouseId, qty: Math.max(0, Math.round(nextOvkQty / wUnit)) },
+              update: { qty: Math.max(0, Math.round(nextOvkQty / wUnit)) },
+            });
+          }
           await tx.lpFeedMovement.create({
             data: {
               warehouseId,
@@ -483,6 +520,22 @@ export class PoultrySortingService {
               totalValue: next.newTotalValue,
             },
           });
+          // Sinkronkan saldo ke Inventory Barang/Jasa umum (StockBalance)
+          if (tx.product && tx.stockBalance) {
+            const pType = gradeType === "GRADE_A" ? "EGG_A" : "EGG_B";
+            const skuFallback = gradeType === "GRADE_A" ? "TELUR-GRADE-A" : "TELUR-GRADE-B";
+            const eggProd = await tx.product.findFirst({
+              where: { OR: [{ poultryItemType: pType }, { sku: skuFallback }] },
+              select: { id: true },
+            });
+            if (eggProd) {
+              await tx.stockBalance.upsert({
+                where: { productId_warehouseId: { productId: eggProd.id, warehouseId } },
+                create: { productId: eggProd.id, warehouseId, qty: Math.max(0, Math.round(nextIkat)) },
+                update: { qty: Math.max(0, Math.round(nextIkat)) },
+              });
+            }
+          }
           await tx.lpEggStockMovement.create({
             data: {
               warehouseId,
