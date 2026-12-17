@@ -120,6 +120,8 @@ export function MasterGudangView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari nama gudang, kode, kota, atau alamat..."
         columns={[
           { key: "nama", label: "Nama Gudang", primary: true, flex: 1.6 },
           { key: "kota", label: "Lokasi Kota", flex: 1.2 },

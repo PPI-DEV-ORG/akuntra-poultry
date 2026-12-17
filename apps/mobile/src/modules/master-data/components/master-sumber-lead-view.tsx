@@ -68,6 +68,8 @@ export function MasterSumberLeadView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari sumber prospek..."
         columns={[
           { key: "nama", label: "Kanal Sumber Prospek", primary: true, flex: 2 },
           { key: "status", label: "Status", fmt: "status", flex: 1 },

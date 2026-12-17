@@ -65,6 +65,8 @@ export function MasterKategoriPengeluaranView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari kategori pengeluaran..."
         columns={[
           { key: "nama", label: "Pos Kategori Biaya", primary: true, flex: 2 },
           { key: "status", label: "Status", fmt: "status", flex: 1 },

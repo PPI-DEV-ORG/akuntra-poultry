@@ -70,6 +70,8 @@ export function MasterCostCenterView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari nama atau kode cost center..."
         columns={[
           { key: "nama", label: "Kode & Nama Cost Center", primary: true, flex: 2 },
           { key: "status", label: "Status", fmt: "status", flex: 1 },
