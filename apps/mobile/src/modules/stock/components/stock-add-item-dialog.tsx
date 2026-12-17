@@ -6,7 +6,7 @@ import { Text } from "@/components/ui/text";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { FormField } from "@/components/akuntra/basics";
-import { SearchableSelect } from "@/components/akuntra/dialogs";
+import { SearchableSelect, PRODUCT_UNITS, SERVICE_UNITS } from "@/components/akuntra/dialogs";
 import {
   analyzeSerialInput,
   dedupeSerialText,
@@ -262,13 +262,8 @@ export function StockAddItemDialog({
                 <SearchableSelect
                   value={newItemUnit}
                   onChange={setNewItemUnit}
-                  options={
-                    newItemKind === "JASA"
-                      ? ["lot", "titik", "unit", "paket", "hari"]
-                      : hasPoultry
-                        ? ["unit", "pcs", "sak", "ikat", "kg", "botol", "liter", "roll", "box", "pack", "set"]
-                        : ["unit", "pcs", "roll", "box", "pack", "set"]
-                  }
+                  options={newItemKind === "JASA" ? SERVICE_UNITS : PRODUCT_UNITS}
+                  allowCustom
                 />
               </FormField>
             </View>
@@ -297,6 +292,7 @@ export function StockAddItemDialog({
                       { key: "OVK", label: "Vitamin / Obat (OVK)", unit: "botol", weight: "1" },
                       { key: "EGG_A", label: "Telur Grade A", unit: "ikat", weight: "15" },
                       { key: "EGG_B", label: "Telur Grade B", unit: "ikat", weight: "15" },
+                      { key: "EGG_OTHER", label: "Telur Khusus / Omega", unit: "ikat", weight: "15" },
                     ] as const
                   ).map((opt) => (
                     <Button

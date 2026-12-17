@@ -104,6 +104,12 @@ export class CreateLpBatchDto {
 
   @IsOptional()
   @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  dailyAmortAmountOverride?: number;
+
+  @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   weekIntake?: number;
@@ -560,6 +566,32 @@ export class CreateLpSalesOrderDto {
   notes?: string;
 }
 
+export class LpDeliveryGradeItemDto {
+  @IsIn(["GRADE_A", "GRADE_B"])
+  gradeType!: "GRADE_A" | "GRADE_B";
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  qtyIkat!: number;
+}
+
+export class LpDeliveryExtraItemDto {
+  @Type(() => Number)
+  @IsInt()
+  productId!: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.01)
+  qty!: number;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  pricePerUnit!: number;
+}
+
 export class CreateLpDeliveryNoteDto {
   @IsOptional()
   @IsString()
@@ -576,19 +608,48 @@ export class CreateLpDeliveryNoteDto {
   @Matches(ISO_DATE_REGEX, { message: "Tanggal Surat Jalan harus berformat YYYY-MM-DD." })
   sjDate!: string;
 
+  @IsOptional()
   @IsIn(["GRADE_A", "GRADE_B"], { message: "Grade telur harus GRADE_A atau GRADE_B." })
-  gradeType!: "GRADE_A" | "GRADE_B";
+  gradeType?: "GRADE_A" | "GRADE_B";
 
+  @IsOptional()
   @Type(() => Number)
   @IsNumber({}, { message: "Jumlah ikat harus berupa angka." })
-  @Min(0.01, { message: "Jumlah ikat minimal lebih dari 0." })
-  qtyIkat!: number;
+  @Min(0)
+  qtyIkat?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LpDeliveryGradeItemDto)
+  items?: LpDeliveryGradeItemDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LpDeliveryExtraItemDto)
+  extraItems?: LpDeliveryExtraItemDto[];
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0.1)
   kgPerIkat?: number;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class ManualAmortizeLpBatchDto {
+  @Matches(ISO_DATE_REGEX, { message: "Tanggal amortisasi harus berformat YYYY-MM-DD." })
+  amortDate!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: "Nominal amortisasi harus berupa angka." })
+  @Min(1, { message: "Nominal amortisasi minimal Rp 1." })
+  amount?: number;
 
   @IsOptional()
   @IsString()

@@ -1,5 +1,6 @@
 import { ConflictException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
+import { PoultryBatchesService } from "./poultry-batches.service.js";
 import { PoultryDailyLogsService } from "./poultry-daily-logs.service.js";
 import { PoultrySortingService } from "./poultry-sorting.service.js";
 import { PoultrySalesService } from "./poultry-sales.service.js";
@@ -342,5 +343,116 @@ describe("Poultry Services — Offline Idempotency, Stock Lock, EVT-02/03/04 & P
         kandangUser,
       ),
     ).rejects.toThrow("tidak mencukupi");
+  });
+
+  it("Amortisasi Manual: catat penyusutan manual langsung memposting Dr 5202 / Cr 1511 & cap sesuai sisa depreciableBase", async () => {
+    const postingMock = { post: vi.fn().mockResolvedValue({ id: 955 }) } as any;
+    const batchUpdate = vi.fn().mockResolvedValue({ id: 1, accumulatedAmort: 500_000 });
+    const txMock: any = {
+      lpBatch: { update: batchUpdate },
+    };
+    const prisma: any = {
+      main: {
+        lpBatch: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 1,
+            batchCode: "BATCH-01",
+            status: "ACTIVE",
+            dailyAmortAmount: 423_588,
+            depreciableBase: 500_000,
+            accumulatedAmort: 200_000,
+            writtenOffAssetCost: 0,
+            writtenOffAccumAmort: 0,
+          }),
+        },
+        $transaction: vi.fn().mockImplementation(async (cb: any) => cb(txMock)),
+      },
+    };
+    const svc = new PoultryBatchesService(prisma, postingMock, mockMapping, mockAudit, mockNotif);
+    const res = await svc.recordManualAmortization(
+      1,
+      { amortDate: "2026-07-15", amount: 400_000 },
+      financeUser,
+    );
+    // Sisa depreciable 500.000 - 200.000 = 300.000 (capped)
+    expect(res.appliedAmount).toBe(300_000);
+    expect(res.journalEntryId).toBe(955);
+    expect(batchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { accumulatedAmort: 500_000 } }),
+    );
+  });
+
+  it("Surat Jalan Multi-Grade: kirim Grade A + Grade B sekaligus dalam 1 InvoiceOut & 1 DeliveryNote", async () => {
+    const postingMock = { post: vi.fn().mockResolvedValue({ id: 966 }) } as any;
+    const invoiceOutCreate = vi.fn().mockResolvedValue({
+      id: 700,
+      number: "INV-SJ-MULTI",
+      status: "SENT",
+      total: 4_560_000,
+      dueDate: new Date("2026-07-17T00:00:00Z"),
+    });
+    const txMock: any = {
+      lpEggInventoryBalance: {
+        findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
+          if (where.warehouseId_gradeType.gradeType === "GRADE_A") {
+            return { id: 1, qtyKg: 300, qtyIkat: 20, movingAvgHppPerKg: 16_000, totalValue: 4_800_000 };
+          }
+          return { id: 2, qtyKg: 150, qtyIkat: 10, movingAvgHppPerKg: 15_000, totalValue: 2_250_000 };
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      invoiceOut: { create: invoiceOutCreate },
+      lpDeliveryNote: {
+        create: vi.fn().mockResolvedValue({ id: 81, sjNumber: "SJ-MULTI", dueDate: new Date("2026-07-17T00:00:00Z") }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      lpEggStockMovement: { create: vi.fn().mockResolvedValue({}) },
+      lpSalesOrder: { update: vi.fn().mockResolvedValue({}) },
+    };
+    const prisma: any = {
+      main: {
+        lpSalesOrder: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 50,
+            poNumber: "PO-01",
+            customerId: 5,
+            customer: { id: 5, name: "PT Samba" },
+            poDate: new Date("2026-07-05T00:00:00Z"),
+            pickupWindowDays: 10,
+            paymentTermDays: 7,
+            contractedGradeAIkat: 20,
+            deliveredGradeAIkat: 0,
+            priceGradeAPerKg: 28_000,
+            contractedGradeBIkat: 10,
+            deliveredGradeBIkat: 0,
+            priceGradeBPerKg: 24_000,
+            status: "OPEN",
+          }),
+        },
+        lpDeliveryNote: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn().mockImplementation(async (cb: any) => cb(txMock)),
+      },
+    };
+    const svc = new PoultrySalesService(prisma, postingMock, mockMapping, mockAudit);
+    await svc.createDeliveryNote(
+      {
+        sjNumber: "SJ-MULTI",
+        salesOrderId: 50,
+        warehouseId: 1,
+        sjDate: "2026-07-10",
+        items: [
+          { gradeType: "GRADE_A", qtyIkat: 10 },
+          { gradeType: "GRADE_B", qtyIkat: 1 },
+        ],
+      },
+      financeUser,
+    );
+    // 10 Ikat A (150 Kg * 28.000 = 4.200.000) + 1 Ikat B (15 Kg * 24.000 = 360.000) = 4.560.000
+    expect(invoiceOutCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ total: 4_560_000, ppn: 0 }),
+      }),
+    );
+    expect(postingMock.post).toHaveBeenCalledTimes(2);
   });
 });

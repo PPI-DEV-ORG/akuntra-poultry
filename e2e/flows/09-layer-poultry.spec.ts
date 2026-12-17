@@ -370,12 +370,18 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
         timeout: 15_000,
       });
 
-      await sales.page.getByRole("button", { name: /Buat Pesanan Pembeli/i }).click();
+      await sales.page.getByRole("button", { name: /^Buat SO$/i }).click();
       const poDialog = sales.page.getByRole("dialog").last();
       await expect(poDialog).toBeVisible({ timeout: 10_000 });
 
-      // Langkah 1: Pembeli & Batas Waktu
-      await poDialog.getByText(customerName, { exact: false }).first().click();
+      // Langkah 1: Pembeli (SearchableSelect) & Batas Waktu
+      const custTrigger = poDialog.getByText(new RegExp(`${customerName}|Pilih pelanggan`, "i")).first();
+      await custTrigger.click();
+      const custPopover = sales.page.getByRole("dialog").last();
+      const custOpt = custPopover.getByText(customerName, { exact: false }).first();
+      if (await custOpt.isVisible().catch(() => false)) {
+        await custOpt.click();
+      }
       await fillByAriaLabel(poDialog, "Batas Ambil (Maks 10 Hr)", "10");
       await fillByAriaLabel(poDialog, "Batas Bayar (0-7 Hr)", "7");
       await poDialog.getByRole("button", { name: /Lanjut/i }).click();
@@ -385,7 +391,7 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
       await fillByAriaLabel(poDialog, "Harga Grade A / Kg (Rp)", "28000");
       await fillByAriaLabel(poDialog, "Jumlah Grade B (Ikat)", "1");
       await fillByAriaLabel(poDialog, "Harga Grade B / Kg (Rp)", "24000");
-      await poDialog.getByRole("button", { name: /Simpan Pesanan Pembeli/i }).click();
+      await poDialog.getByRole("button", { name: /Simpan SO/i }).click();
       await expect(poDialog).toBeHidden({ timeout: 15_000 });
     } finally {
       await sales.close();
@@ -430,8 +436,8 @@ test.describe("09 — Layer Poultry (PSAK 69) End-to-End UI + API Multi-Role", (
       await expect(sjDialog).toBeVisible({ timeout: 10_000 });
 
       await sjDialog.getByText(warehouseName, { exact: false }).first().click();
-      await sjDialog.getByText(/Telur Grade A/i).first().click();
-      await fillByAriaLabel(sjDialog, "Jumlah Dikirim (Ikat @ 15 Kg)", "10");
+      await fillByAriaLabel(sjDialog, "Jumlah Dikirim Grade A", "10");
+      await fillByAriaLabel(sjDialog, "Jumlah Dikirim Grade B", "0");
       await sjDialog.getByRole("button", { name: /Lanjut/i }).click();
 
       await expect(sjDialog.getByText(/Cek Dulu Sebelum Terbitkan Surat Jalan/i)).toBeVisible();

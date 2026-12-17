@@ -12,7 +12,7 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
-import { DatePicker } from "@/components/akuntra/dialogs";
+import { DatePicker, SearchableSelect } from "@/components/akuntra/dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -101,6 +101,9 @@ export function PoultrySalesScreen() {
   }, [deliveries, dnDateFilter]);
   const [customers, setCustomers] = React.useState<{ id: number; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
+  const [extraEggProducts, setExtraEggProducts] = React.useState<
+    { id: number; name: string; unit: string; price: number }[]
+  >([]);
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
   const [unitSettings, setUnitSettings] = React.useState<PoultryUnitSettings>(
     DEFAULT_POULTRY_UNIT_SETTINGS,
@@ -118,29 +121,33 @@ export function PoultrySalesScreen() {
   const [pickupWindowDays, setPickupWindowDays] = React.useState("10");
   const [paymentTermDays, setPaymentTermDays] = React.useState("7");
   const [poUnit, setPoUnit] = React.useState<"IKAT" | "BUTIR">("IKAT");
-  const [contractedA, setContractedA] = React.useState("50");
+  const [contractedA, setContractedA] = React.useState("1");
   const [priceA, setPriceA] = React.useState("28.000");
-  const [contractedB, setContractedB] = React.useState("10");
+  const [contractedB, setContractedB] = React.useState("1");
   const [priceB, setPriceB] = React.useState("24.000");
   const [poNotes, setPoNotes] = React.useState("");
 
-  // Form Kirim Telur (Surat Jalan Parsial)
+  // Form Kirim Telur (Surat Jalan Parsial Multi-Grade)
   const [sjWarehouseId, setSjWarehouseId] = React.useState("");
   const [sjDate, setSjDate] = React.useState(todayWibIsoClient());
-  const [sjGrade, setSjGrade] = React.useState<"GRADE_A" | "GRADE_B">("GRADE_A");
   const [sjUnit, setSjUnit] = React.useState<"IKAT" | "BUTIR">("IKAT");
-  const [sjQtyIkat, setSjQtyIkat] = React.useState("10");
+  const [sjQtyA, setSjQtyA] = React.useState("10");
+  const [sjQtyB, setSjQtyB] = React.useState("0");
+  const [sjExtraProdId, setSjExtraProdId] = React.useState<string>("");
+  const [sjExtraQty, setSjExtraQty] = React.useState("0");
+  const [sjExtraPrice, setSjExtraPrice] = React.useState("30.000");
   const [sjNotes, setSjNotes] = React.useState("");
 
   const loadAll = React.useCallback(async () => {
     try {
-      const [poRes, dnRes, custRes, whRes, invRes, unitRes] = await Promise.all([
+      const [poRes, dnRes, custRes, whRes, invRes, unitRes, prodRes] = await Promise.all([
         poultryApi.listSalesOrders(),
         poultryApi.listDeliveryNotes(),
         api<any>("GET", "/customers?limit=100").catch(() => []),
         api<any>("GET", "/warehouses").catch(() => []),
         poultryApi.getInventory().catch(() => null),
         poultryApi.getUnitSettings().catch(() => null),
+        api<any>("GET", "/products?limit=200").catch(() => ({ items: [] })),
       ]);
       setOrders(Array.isArray(poRes) ? poRes : []);
       setDeliveries(Array.isArray(dnRes) ? dnRes : []);
@@ -148,10 +155,31 @@ export function PoultrySalesScreen() {
       if (unitRes) setUnitSettings(normalizeUnitSettings(unitRes));
       const cList = Array.isArray(custRes) ? custRes : custRes?.items ?? [];
       setCustomers(cList);
-      if (!customerId && cList.length > 0) setCustomerId(String(cList[0].id));
+      if (!customerId && cList.length > 0) {
+        const samba = cList.find((c: any) => String(c.name || "").toLowerCase().includes("samba"));
+        setCustomerId(String((samba ?? cList[0]).id));
+      }
       const wList = Array.isArray(whRes) ? whRes : whRes?.items ?? [];
       setWarehouses(wList);
       if (!sjWarehouseId && wList.length > 0) setSjWarehouseId(String(wList[0].id));
+      const pList = Array.isArray(prodRes) ? prodRes : prodRes?.items ?? [];
+      const extraEggs = pList
+        .filter(
+          (p: any) =>
+            p.poultryItemType === "EGG_OTHER" ||
+            (String(p.name || "").toLowerCase().includes("telur") &&
+              p.poultryItemType !== "EGG_A" &&
+              p.poultryItemType !== "EGG_B" &&
+              p.sku !== "TELUR-GRADE-A" &&
+              p.sku !== "TELUR-GRADE-B"),
+        )
+        .map((p: any) => ({
+          id: Number(p.id),
+          name: String(p.name),
+          unit: String(p.unit || "ikat"),
+          price: Number(p.price ?? p.hargaJual ?? p.purchasePrice ?? 0),
+        }));
+      setExtraEggProducts(extraEggs);
     } catch (e: any) {
       toast(e?.message || "Gagal memuat data Penjualan Telur.", "danger");
     }
@@ -172,9 +200,13 @@ export function PoultrySalesScreen() {
   const openSjWizard = (po: LpSalesOrder) => {
     setSjPo(po);
     setSjStep(0);
-    setSjGrade(Number(po.remainingGradeAIkat ?? 0) > 0 ? "GRADE_A" : "GRADE_B");
     setSjUnit("IKAT");
-    setSjQtyIkat("10");
+    const remA = Number(po.remainingGradeAIkat ?? 0);
+    const remB = Number(po.remainingGradeBIkat ?? 0);
+    setSjQtyA(remA > 0 ? String(Math.min(10, remA)) : "0");
+    setSjQtyB(remA <= 0 && remB > 0 ? String(Math.min(10, remB)) : "0");
+    setSjExtraProdId("");
+    setSjExtraQty("0");
     setSjDate(todayWibIsoClient());
     setSjNotes("");
   };
@@ -234,15 +266,17 @@ export function PoultrySalesScreen() {
     }
   };
 
-  const sjIkatEff = sjUnit === "BUTIR" ? num(sjQtyIkat) / unitSettings.eggsPerIkat : num(sjQtyIkat);
+  const sjAIkatEff = sjUnit === "BUTIR" ? num(sjQtyA) / unitSettings.eggsPerIkat : num(sjQtyA);
+  const sjBIkatEff = sjUnit === "BUTIR" ? num(sjQtyB) / unitSettings.eggsPerIkat : num(sjQtyB);
+  const sjExtraQtyNum = Math.max(0, num(sjExtraQty));
 
   const handleSjNext = () => {
     if (!sjWarehouseId) {
       toast("Pilih gudang tempat telur diambil.", "warning");
       return;
     }
-    if (sjIkatEff <= 0) {
-      toast("Jumlah telur yang dikirim harus lebih dari 0.", "warning");
+    if (sjAIkatEff <= 0 && sjBIkatEff <= 0 && (!sjExtraProdId || sjExtraQtyNum <= 0)) {
+      toast("Jumlah telur Grade A, Grade B, atau produk lain harus lebih dari 0.", "warning");
       return;
     }
     setSjStep(1);
@@ -252,13 +286,20 @@ export function PoultrySalesScreen() {
     if (!sjPo || !sjWarehouseId) return;
     setSubmitting(true);
     try {
+      const items: { gradeType: "GRADE_A" | "GRADE_B"; qtyIkat: number }[] = [];
+      if (sjAIkatEff > 0) items.push({ gradeType: "GRADE_A", qtyIkat: Number(sjAIkatEff.toFixed(4)) });
+      if (sjBIkatEff > 0) items.push({ gradeType: "GRADE_B", qtyIkat: Number(sjBIkatEff.toFixed(4)) });
+      const extraItems =
+        sjExtraProdId && sjExtraQtyNum > 0
+          ? [{ productId: Number(sjExtraProdId), qty: sjExtraQtyNum, pricePerUnit: numMoney(sjExtraPrice) }]
+          : undefined;
       await poultryApi.createDeliveryNote({
         salesOrderId: sjPo.id,
         warehouseId: Number(sjWarehouseId),
         sjDate,
-        gradeType: sjGrade,
-        qtyIkat: Number(sjIkatEff.toFixed(4)),
-        kgPerIkat: 15,
+        items,
+        ...(extraItems ? { extraItems } : {}),
+        kgPerIkat: unitSettings.kgPerIkat,
         notes: sjNotes.trim() || undefined,
       });
       toast("Surat Jalan & Faktur Tagihan (Tanpa PPN / 0%) berhasil diterbitkan!");
@@ -296,19 +337,18 @@ export function PoultrySalesScreen() {
   const sjWhEggB = inventory?.eggs?.find(
     (e) => String(e.warehouseId) === sjWarehouseId && e.gradeType === "GRADE_B",
   );
-  const sjAvailIkat =
-    sjGrade === "GRADE_A" ? Number(sjWhEggA?.qtyIkat ?? 0) : Number(sjWhEggB?.qtyIkat ?? 0);
 
   const poEstValue = Math.round(
     poAIkat * 15 * numMoney(priceA) + poBIkat * 15 * numMoney(priceB),
   );
-  const sjQtyKg = sjIkatEff * 15;
-  const sjUnitPrice = sjPo
-    ? sjGrade === "GRADE_A"
-      ? Number(sjPo.priceGradeAPerKg ?? 0)
-      : Number(sjPo.priceGradeBPerKg ?? 0)
-    : 0;
-  const sjEstTotal = Math.round(sjQtyKg * sjUnitPrice);
+  const sjQtyAKg = sjAIkatEff * unitSettings.kgPerIkat;
+  const sjQtyBKg = sjBIkatEff * unitSettings.kgPerIkat;
+  const sjQtyKg = sjQtyAKg + sjQtyBKg;
+  const sjEstTotal = Math.round(
+    sjQtyAKg * Number(sjPo?.priceGradeAPerKg ?? 0) +
+      sjQtyBKg * Number(sjPo?.priceGradeBPerKg ?? 0) +
+      (sjExtraProdId && sjExtraQtyNum > 0 ? sjExtraQtyNum * numMoney(sjExtraPrice) : 0),
+  );
   const sjDuePreview = sjPo ? addDaysIsoClient(sjDate, sjPo.paymentTermDays) : "";
 
   return (
@@ -321,7 +361,7 @@ export function PoultrySalesScreen() {
           canCreatePo ? (
             <Button size="sm" onPress={openPoWizard}>
               <Plus size={14} color="#FFFFFF" />
-              <Text>Buat Pesanan Pembeli</Text>
+              <Text>Buat SO</Text>
             </Button>
           ) : null
         }
@@ -345,10 +385,10 @@ export function PoultrySalesScreen() {
         />
       </KpiRow>
 
-      {/* Daftar Pesanan Pembeli (PO) */}
+      {/* Daftar SO Penjualan Telur */}
       <Panel
-        title="Daftar Pesanan Pembeli (PO)"
-        subtitle={`${filteredOrders.length} pesanan tercatat`}
+        title="Daftar SO Penjualan Telur"
+        subtitle={`${filteredOrders.length} SO tercatat`}
         icon={ShoppingBag}
         right={
           <View className="w-44">
@@ -531,9 +571,9 @@ export function PoultrySalesScreen() {
       <Dialog open={poOpen} onOpenChange={setPoOpen}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>Buat Pesanan Pembeli (PO)</DialogTitle>
+            <DialogTitle>Buat SO Penjualan Telur</DialogTitle>
             <DialogDescription>
-              Ikuti 2 langkah singkat untuk membuka kontrak pengambilan telur pembeli.
+              Ikuti 2 langkah singkat untuk membuat Sales Order (SO) penjualan telur.
             </DialogDescription>
           </DialogHeader>
           <ScrollView className="max-h-[70vh]" keyboardShouldPersistTaps="handled">
@@ -543,16 +583,15 @@ export function PoultrySalesScreen() {
               {poStep === 0 ? (
                 <View className="gap-3">
                   <FormField label="Pilih Pembeli Telur (Wajib)" required>
-                    <View className="gap-2">
-                      {customers.slice(0, 12).map((c) => (
-                        <BigChoiceCard
-                          key={c.id}
-                          active={customerId === String(c.id)}
-                          title={c.name}
-                          onPress={() => setCustomerId(String(c.id))}
-                        />
-                      ))}
-                    </View>
+                    <SearchableSelect
+                      value={selectedCustomerName === "-" ? "" : selectedCustomerName}
+                      onChange={(label) => {
+                        const found = customers.find((c) => c.name === label);
+                        if (found) setCustomerId(String(found.id));
+                      }}
+                      options={customers.map((c) => c.name)}
+                      placeholder="Pilih pelanggan..."
+                    />
                   </FormField>
 
                   <View className="flex-col sm:flex-row gap-3">
@@ -634,6 +673,11 @@ export function PoultrySalesScreen() {
                           ≈ {poAIkat.toFixed(2)} Ikat ({formatEggStockUnits(poAIkat).trays} Tray · {(poAIkat * 15).toFixed(1)} Kg)
                         </Text>
                       ) : null}
+                      {poAIkat > totalEggAIkat + 0.0001 ? (
+                        <Text className="text-[11px] font-semibold text-amber-600 mt-1">
+                          Peringatan: melebihi stok Grade A di gudang ({totalEggAIkat.toFixed(2)} Ikat).
+                        </Text>
+                      ) : null}
                     </View>
                     <View className="flex-1">
                       <FormField label="Harga Grade A / Kg (Rp)">
@@ -662,6 +706,11 @@ export function PoultrySalesScreen() {
                       {poUnit === "BUTIR" ? (
                         <Text className="text-[11px] text-primary mt-1">
                           ≈ {poBIkat.toFixed(2)} Ikat ({formatEggStockUnits(poBIkat).trays} Tray · {(poBIkat * 15).toFixed(1)} Kg)
+                        </Text>
+                      ) : null}
+                      {poBIkat > totalEggBIkat + 0.0001 ? (
+                        <Text className="text-[11px] font-semibold text-amber-600 mt-1">
+                          Peringatan: melebihi stok Grade B di gudang ({totalEggBIkat.toFixed(2)} Ikat).
                         </Text>
                       ) : null}
                     </View>
@@ -716,7 +765,7 @@ export function PoultrySalesScreen() {
                 onNext={handlePoNext}
                 onSubmit={() => void handleCreatePo()}
                 submitting={submitting}
-                submitLabel="Simpan Pesanan Pembeli"
+                submitLabel="Simpan SO"
               />
             </View>
           </ScrollView>
@@ -751,33 +800,16 @@ export function PoultrySalesScreen() {
                     </View>
                   </FormField>
 
-                  <FormField label="Pilih Jenis Telur yang Dikirim" required>
-                    <View className="gap-2">
-                      <BigChoiceCard
-                        active={sjGrade === "GRADE_A"}
-                        title="Telur Grade A"
-                        subtitle={`Sisa kuota PO: ${Number(sjPo.remainingGradeAIkat ?? 0).toFixed(2)} Ikat • Stok gudang: ${formatEggIkatKg(Number(sjWhEggA?.qtyIkat ?? 0), Number(sjWhEggA?.qtyKg ?? 0))}`}
-                        onPress={() => setSjGrade("GRADE_A")}
-                      />
-                      <BigChoiceCard
-                        active={sjGrade === "GRADE_B"}
-                        title="Telur Grade B"
-                        subtitle={`Sisa kuota PO: ${Number(sjPo.remainingGradeBIkat ?? 0).toFixed(2)} Ikat • Stok gudang: ${formatEggIkatKg(Number(sjWhEggB?.qtyIkat ?? 0), Number(sjWhEggB?.qtyKg ?? 0))}`}
-                        onPress={() => setSjGrade("GRADE_B")}
-                      />
-                    </View>
-                  </FormField>
-
                   <FormField label="Satuan Pengiriman">
                     <View className="flex-row flex-wrap gap-2">
                       <Chip
                         active={sjUnit === "IKAT"}
-                        label="IKAT (15 Kg)"
+                        label={`IKAT (${unitSettings.kgPerIkat} Kg)`}
                         onPress={() => setSjUnit("IKAT")}
                       />
                       <Chip
                         active={sjUnit === "BUTIR"}
-                        label="BUTIR (~240 Btr/Ikat)"
+                        label={`BUTIR (~${unitSettings.eggsPerIkat} Btr/Ikat)`}
                         onPress={() => setSjUnit("BUTIR")}
                       />
                     </View>
@@ -785,39 +817,95 @@ export function PoultrySalesScreen() {
 
                   <View className="flex-col sm:flex-row gap-3">
                     <View className="flex-1">
-                      <FormField label="Tanggal Kirim" required>
-                        <DatePicker
-                          value={sjDate}
-                          onChange={setSjDate}
-                          placeholder="Pilih tanggal kirim"
+                      <FormField
+                        label={`Kirim Grade A (${sjUnit === "BUTIR" ? "Butir" : "Ikat"})`}
+                        hint={`Sisa SO: ${Number(sjPo.remainingGradeAIkat ?? 0).toFixed(2)} Ikat · Stok: ${formatEggIkatKg(Number(sjWhEggA?.qtyIkat ?? 0), Number(sjWhEggA?.qtyKg ?? 0))}`}
+                      >
+                        <Input
+                          accessibilityLabel="Jumlah Dikirim Grade A"
+                          className="h-10 text-sm font-semibold"
+                          value={sjQtyA}
+                          onChangeText={setSjQtyA}
+                          keyboardType="decimal-pad"
                         />
                       </FormField>
                     </View>
                     <View className="flex-1">
                       <FormField
-                        label={sjUnit === "BUTIR" ? "Jumlah Dikirim (Butir)" : "Jumlah Dikirim (Ikat @ 15 Kg)"}
-                        required
+                        label={`Kirim Grade B (${sjUnit === "BUTIR" ? "Butir" : "Ikat"})`}
+                        hint={`Sisa SO: ${Number(sjPo.remainingGradeBIkat ?? 0).toFixed(2)} Ikat · Stok: ${formatEggIkatKg(Number(sjWhEggB?.qtyIkat ?? 0), Number(sjWhEggB?.qtyKg ?? 0))}`}
                       >
                         <Input
-                          accessibilityLabel="Jumlah Dikirim (Ikat @ 15 Kg)"
+                          accessibilityLabel="Jumlah Dikirim Grade B"
                           className="h-10 text-sm font-semibold"
-                          value={sjQtyIkat}
-                          onChangeText={setSjQtyIkat}
+                          value={sjQtyB}
+                          onChangeText={setSjQtyB}
                           keyboardType="decimal-pad"
                         />
                       </FormField>
-                      {sjIkatEff > sjAvailIkat + 0.0001 ? (
-                        <Text className="text-[11px] font-semibold text-destructive mt-1">
-                          Stok di gudang terpilih tidak cukup (tersedia {sjAvailIkat.toFixed(2)} Ikat).
-                        </Text>
-                      ) : null}
-                      {sjUnit === "BUTIR" ? (
-                        <Text className="text-[11px] text-primary mt-1">
-                          ≈ {sjIkatEff.toFixed(2)} Ikat ({formatEggStockUnits(sjIkatEff).trays} Tray · {sjQtyKg.toFixed(1)} Kg)
-                        </Text>
-                      ) : null}
                     </View>
                   </View>
+
+                  {extraEggProducts.length > 0 ? (
+                    <View className="rounded-xl border border-border/80 bg-muted/30 p-3 gap-2">
+                      <Text className="text-xs font-semibold text-foreground">
+                        Produk Telur Tambahan (Opsional — mis. Telur Omega)
+                      </Text>
+                      <View className="flex-row flex-wrap gap-1.5">
+                        <Chip
+                          active={!sjExtraProdId}
+                          label="Tidak Ada"
+                          onPress={() => {
+                            setSjExtraProdId("");
+                            setSjExtraQty("0");
+                          }}
+                        />
+                        {extraEggProducts.map((ep) => (
+                          <Chip
+                            key={ep.id}
+                            active={sjExtraProdId === String(ep.id)}
+                            label={`${ep.name} (${ep.unit})`}
+                            onPress={() => {
+                              setSjExtraProdId(String(ep.id));
+                              if (ep.price > 0) setSjExtraPrice(formatThousands(ep.price));
+                            }}
+                          />
+                        ))}
+                      </View>
+                      {sjExtraProdId ? (
+                        <View className="flex-row gap-2.5">
+                          <View className="flex-1">
+                            <FormField label="Jumlah">
+                              <Input
+                                className="h-9 text-sm"
+                                keyboardType="decimal-pad"
+                                value={sjExtraQty}
+                                onChangeText={setSjExtraQty}
+                              />
+                            </FormField>
+                          </View>
+                          <View className="flex-1">
+                            <FormField label="Harga / Satuan (Rp)">
+                              <Input
+                                className="h-9 text-sm"
+                                keyboardType="numeric"
+                                value={sjExtraPrice}
+                                onChangeText={(v) => setSjExtraPrice(formatThousands(v))}
+                              />
+                            </FormField>
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  <FormField label="Tanggal Kirim" required>
+                    <DatePicker
+                      value={sjDate}
+                      onChange={setSjDate}
+                      placeholder="Pilih tanggal kirim"
+                    />
+                  </FormField>
 
                   <FormField label="Catatan Pengiriman / Supir (Opsional)">
                     <Input
@@ -836,11 +924,19 @@ export function PoultrySalesScreen() {
                     Cek Dulu Sebelum Terbitkan Surat Jalan
                   </Text>
                   <SummaryRow label="Pembeli" value={sjPo.customer?.name ?? "-"} highlight />
-                  <SummaryRow label="Nomor PO" value={sjPo.poNumber} />
+                  <SummaryRow label="Nomor SO" value={sjPo.poNumber} />
                   <SummaryRow label="Gudang Asal" value={selectedSjWarehouseName} />
                   <SummaryRow
                     label="Jenis & Jumlah"
-                    value={`${sjGrade === "GRADE_A" ? "Grade A" : "Grade B"} • ${sjIkatEff.toFixed(2)} Ikat (${sjQtyKg.toFixed(1)} Kg · ~${formatEggStockUnits(sjIkatEff).trays} Tray / ${formatEggStockUnits(sjIkatEff).butir} Btr)`}
+                    value={[
+                      sjAIkatEff > 0 ? `Grade A: ${sjAIkatEff.toFixed(2)} Ikat (${sjQtyAKg.toFixed(1)} Kg)` : null,
+                      sjBIkatEff > 0 ? `Grade B: ${sjBIkatEff.toFixed(2)} Ikat (${sjQtyBKg.toFixed(1)} Kg)` : null,
+                      sjExtraProdId && sjExtraQtyNum > 0
+                        ? `${extraEggProducts.find((e) => String(e.id) === sjExtraProdId)?.name ?? "Produk Lain"}: ${sjExtraQtyNum}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" • ")}
                     highlight
                   />
                   <SummaryRow label="Tanggal Kirim" value={sjDate} />

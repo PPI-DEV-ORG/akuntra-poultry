@@ -1,5 +1,6 @@
 import * as React from "react";
 import { AppState, Platform, Pressable, ScrollView, View } from "react-native";
+import { useRouter } from "expo-router";
 import {
   AlertTriangle,
   CheckSquare,
@@ -94,6 +95,7 @@ const DAILY_STEPS: WizardStepDef[] = [
 ];
 
 export function PoultryDailyLogScreen() {
+  const router = useRouter();
   const { user, toast } = useApp();
   const [step, setStep] = React.useState(0);
   const [batches, setBatches] = React.useState<LpBatch[]>([]);
@@ -1003,12 +1005,25 @@ export function PoultryDailyLogScreen() {
                 </View>
               </View>
 
-              {mortalityAlert ? (
-                <View className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 flex-row items-center gap-2">
-                  <AlertTriangle size={18} color="#DC2626" />
-                  <Text className="text-sm font-semibold text-destructive flex-1">
-                    Ayam mati lebih dari 5 ekor! Peringatan akan otomatis dikirim ke manajer kandang.
-                  </Text>
+              {mortalityAlert || Math.round(num(sickCount)) > 0 ? (
+                <View className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 gap-2">
+                  <View className="flex-row items-center gap-2">
+                    <AlertTriangle size={18} color="#DC2626" />
+                    <Text className="text-sm font-semibold text-destructive flex-1">
+                      {mortalityAlert
+                        ? "Ayam mati lebih dari 5 ekor! Peringatan otomatis dikirim, segera catat kehilangan aset (EVT-06) bila di luar batas wajar."
+                        : "Ada ayam sakit tercatat. Bila ayam mati karena sakit atau dijual afkir darurat, tindak lanjuti di menu Peternakan."}
+                    </Text>
+                  </View>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => router.push("/poultry" as any)}
+                  >
+                    <Text className="text-xs font-semibold text-destructive">
+                      Urus Ayam Sakit / Penghapusan Aset →
+                    </Text>
+                  </Button>
                 </View>
               ) : null}
 

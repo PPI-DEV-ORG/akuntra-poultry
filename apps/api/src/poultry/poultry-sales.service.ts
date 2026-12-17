@@ -286,14 +286,34 @@ export class PoultrySalesService {
       }
     }
     const kgPerIkat = dto.kgPerIkat && dto.kgPerIkat > 0 ? dto.kgPerIkat : defaultKgPerIkat;
-    const isGradeA = dto.gradeType === "GRADE_A";
-    const contractedIkat = isGradeA ? Number(po.contractedGradeAIkat) : Number(po.contractedGradeBIkat);
-    const deliveredIkat = isGradeA ? Number(po.deliveredGradeAIkat) : Number(po.deliveredGradeBIkat);
-    const remainingPoGradeIkat = round4(Math.max(0, contractedIkat - deliveredIkat));
-    const unitPriceKg = isGradeA ? Number(po.priceGradeAPerKg) : Number(po.priceGradeBPerKg);
 
-    if (contractedIkat <= 0) {
-      throw new BadRequestException(`PO ${po.poNumber} tidak memiliki kontrak untuk ${dto.gradeType}.`);
+    // Normalisasi baris grade (mendukung 1 grade lama maupun multi-grade Grade A + B sekaligus)
+    const rawGrades =
+      dto.items && dto.items.length > 0
+        ? dto.items.filter((i) => Number(i.qtyIkat) > 0)
+        : dto.gradeType && (dto.qtyIkat ?? 0) > 0
+          ? [{ gradeType: dto.gradeType, qtyIkat: Number(dto.qtyIkat) }]
+          : [];
+    const gradeMap = new Map<"GRADE_A" | "GRADE_B", number>();
+    for (const g of rawGrades) {
+      gradeMap.set(g.gradeType, round4((gradeMap.get(g.gradeType) ?? 0) + Number(g.qtyIkat)));
+    }
+    const gradeLines = Array.from(gradeMap.entries()).map(([gradeType, qtyIkat]) => ({
+      gradeType,
+      qtyIkat,
+    }));
+    const extraLines = (dto.extraItems ?? []).filter((e) => Number(e.qty) > 0);
+
+    if (gradeLines.length === 0 && extraLines.length === 0) {
+      throw new BadRequestException("Minimal satu item telur dengan jumlah > 0 wajib diisi.");
+    }
+
+    for (const gl of gradeLines) {
+      const isA = gl.gradeType === "GRADE_A";
+      const contracted = isA ? Number(po.contractedGradeAIkat) : Number(po.contractedGradeBIkat);
+      if (contracted <= 0) {
+        throw new BadRequestException(`SO ${po.poNumber} tidak memiliki kontrak untuk ${gl.gradeType}.`);
+      }
     }
 
     const accMap = await this.mappingService.getAll();
@@ -308,103 +328,208 @@ export class PoultrySalesService {
     }
 
     const result = await this.prisma.main.$transaction(async (tx) => {
-      const eggBal = await tx.lpEggInventoryBalance.findUnique({
-        where: {
-          warehouseId_gradeType: { warehouseId: dto.warehouseId, gradeType: dto.gradeType },
-        },
-      });
-      const availKg = round4(Number(eggBal?.qtyKg ?? 0));
+      const preparedGrades: Array<{
+        gradeType: "GRADE_A" | "GRADE_B";
+        qtyIkat: number;
+        qtyKg: number;
+        unitPriceKg: number;
+        totalInvoiceAmount: number;
+        unitCogsKg: number;
+        cogsAmount: number;
+        grossProfit: number;
+        dueDate: Date;
+        syncedEggProdId: number | null;
+      }> = [];
 
-      const validation = validatePoAndSjRules({
-        poDateIso: toIsoDate(po.poDate),
-        pickupWindowDays: po.pickupWindowDays,
-        paymentTermDays: po.paymentTermDays,
-        sjDateIso: dto.sjDate,
-        qtyIkat: dto.qtyIkat,
-        kgPerIkat,
-        remainingPoGradeIkat,
-        availableStockKg: availKg,
-      });
+      for (const gl of gradeLines) {
+        const isA = gl.gradeType === "GRADE_A";
+        const contractedIkat = isA ? Number(po.contractedGradeAIkat) : Number(po.contractedGradeBIkat);
+        const deliveredIkat = isA ? Number(po.deliveredGradeAIkat) : Number(po.deliveredGradeBIkat);
+        const remainingPoGradeIkat = round4(Math.max(0, contractedIkat - deliveredIkat));
+        const unitPriceKg = isA ? Number(po.priceGradeAPerKg) : Number(po.priceGradeBPerKg);
 
-      if (!validation.valid) {
-        throw new BadRequestException(validation.message);
-      }
-
-      const qtyIkat = round4(dto.qtyIkat);
-      const qtyKg = validation.qtyKg;
-      const dueDate = parseBusinessDate(validation.dueDateIso);
-
-      const unitCogsKg = round4(Number(eggBal?.movingAvgHppPerKg ?? 0));
-      const isFullDepletion = Math.abs(availKg - qtyKg) <= 0.001;
-      const cogsAmount = isFullDepletion
-        ? round(Number(eggBal?.totalValue ?? 0))
-        : round(qtyKg * unitCogsKg);
-      const totalInvoiceAmount = round(qtyKg * unitPriceKg);
-      const grossProfit = round(totalInvoiceAmount - cogsAmount);
-
-      // 1. Potong saldo telur gudang + catat movement
-      const newEggKg = round4(Math.max(0, availKg - qtyKg));
-      const newEggIkat = round4(Math.max(0, Number(eggBal?.qtyIkat ?? 0) - qtyIkat));
-      const newEggVal = round2(Math.max(0, Number(eggBal?.totalValue ?? 0) - cogsAmount));
-
-      await tx.lpEggInventoryBalance.update({
-        where: { id: eggBal!.id },
-        data: {
-          qtyKg: newEggKg,
-          qtyIkat: newEggIkat,
-          totalValue: newEggVal,
-          ...(newEggKg <= 0 ? { movingAvgHppPerKg: 0 } : {}),
-        },
-      });
-      let syncedEggProdId: number | null = null;
-      if (tx.product) {
-        const pType = dto.gradeType === "GRADE_A" ? "EGG_A" : "EGG_B";
-        const skuFallback = dto.gradeType === "GRADE_A" ? "TELUR-GRADE-A" : "TELUR-GRADE-B";
-        const eggProd = await tx.product.findFirst({
-          where: { OR: [{ poultryItemType: pType }, { sku: skuFallback }] },
-          select: { id: true },
+        const eggBal = await tx.lpEggInventoryBalance.findUnique({
+          where: {
+            warehouseId_gradeType: { warehouseId: dto.warehouseId, gradeType: gl.gradeType },
+          },
         });
-        syncedEggProdId = eggProd?.id ?? null;
-        if (syncedEggProdId && tx.stockBalance) {
-          await tx.stockBalance.upsert({
-            where: { productId_warehouseId: { productId: syncedEggProdId, warehouseId: dto.warehouseId } },
-            create: { productId: syncedEggProdId, warehouseId: dto.warehouseId, qty: Math.max(0, Math.round(newEggIkat)) },
-            update: { qty: Math.max(0, Math.round(newEggIkat)) },
-          });
+        const availKg = round4(Number(eggBal?.qtyKg ?? 0));
+
+        const validation = validatePoAndSjRules({
+          poDateIso: toIsoDate(po.poDate),
+          pickupWindowDays: po.pickupWindowDays,
+          paymentTermDays: po.paymentTermDays,
+          sjDateIso: dto.sjDate,
+          qtyIkat: gl.qtyIkat,
+          kgPerIkat,
+          remainingPoGradeIkat,
+          availableStockKg: availKg,
+        });
+        if (!validation.valid) {
+          throw new BadRequestException(validation.message);
         }
+
+        const qtyIkat = round4(gl.qtyIkat);
+        const qtyKg = validation.qtyKg;
+        const dueDate = parseBusinessDate(validation.dueDateIso);
+        const unitCogsKg = round4(Number(eggBal?.movingAvgHppPerKg ?? 0));
+        const isFullDepletion = Math.abs(availKg - qtyKg) <= 0.001;
+        const cogsAmount = isFullDepletion
+          ? round(Number(eggBal?.totalValue ?? 0))
+          : round(qtyKg * unitCogsKg);
+        const totalInvoiceAmount = round(qtyKg * unitPriceKg);
+        const grossProfit = round(totalInvoiceAmount - cogsAmount);
+
+        const newEggKg = round4(Math.max(0, availKg - qtyKg));
+        const newEggIkat = round4(Math.max(0, Number(eggBal?.qtyIkat ?? 0) - qtyIkat));
+        const newEggVal = round2(Math.max(0, Number(eggBal?.totalValue ?? 0) - cogsAmount));
+
+        await tx.lpEggInventoryBalance.update({
+          where: { id: eggBal!.id },
+          data: {
+            qtyKg: newEggKg,
+            qtyIkat: newEggIkat,
+            totalValue: newEggVal,
+            ...(newEggKg <= 0 ? { movingAvgHppPerKg: 0 } : {}),
+          },
+        });
+
+        let syncedEggProdId: number | null = null;
+        if (tx.product) {
+          const pType = gl.gradeType === "GRADE_A" ? "EGG_A" : "EGG_B";
+          const skuFallback = gl.gradeType === "GRADE_A" ? "TELUR-GRADE-A" : "TELUR-GRADE-B";
+          const eggProd = await tx.product.findFirst({
+            where: { OR: [{ poultryItemType: pType }, { sku: skuFallback }] },
+            select: { id: true },
+          });
+          syncedEggProdId = eggProd?.id ?? null;
+          if (syncedEggProdId && tx.stockBalance) {
+            await tx.stockBalance.upsert({
+              where: { productId_warehouseId: { productId: syncedEggProdId, warehouseId: dto.warehouseId } },
+              create: { productId: syncedEggProdId, warehouseId: dto.warehouseId, qty: Math.max(0, Math.round(newEggIkat)) },
+              update: { qty: Math.max(0, Math.round(newEggIkat)) },
+            });
+          }
+        }
+
+        preparedGrades.push({
+          gradeType: gl.gradeType,
+          qtyIkat,
+          qtyKg,
+          unitPriceKg,
+          totalInvoiceAmount,
+          unitCogsKg,
+          cogsAmount,
+          grossProfit,
+          dueDate,
+          syncedEggProdId,
+        });
       }
 
-      // 2. Auto-create InvoiceOut terhubung (PPN = 0% sesuai Addendum #7, tanpa double-posting jurnal)
+      // Proses produk telur tambahan dari Master Barang (mis. Telur Omega)
+      const preparedExtras: Array<{
+        productId: number;
+        name: string;
+        unit: string;
+        qty: number;
+        pricePerUnit: number;
+        subtotal: number;
+      }> = [];
+      for (const ex of extraLines) {
+        if (!tx.product) continue;
+        const prod = await tx.product.findUnique({
+          where: { id: ex.productId },
+          select: { id: true, name: true, unit: true },
+        });
+        if (!prod) {
+          throw new NotFoundException(`Produk #${ex.productId} tidak ditemukan.`);
+        }
+        if (tx.stockBalance) {
+          const sb = await tx.stockBalance.findUnique({
+            where: { productId_warehouseId: { productId: prod.id, warehouseId: dto.warehouseId } },
+          });
+          const nextQty = Math.max(0, Number(sb?.qty ?? 0) - Math.round(ex.qty));
+          if (sb) {
+            await tx.stockBalance.update({ where: { id: sb.id }, data: { qty: nextQty } });
+          }
+        }
+        const subtotal = round(ex.qty * ex.pricePerUnit);
+        preparedExtras.push({
+          productId: prod.id,
+          name: prod.name,
+          unit: prod.unit || "ikat",
+          qty: ex.qty,
+          pricePerUnit: ex.pricePerUnit,
+          subtotal,
+        });
+      }
+
+      const dueDate =
+        preparedGrades[0]?.dueDate ??
+        parseBusinessDate(addCalendarDaysIso(dto.sjDate, po.paymentTermDays));
+      const grandInvoiceTotal = round(
+        preparedGrades.reduce((s, g) => s + g.totalInvoiceAmount, 0) +
+          preparedExtras.reduce((s, e) => s + e.subtotal, 0),
+      );
+      const summaryLabel = [
+        ...preparedGrades.map(
+          (g) => `${g.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} (${g.qtyIkat} Ikat / ${g.qtyKg} Kg)`,
+        ),
+        ...preparedExtras.map((e) => `${e.name} (${e.qty} ${e.unit})`),
+      ].join(", ");
+
+      // 2. Auto-create 1 InvoiceOut gabungan (PPN = 0%)
       const invNumber = `INV-${sjNumber}`;
       const invoiceOut = await tx.invoiceOut.create({
         data: {
           number: invNumber,
           customerId: po.customerId,
           ...(po.clientPoId ? { clientPoId: po.clientPoId } : {}),
-          description: `Pengiriman Telur ${dto.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} — ${sjNumber} (PO ${po.poNumber}, ${qtyIkat} Ikat / ${qtyKg} Kg)`,
+          description: `Pengiriman Telur ${summaryLabel} — ${sjNumber} (SO ${po.poNumber})`,
           type: "PELUNASAN",
-          amount: totalInvoiceAmount,
-          ppn: 0, // Addendum #7: Telur segar dibebaskan dari PPN (0%)
-          total: totalInvoiceAmount,
+          amount: grandInvoiceTotal,
+          ppn: 0,
+          total: grandInvoiceTotal,
           paidAmount: 0,
           date: sjDate,
           dueDate,
           status: "SENT",
           items: [
-            {
-              name: `Telur Layer ${dto.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} (${qtyIkat} Ikat)`,
-              qty: qtyKg,
+            ...preparedGrades.map((g) => ({
+              name: `Telur Layer ${g.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} (${g.qtyIkat} Ikat)`,
+              qty: g.qtyKg,
               unit: "Kg",
-              price: unitPriceKg,
-              subtotal: totalInvoiceAmount,
-            },
+              price: g.unitPriceKg,
+              subtotal: g.totalInvoiceAmount,
+            })),
+            ...preparedExtras.map((e) => ({
+              name: e.name,
+              qty: e.qty,
+              unit: e.unit,
+              price: e.pricePerUnit,
+              subtotal: e.subtotal,
+            })),
           ],
         },
       });
 
-      // 2b. Sinkronkan ke DeliveryNote umum Akuntra agar tampil di modul Surat Jalan & terhubung ke SO
+      // 2b. Sinkronkan ke 1 DeliveryNote umum Akuntra
       let coreDnId: number | null = null;
       if (tx.deliveryNote) {
+        const dnItemsCreate = [
+          ...preparedGrades
+            .filter((g) => g.syncedEggProdId !== null)
+            .map((g) => ({
+              productId: g.syncedEggProdId!,
+              qty: Math.max(1, Math.round(g.qtyIkat)),
+              note: `${g.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} (${g.qtyIkat} Ikat / ${g.qtyKg} Kg)`,
+            })),
+          ...preparedExtras.map((e) => ({
+            productId: e.productId,
+            qty: Math.max(1, Math.round(e.qty)),
+            note: `${e.name} (${e.qty} ${e.unit})`,
+          })),
+        ];
         const coreDn = await tx.deliveryNote.create({
           data: {
             number: sjNumber,
@@ -425,72 +550,109 @@ export class PoultrySalesService {
                 },
               ],
             },
-            ...(syncedEggProdId
-              ? {
-                  items: {
-                    create: [
-                      {
-                        productId: syncedEggProdId,
-                        qty: Math.max(1, Math.round(qtyIkat)),
-                        note: `${dto.gradeType === "GRADE_A" ? "Grade A" : "Grade B"} (${qtyIkat} Ikat / ${qtyKg} Kg)`,
-                      },
-                    ],
-                  },
-                }
-              : {}),
+            ...(dnItemsCreate.length > 0 ? { items: { create: dnItemsCreate } } : {}),
           },
         });
         coreDnId = coreDn.id;
       }
 
-      // 3. Simpan Surat Jalan Parsial
-      const dn = await tx.lpDeliveryNote.create({
-        data: {
-          sjNumber,
-          salesOrderId: po.id,
-          warehouseId: dto.warehouseId,
-          sjDate,
-          dueDate,
-          gradeType: dto.gradeType,
-          qtyIkat,
-          qtyKg,
-          unitPriceKg,
-          totalInvoiceAmount,
-          unitCogsKg,
-          cogsAmount,
-          grossProfit,
-          arStatus: "UNPAID",
-          invoiceOutId: invoiceOut.id,
-          deliveryNoteId: coreDnId,
-          notes: dto.notes?.trim() || null,
-          createdById: user.id,
-        },
-      });
+      // 3. Simpan LpDeliveryNote per grade + Movement + Posting EVT-04
+      let primaryDn: any = null;
+      let primaryJournalId: number | null = null;
+      const isMulti = preparedGrades.length > 1;
 
-      await tx.lpEggStockMovement.create({
-        data: {
-          warehouseId: dto.warehouseId,
-          gradeType: dto.gradeType,
-          movementDate: sjDate,
-          type: "DELIVERY_OUT",
-          qtyKg: -qtyKg,
-          qtyIkat: -qtyIkat,
-          unitHppPerKg: unitCogsKg,
-          totalValue: -cogsAmount,
-          refType: "LpDeliveryNote",
-          refId: dn.id,
-          notes: `SJ Parsial ${sjNumber} (PO ${po.poNumber})`,
-          createdById: user.id,
-        },
-      });
+      for (const g of preparedGrades) {
+        const lineSjNumber = isMulti
+          ? `${sjNumber}-${g.gradeType === "GRADE_A" ? "A" : "B"}`
+          : sjNumber;
+        const dn = await tx.lpDeliveryNote.create({
+          data: {
+            sjNumber: lineSjNumber,
+            salesOrderId: po.id,
+            warehouseId: dto.warehouseId,
+            sjDate,
+            dueDate: g.dueDate,
+            gradeType: g.gradeType,
+            qtyIkat: g.qtyIkat,
+            qtyKg: g.qtyKg,
+            unitPriceKg: g.unitPriceKg,
+            totalInvoiceAmount: g.totalInvoiceAmount,
+            unitCogsKg: g.unitCogsKg,
+            cogsAmount: g.cogsAmount,
+            grossProfit: g.grossProfit,
+            arStatus: "UNPAID",
+            invoiceOutId: invoiceOut.id,
+            deliveryNoteId: coreDnId,
+            notes: dto.notes?.trim() || null,
+            createdById: user.id,
+          },
+        });
 
-      // 4. Update progres realisasi PO
-      const nextDeliveredA = isGradeA
-        ? round4(Number(po.deliveredGradeAIkat) + qtyIkat)
-        : Number(po.deliveredGradeAIkat);
-      const nextDeliveredB = !isGradeA
-        ? round4(Number(po.deliveredGradeBIkat) + qtyIkat)
-        : Number(po.deliveredGradeBIkat);
+        await tx.lpEggStockMovement.create({
+          data: {
+            warehouseId: dto.warehouseId,
+            gradeType: g.gradeType,
+            movementDate: sjDate,
+            type: "DELIVERY_OUT",
+            qtyKg: -g.qtyKg,
+            qtyIkat: -g.qtyIkat,
+            unitHppPerKg: g.unitCogsKg,
+            totalValue: -g.cogsAmount,
+            refType: "LpDeliveryNote",
+            refId: dn.id,
+            notes: `SJ Parsial ${lineSjNumber} (PO ${po.poNumber})`,
+            createdById: user.id,
+          },
+        });
+
+        const evt04Lines = PoultryPostingRules.buildEggDeliveryLines(
+          {
+            sjNumber: lineSjNumber,
+            poNumber: po.poNumber,
+            customerId: po.customerId,
+            gradeType: g.gradeType,
+            totalInvoiceAmount: g.totalInvoiceAmount,
+            cogsAmount: g.cogsAmount,
+          },
+          accMap,
+        );
+
+        let journalId: number | null = null;
+        if (evt04Lines.length >= 2) {
+          const journal = await this.postingService.post(
+            {
+              date: sjDate,
+              source: "POULTRY_EGG_DELIVERY",
+              sourceType: "LpDeliveryNote",
+              sourceId: dn.id,
+              event: "evt-04",
+              refNo: lineSjNumber,
+              memo: `SJ Telur ${lineSjNumber} — ${po.customer.name} (${g.qtyIkat} Ikat / ${g.qtyKg} Kg)`,
+              createdById: user.id,
+              lines: evt04Lines,
+            },
+            tx,
+          );
+          journalId = journal?.id ?? null;
+          if (journalId) {
+            await tx.lpDeliveryNote.update({
+              where: { id: dn.id },
+              data: { journalEntryId: journalId },
+            });
+          }
+        }
+
+        if (!primaryDn) {
+          primaryDn = { ...dn, journalEntryId: journalId };
+          primaryJournalId = journalId;
+        }
+      }
+
+      // 4. Update progres realisasi SO
+      const sentA = preparedGrades.find((g) => g.gradeType === "GRADE_A")?.qtyIkat ?? 0;
+      const sentB = preparedGrades.find((g) => g.gradeType === "GRADE_B")?.qtyIkat ?? 0;
+      const nextDeliveredA = round4(Number(po.deliveredGradeAIkat) + sentA);
+      const nextDeliveredB = round4(Number(po.deliveredGradeBIkat) + sentB);
       const isDoneA = nextDeliveredA >= Number(po.contractedGradeAIkat) - 0.0001;
       const isDoneB = nextDeliveredB >= Number(po.contractedGradeBIkat) - 0.0001;
       const nextStatus = isDoneA && isDoneB ? "COMPLETED" : "PARTIAL";
@@ -504,47 +666,9 @@ export class PoultrySalesService {
         },
       });
 
-      // 5. Posting EVT-04 (AR/Revenue + COGS/Inventory) lewat PostingService dalam $transaction yang sama
-      const evt04Lines = PoultryPostingRules.buildEggDeliveryLines(
-        {
-          sjNumber,
-          poNumber: po.poNumber,
-          customerId: po.customerId,
-          gradeType: dto.gradeType,
-          totalInvoiceAmount,
-          cogsAmount,
-        },
-        accMap,
-      );
-
-      let journalId: number | null = null;
-      if (evt04Lines.length >= 2) {
-        const journal = await this.postingService.post(
-          {
-            date: sjDate,
-            source: "POULTRY_EGG_DELIVERY",
-            sourceType: "LpDeliveryNote",
-            sourceId: dn.id,
-            event: "evt-04",
-            refNo: sjNumber,
-            memo: `SJ Telur ${sjNumber} — ${po.customer.name} (${qtyIkat} Ikat / ${qtyKg} Kg)`,
-            createdById: user.id,
-            lines: evt04Lines,
-          },
-          tx,
-        );
-        journalId = journal?.id ?? null;
-        if (journalId) {
-          await tx.lpDeliveryNote.update({
-            where: { id: dn.id },
-            data: { journalEntryId: journalId },
-          });
-        }
-      }
-
       return {
-        ...dn,
-        journalEntryId: journalId,
+        ...(primaryDn ?? { id: coreDnId ?? invoiceOut.id, sjNumber, dueDate }),
+        journalEntryId: primaryJournalId,
         invoiceOut: {
           id: invoiceOut.id,
           number: invoiceOut.number,
@@ -560,7 +684,7 @@ export class PoultrySalesService {
       action: "CREATE",
       entityType: "lp-delivery-note",
       entityId: result.id,
-      detail: `Terbit SJ ${sjNumber} (PO ${po.poNumber}, ${dto.gradeType}: ${dto.qtyIkat} Ikat, tempo s/d ${toIsoDate(result.dueDate)})`,
+      detail: `Terbit SJ ${sjNumber} (SO ${po.poNumber}, tempo s/d ${toIsoDate(result.dueDate)})`,
     });
 
     return stripPoultryPrices(result, user.role, "poultrySales");

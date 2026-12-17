@@ -32,6 +32,7 @@ import type {
   CreateLpBatchDto,
   CreateLpCoopDto,
   CreateLpDepletionEventDto,
+  ManualAmortizeLpBatchDto,
   UpdateLpBatchScheduleDto,
 } from "./dto.js";
 
@@ -220,6 +221,11 @@ export class PoultryBatchesService {
       weekPeakEnd,
     });
 
+    const effectiveDailyAmort =
+      dto.dailyAmortAmountOverride && dto.dailyAmortAmountOverride > 0
+        ? round2(dto.dailyAmortAmountOverride)
+        : params.dailyAmortAmount;
+
     const intakeDate = parseBusinessDate(dto.intakeDate);
     const acquisitionMode = dto.acquisitionMode ?? "PAYABLE";
     const accMap = await this.mappingService.getAll();
@@ -249,7 +255,7 @@ export class PoultryBatchesService {
           weekPeakStart,
           weekPeakEnd,
           productiveDays: params.productiveDays,
-          dailyAmortAmount: params.dailyAmortAmount,
+          dailyAmortAmount: effectiveDailyAmort,
           accumulatedAmort: 0,
           writtenOffAssetCost: 0,
           writtenOffAccumAmort: 0,
@@ -794,6 +800,102 @@ export class PoultryBatchesService {
       entityType: "lp-batch",
       entityId: batch.id,
       detail: `Tutup siklus Afkir ${batch.batchCode}: ${dto.actualBirdsSold} ekor, hasil Rp ${totalDisposalRevenue}, L/R Rp ${gainLossAmount}`,
+    });
+
+    return result;
+  }
+
+  async recordManualAmortization(
+    batchId: number,
+    dto: ManualAmortizeLpBatchDto,
+    user: RequestUser,
+  ) {
+    const batch = await this.prisma.main.lpBatch.findUnique({ where: { id: batchId } });
+    if (!batch) {
+      throw new NotFoundException(`Batch poultry #${batchId} tidak ditemukan.`);
+    }
+    if (batch.status === "CLOSED") {
+      throw new BadRequestException(
+        `Batch ${batch.batchCode} sudah ditutup (CLOSED) dan tidak dapat diamortisasi lagi.`,
+      );
+    }
+
+    const netAccumAmort = round2(
+      Number(batch.accumulatedAmort) - Number(batch.writtenOffAccumAmort),
+    );
+    const maxDepreciable = round2(
+      Math.max(0, Number(batch.depreciableBase) - Number(batch.writtenOffAssetCost)),
+    );
+    const remainingDepreciable = round2(Math.max(0, maxDepreciable - netAccumAmort));
+    if (remainingDepreciable <= 0) {
+      throw new BadRequestException(
+        `Nilai penyusutan batch ${batch.batchCode} sudah habis diamortisasi (Rp 0 tersisa).`,
+      );
+    }
+
+    const requested =
+      dto.amount && dto.amount > 0 ? round2(dto.amount) : round2(Number(batch.dailyAmortAmount));
+    if (requested <= 0) {
+      throw new BadRequestException("Nominal amortisasi harus lebih dari Rp 0.");
+    }
+    const appliedAmount = round2(Math.min(requested, remainingDepreciable));
+    const amortDate = parseBusinessDate(dto.amortDate);
+    const accMap = await this.mappingService.getAll();
+    const wipAmortAcc = accMap[POULTRY_MAPPING_KEYS.WIP_AMORT] ?? "5202";
+    const accumAmortAcc = accMap[POULTRY_MAPPING_KEYS.BIO_ACCUM_AMORT] ?? "1511";
+
+    const result = await this.prisma.main.$transaction(async (tx) => {
+      const nextAccum = round2(Number(batch.accumulatedAmort) + appliedAmount);
+      const updatedBatch = await tx.lpBatch.update({
+        where: { id: batch.id },
+        data: { accumulatedAmort: nextAccum },
+      });
+
+      const journal = await this.postingService.post(
+        {
+          date: amortDate,
+          source: "POULTRY_MANUAL_AMORT",
+          sourceType: "LpBatch",
+          sourceId: batch.id,
+          event: "evt-02-manual",
+          refNo: `${batch.batchCode}/AMORT/${dto.amortDate}`,
+          memo:
+            dto.notes?.trim() ||
+            `Amortisasi manual ayam ${batch.batchCode} (${dto.amortDate})`,
+          createdById: user.id,
+          lines: [
+            {
+              accountCode: wipAmortAcc,
+              debit: round(appliedAmount),
+              credit: 0,
+              memo: `Beban penyusutan ayam ${batch.batchCode}`,
+            },
+            {
+              accountCode: accumAmortAcc,
+              debit: 0,
+              credit: round(appliedAmount),
+              memo: `Akum. amortisasi ayam ${batch.batchCode}`,
+            },
+          ],
+        },
+        tx,
+      );
+
+      return {
+        batchId: updatedBatch.id,
+        appliedAmount,
+        accumulatedAmort: nextAccum,
+        remainingDepreciable: round2(Math.max(0, maxDepreciable - (netAccumAmort + appliedAmount))),
+        journalEntryId: journal?.id ?? null,
+      };
+    });
+
+    await this.auditService.log({
+      actor: user,
+      action: "MANUAL_AMORTIZATION",
+      entityType: "lp-batch",
+      entityId: batch.id,
+      detail: `Catat amortisasi manual ${batch.batchCode} (${dto.amortDate}): Rp ${appliedAmount}`,
     });
 
     return result;

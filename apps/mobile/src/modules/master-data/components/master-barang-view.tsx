@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { PageHeader, FormField } from "@/components/akuntra/basics";
-import { SearchableSelect, formatThousands } from "@/components/akuntra/dialogs";
+import { SearchableSelect, formatThousands, PRODUCT_UNITS } from "@/components/akuntra/dialogs";
 import { formatDecimalId, parseDecimalId, rupiah } from "@/lib/format";
 import { DataTable, FilterBar } from "@/components/akuntra/data-table";
 import { BatchSerialRegisterModal } from "@/components/akuntra/serial-item-picker";
@@ -384,7 +384,8 @@ export function MasterBarangView({
               <SearchableSelect
                 value={barangSatuan}
                 onChange={setBarangSatuan}
-                options={["unit", "roll", "pcs", "box", "pack", "set"]}
+                options={PRODUCT_UNITS}
+                allowCustom
               />
             </FormField>
 

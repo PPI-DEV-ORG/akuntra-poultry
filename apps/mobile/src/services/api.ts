@@ -1193,6 +1193,8 @@ export const poultryApi = {
     api<any>("PATCH", `/poultry/batches/${id}/schedule`, body),
   recordDepletionEvent: (id: number, body: Record<string, any>) =>
     api<any>("POST", `/poultry/batches/${id}/depletion-events`, body),
+  amortizeBatch: (id: number, body: { amortDate: string; amount?: number; notes?: string }) =>
+    api<any>("POST", `/poultry/batches/${id}/amortize`, body),
   closeAfkir: (id: number, body: Record<string, any>) =>
     api<any>("POST", `/poultry/batches/${id}/close-afkir`, body),
 

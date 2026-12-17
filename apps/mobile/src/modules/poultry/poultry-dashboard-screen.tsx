@@ -158,6 +158,7 @@ export function PoultryDashboardScreen() {
   const [coaOpen, setCoaOpen] = React.useState(false);
   const [scheduleBatch, setScheduleBatch] = React.useState<LpBatch | null>(null);
   const [depletionBatch, setDepletionBatch] = React.useState<LpBatch | null>(null);
+  const [amortBatch, setAmortBatch] = React.useState<LpBatch | null>(null);
   const [detailBatch, setDetailBatch] = React.useState<LpBatch | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -172,6 +173,7 @@ export function PoultryDashboardScreen() {
   const [pulletUnitCost, setPulletUnitCost] = React.useState("83.000");
   const [estSalvageBirds, setEstSalvageBirds] = React.useState("4571");
   const [estSalvagePrice, setEstSalvagePrice] = React.useState("35.000");
+  const [dailyAmortOverride, setDailyAmortOverride] = React.useState("");
   const [weekAdaptStart, setWeekAdaptStart] = React.useState("17");
   const [weekAdaptEnd, setWeekAdaptEnd] = React.useState("24");
   const [weekPeakStart, setWeekPeakStart] = React.useState("25");
@@ -199,6 +201,11 @@ export function PoultryDashboardScreen() {
   const [depReason, setDepReason] = React.useState("");
   const [depSalePrice, setDepSalePrice] = React.useState("25.000");
   const [depSettlement, setDepSettlement] = React.useState<"CASH" | "RECEIVABLE">("CASH");
+
+  // Form Amortisasi Manual
+  const [amortDate, setAmortDate] = React.useState(todayWibIsoClient());
+  const [amortAmount, setAmortAmount] = React.useState("");
+  const [amortNotes, setAmortNotes] = React.useState("");
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
@@ -340,6 +347,8 @@ export function PoultryDashboardScreen() {
         pulletUnitCost: numMoney(pulletUnitCost),
         estSalvageBirds: Math.round(num(estSalvageBirds)),
         estSalvagePrice: numMoney(estSalvagePrice),
+        dailyAmortAmountOverride:
+          numMoney(dailyAmortOverride) > 0 ? numMoney(dailyAmortOverride) : undefined,
         weekAdaptStart: Math.round(num(weekAdaptStart)),
         weekAdaptEnd: Math.round(num(weekAdaptEnd)),
         weekPeakStart: Math.round(num(weekPeakStart)),
@@ -432,6 +441,31 @@ export function PoultryDashboardScreen() {
       void loadAll();
     } catch (e: any) {
       toast(e?.message || "Gagal mencatat pengurangan ayam.", "danger");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleManualAmortize = async () => {
+    if (!amortBatch) return;
+    const nominal = numMoney(amortAmount);
+    if (nominal <= 0) {
+      toast("Nominal amortisasi harus lebih dari Rp 0.", "warning");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await poultryApi.amortizeBatch(amortBatch.id, {
+        amortDate,
+        amount: nominal,
+        notes: amortNotes.trim() || undefined,
+      });
+      toast(`Amortisasi ${rupiah(res.appliedAmount ?? nominal)} berhasil dicatat & dijurnal.`);
+      setAmortBatch(null);
+      setAmortNotes("");
+      void loadAll();
+    } catch (e: any) {
+      toast(e?.message || "Gagal mencatat amortisasi manual.", "danger");
     } finally {
       setSubmitting(false);
     }
@@ -780,6 +814,23 @@ export function PoultryDashboardScreen() {
                             <Text className="text-xs sm:text-sm text-center shrink">Ubah Jadwal</Text>
                           </Button>
                         ) : null}
+                        {canUpdateBatch ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={isMobile ? "flex-1 h-auto min-h-[36px] py-1.5 px-2" : ""}
+                            onPress={() => {
+                              setAmortBatch(b);
+                              setAmortDate(todayWibIsoClient());
+                              const def = Math.round(Number(b.dailyAmortAmount || 0));
+                              setAmortAmount(def > 0 ? formatThousands(def) : "");
+                              setAmortNotes("");
+                            }}
+                          >
+                            <CalendarClock size={14} />
+                            <Text className="text-xs sm:text-sm text-center shrink">Amortisasi Manual</Text>
+                          </Button>
+                        ) : null}
                         {canApproveDepletion ? (
                           <Button
                             size="sm"
@@ -966,6 +1017,20 @@ export function PoultryDashboardScreen() {
                       </FormField>
                     </View>
                   </View>
+
+                  <FormField
+                    label="Amortisasi / Susut Harian (Rp/Hari, Opsional)"
+                    hint={`Kosongkan untuk hitung otomatis (${rupiah(preview.dailyAmortAmount)}/hari). Isi manual jika punya nilai susut sendiri.`}
+                  >
+                    <Input
+                      accessibilityLabel="Amortisasi Harian (Rp/Hari)"
+                      className="h-10 text-sm"
+                      keyboardType="numeric"
+                      placeholder={formatThousands(Math.round(preview.dailyAmortAmount || 0))}
+                      value={dailyAmortOverride}
+                      onChangeText={(v) => setDailyAmortOverride(formatThousands(v))}
+                    />
+                  </FormField>
 
                   <FormField label="Cara Pembayaran Pembelian Ayam">
                     <View className="gap-2">
@@ -1170,7 +1235,7 @@ export function PoultryDashboardScreen() {
                   <SummaryRow label="Perkiraan Nilai Jual Afkir" value={rupiah(preview.estSalvageValue)} />
                   <SummaryRow
                     label="Biaya Susut Ayam per Hari"
-                    value={`${rupiah(preview.dailyAmortAmount)} / hari (${preview.productiveDays} hari)`}
+                    value={`${rupiah(numMoney(dailyAmortOverride) > 0 ? numMoney(dailyAmortOverride) : preview.dailyAmortAmount)} / hari (${preview.productiveDays} hari)`}
                   />
                   <SummaryRow label="Cara Pembayaran" value={acquisitionLabel} />
                   {showOpeningFeed && num(openingFeedKg) > 0 ? (
@@ -1327,6 +1392,48 @@ export function PoultryDashboardScreen() {
             </Button>
             <Button size="sm" disabled={submitting} onPress={() => void handleUpdateSchedule()}>
               <Text>{submitting ? "Menyimpan..." : "Simpan Jadwal"}</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Catat Amortisasi Manual */}
+      <Dialog open={Boolean(amortBatch)} onOpenChange={(o) => !o && setAmortBatch(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Catat Amortisasi Manual — {amortBatch?.batchCode}</DialogTitle>
+            <DialogDescription>
+              Mencatat penyusutan nilai aset ayam sekarang juga (Dr 5202 / Cr 1511) tanpa menunggu tutup hari.
+            </DialogDescription>
+          </DialogHeader>
+          <View className="gap-3 py-2">
+            <FormField label="Tanggal Amortisasi" required>
+              <DatePicker value={amortDate} onChange={setAmortDate} />
+            </FormField>
+            <FormField label="Nominal Penyusutan (Rp)" required>
+              <Input
+                accessibilityLabel="Nominal Amortisasi Manual (Rp)"
+                className="h-10 text-sm font-semibold"
+                keyboardType="numeric"
+                value={amortAmount}
+                onChangeText={(v) => setAmortAmount(formatThousands(v))}
+              />
+            </FormField>
+            <FormField label="Catatan (Opsional)">
+              <Input
+                className="h-10 text-sm"
+                placeholder="Contoh: Penyusutan manual harian / penyesuaian"
+                value={amortNotes}
+                onChangeText={setAmortNotes}
+              />
+            </FormField>
+          </View>
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setAmortBatch(null)}>
+              <Text>Batal</Text>
+            </Button>
+            <Button size="sm" disabled={submitting} onPress={() => void handleManualAmortize()}>
+              <Text>{submitting ? "Menyimpan..." : "Simpan & Jurnal"}</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

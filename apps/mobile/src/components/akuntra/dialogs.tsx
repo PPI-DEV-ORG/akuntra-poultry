@@ -646,6 +646,44 @@ export function ConfirmDialog({
   );
 }
 
+export const PRODUCT_UNITS = [
+  "unit",
+  "pcs",
+  "meter",
+  "roll",
+  "box",
+  "pack",
+  "set",
+  "batang",
+  "lembar",
+  "pasang",
+  "dus",
+  "lusin",
+  "bungkus",
+  "kg",
+  "gram",
+  "liter",
+  "botol",
+  "kaleng",
+  "lot",
+  "titik",
+  "paket",
+];
+
+export const SERVICE_UNITS = [
+  "lot",
+  "titik",
+  "unit",
+  "paket",
+  "hari",
+  "jam",
+  "bulan",
+  "tahun",
+  "orang",
+  "kunjungan",
+  "meter",
+];
+
 export function SearchableSelect({
   value,
   onChange,
@@ -658,6 +696,7 @@ export function SearchableSelect({
   dialogStyle,
   className,
   clearable,
+  allowCustom,
 }: {
   value?: string;
   onChange: (v: string) => void;
@@ -670,14 +709,28 @@ export function SearchableSelect({
   dialogStyle?: any;
   className?: string;
   clearable?: boolean;
+  allowCustom?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState("");
-  const list = (options || []).filter((o) => typeof o === "string" && o.toLowerCase().includes(q.toLowerCase()));
-  const hasExactMatch = Boolean(value && (options || []).some((o) => typeof o === "string" && o === value));
+  const allOptions = React.useMemo(() => {
+    const base = (options || []).filter((o) => typeof o === "string");
+    if (allowCustom && value && value.trim() && !base.some((o) => o.toLowerCase() === value.trim().toLowerCase())) {
+      return [value.trim(), ...base];
+    }
+    return base;
+  }, [options, allowCustom, value]);
+  const trimmedQ = q.trim();
+  const list = allOptions.filter((o) => o.toLowerCase().includes(trimmedQ.toLowerCase()));
+  const canUseCustom = Boolean(
+    allowCustom &&
+      trimmedQ &&
+      !allOptions.some((o) => o.toLowerCase() === trimmedQ.toLowerCase()),
+  );
+  const hasExactMatch = Boolean(value && allOptions.some((o) => o === value));
   const selectedOption = hasExactMatch
     ? value
-    : (options || []).find((o) => typeof o === "string" && Boolean(value && value !== "-" && (o.startsWith(`${value} -`) || o.startsWith(`${value} ·`) || o.startsWith(`${value} (`))));
+    : allOptions.find((o) => Boolean(value && value !== "-" && (o.startsWith(`${value} -`) || o.startsWith(`${value} ·`) || o.startsWith(`${value} (`))));
   const displayLabel = selectedOption || value;
   return (
     <>
@@ -739,12 +792,32 @@ export function SearchableSelect({
             <Input
               value={q}
               onChangeText={setQ}
-              placeholder="Cari..."
+              placeholder={allowCustom ? "Cari atau ketik satuan baru..." : "Cari..."}
               autoFocus
+              onSubmitEditing={() => {
+                if (canUseCustom) {
+                  onChange(trimmedQ);
+                  setOpen(false);
+                }
+              }}
               className="h-9 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 focus-visible:border-transparent outline-none ring-0 web:focus-visible:ring-0 web:focus-visible:outline-none"
             />
           </View>
           <ScrollView style={{ maxHeight: 320 }}>
+            {canUseCustom ? (
+              <Pressable
+                onPress={() => {
+                  onChange(trimmedQ);
+                  setOpen(false);
+                }}
+                className="flex-row items-center gap-2 px-3 py-2.5 rounded-lg bg-primary/10 border border-primary/30 active:bg-primary/20 mb-1"
+              >
+                <Plus size={15} color={colors.primary} />
+                <Text className="text-sm font-semibold text-primary">
+                  Pakai &quot;{trimmedQ}&quot;
+                </Text>
+              </Pressable>
+            ) : null}
             {list.map((o, idx) => {
               const str = String(o ?? "");
               const isSelected = Boolean(selectedOption && str === selectedOption);
@@ -759,7 +832,7 @@ export function SearchableSelect({
                 </Pressable>
               );
             })}
-            {list.length === 0 ? <Text className="text-muted-foreground px-3 py-4 text-sm">Tidak ditemukan.</Text> : null}
+            {list.length === 0 && !canUseCustom ? <Text className="text-muted-foreground px-3 py-4 text-sm">Tidak ditemukan.</Text> : null}
           </ScrollView>
         </DialogContent>
       </Dialog>

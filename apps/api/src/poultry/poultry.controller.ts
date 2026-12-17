@@ -27,6 +27,7 @@ import {
   CreateLpDepletionEventDto,
   CreateLpSalesOrderDto,
   CreateLpWarehouseSortingDto,
+  ManualAmortizeLpBatchDto,
   UpdateLpBatchScheduleDto,
 } from "./dto.js";
 
@@ -91,6 +92,16 @@ export class PoultryController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.batchesService.recordDepletionEvent(id, dto, user);
+  }
+
+  @Post("batches/:id/amortize")
+  @Require("poultryBatches", "U")
+  recordManualAmortization(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: ManualAmortizeLpBatchDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.batchesService.recordManualAmortization(id, dto, user);
   }
 
   @Post("batches/:id/close-afkir")
