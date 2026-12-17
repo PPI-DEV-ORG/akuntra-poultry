@@ -14,7 +14,7 @@ type Person = { id: string; name: string };
 
 // ─────────────── Pengirim: karyawan / ojol / ekspedisi ───────────────
 
-export type SenderMode = "KARYAWAN" | "OJOL" | "EKSPEDISI";
+export type SenderMode = "NONE" | "KARYAWAN" | "OJOL" | "EKSPEDISI";
 export type SenderValue = {
   mode: SenderMode;
   /** Karyawan pengirim (mode KARYAWAN). */
@@ -31,13 +31,22 @@ export const OJOL_PROVIDERS = ["GoSend", "GrabExpress", "Maxim", "Lalamove", "Sh
 export const EXPEDITION_SUGGESTIONS = ["JNE", "J&T", "SiCepat", "Deliveree", "Lalamove", "Indah Cargo"];
 const isOjol = (provider: string) => OJOL_PROVIDERS.some((p) => p.toLowerCase() === provider.trim().toLowerCase()) || /gojek|gosend|grab|maxim/i.test(provider);
 
-/** senderName tersimpan sebagai "Layanan · Nama driver". */
-export function parseSender(row: Row | null, me?: { id: string | number; name?: string } | null): SenderValue {
+/** senderName tersimpan sebagai "Layanan · Nama driver". Default kosong (opsional → 2 pihak di PDF). */
+export function parseSender(row: Row | null, _me?: { id: string | number; name?: string } | null): SenderValue {
   const ex = row ?? ({} as Row);
-  if (ex.pengirimId || !ex.pengirimEkspedisi) {
+  if (!row || (!ex.pengirimId && !ex.pengirimEkspedisi)) {
+    return {
+      mode: "NONE",
+      sender: null,
+      provider: "",
+      driver: "",
+      vehicleNo: "",
+    };
+  }
+  if (ex.pengirimId) {
     return {
       mode: "KARYAWAN",
-      sender: ex.pengirimId ? { id: String(ex.pengirimId), name: String(ex.pengirim || "-") } : me ? { id: String(me.id), name: String(me.name || "Saya") } : null,
+      sender: { id: String(ex.pengirimId), name: String(ex.pengirim || "-") },
       provider: "",
       driver: "",
       vehicleNo: ex.kendaraan ?? "",
@@ -49,6 +58,13 @@ export function parseSender(row: Row | null, me?: { id: string | number; name?: 
 }
 
 export function senderPayload(v: SenderValue) {
+  if (v.mode === "NONE") {
+    return {
+      senderId: null,
+      senderName: "",
+      vehicleNo: "",
+    };
+  }
   const external = v.mode !== "KARYAWAN";
   return {
     senderId: !external && v.sender ? Number(v.sender.id) : null,
@@ -58,6 +74,7 @@ export function senderPayload(v: SenderValue) {
 }
 
 export function validateSender(v: SenderValue): string | null {
+  if (v.mode === "NONE") return null;
   if (v.mode === "KARYAWAN" && !v.sender) return "Pilih karyawan yang mengirim barang";
   if (v.mode === "OJOL" && !v.provider.trim()) return "Pilih layanan ojol (GoSend, GrabExpress, dll.)";
   if (v.mode === "EKSPEDISI" && !v.provider.trim()) return "Isi nama ekspedisi";
@@ -81,12 +98,17 @@ export function SenderFields({ value, onChange }: { value: SenderValue; onChange
   return (
     <View className="gap-2">
       <View className="flex-row flex-wrap gap-1.5">
+        <Chip active={value.mode === "NONE"} label="Tanpa pengirim" onPress={() => onChange({ mode: "NONE", sender: null, provider: "", driver: "", vehicleNo: "" })} />
         <Chip active={value.mode === "KARYAWAN"} label="Karyawan kita" onPress={() => set("mode", "KARYAWAN")} />
         <Chip active={value.mode === "OJOL"} label="Ojol (Gojek / Grab)" onPress={() => onChange({ ...value, mode: "OJOL", provider: isOjol(value.provider) ? value.provider : "" })} />
         <Chip active={value.mode === "EKSPEDISI"} label="Ekspedisi" onPress={() => onChange({ ...value, mode: "EKSPEDISI", provider: isOjol(value.provider) ? "" : value.provider })} />
       </View>
 
-      {value.mode === "KARYAWAN" ? (
+      {value.mode === "NONE" ? (
+        <Text className="text-[11px] text-muted-foreground">
+          Opsional — bila dikosongkan, PDF surat jalan hanya mencetak 2 kolom tanda tangan (Gudang & Penerima).
+        </Text>
+      ) : value.mode === "KARYAWAN" ? (
         <View className="flex-row flex-wrap gap-2">
           <View className="flex-1 min-w-[180px]">
             <UserSelect value={value.sender?.name} userId={value.sender?.id} onChange={(u) => set("sender", toPerson(u))} placeholder="Pilih karyawan pengirim..." allowClear={false} />
@@ -230,9 +252,9 @@ export function DeliverySignersForm({
           </View>
         </View>
 
-        {/* 2. Pengirim */}
+        {/* 2. Pengirim (opsional) */}
         <View className="gap-2">
-          <Text className="text-sm font-semibold text-foreground">2. Dikirim oleh</Text>
+          <Text className="text-sm font-semibold text-foreground">2. Dikirim oleh (opsional)</Text>
           <SenderFields value={value.sender} onChange={(s) => set("sender", s)} />
         </View>
 

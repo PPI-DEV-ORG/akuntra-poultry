@@ -96,6 +96,7 @@ function defaultSignaturesFor(
   companyName: string,
   partyLeft?: DocumentPartyPayload,
   partyRight?: DocumentPartyPayload,
+  driver?: string,
 ): DocumentSignaturePayload[] {
   switch (t) {
     case "serah-terima":
@@ -104,12 +105,14 @@ function defaultSignaturesFor(
         { heading: "PIHAK KEDUA", subtitle: "Yang Menerima", name: partyRight?.pic || "", title: partyRight?.title || "", company: partyRight?.company || "" },
         { heading: "Mengetahui", subtitle: "", name: "", title: "", company: companyName },
       ];
-    case "surat-jalan":
+    case "surat-jalan": {
+      const cleanDriver = driver?.trim() || "";
       return [
-        { heading: "Pengirim", subtitle: "", name: "", title: "", company: companyName },
-        { heading: "Pengemudi", subtitle: "", name: "", title: "", company: "" },
-        { heading: "Penerima", subtitle: "Stempel dan tanggal terima", name: partyLeft?.pic || "", title: "", company: partyLeft?.company || "" },
+        { heading: "Dikeluarkan oleh", subtitle: "Gudang", name: "", title: "", company: companyName },
+        ...(cleanDriver ? [{ heading: "Dikirim oleh", subtitle: "", name: cleanDriver, title: "", company: "" }] : []),
+        { heading: "Diterima oleh", subtitle: "Stempel dan tanggal terima", name: partyLeft?.pic || "", title: "", company: partyLeft?.company || "" },
       ];
+    }
     case "penawaran":
       return [{ heading: "Hormat kami", subtitle: "", name: "", title: "Sales", company: companyName }];
     case "invoice":
@@ -217,7 +220,7 @@ export function DocumentGeneratorModal({
         signatures:
           base.signatures && base.signatures.length > 0
             ? base.signatures
-            : defaultSignaturesFor(base.docType, compName, base.partyLeft, base.partyRight),
+            : defaultSignaturesFor(base.docType, compName, base.partyLeft, base.partyRight, base.driver),
       };
     },
     [companyProfile, compName],

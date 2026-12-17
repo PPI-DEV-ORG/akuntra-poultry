@@ -47,12 +47,14 @@ function defaultExcelSignatures(dto: GenerateDocumentDto, companyName: string): 
         { heading: "PIHAK KEDUA", subtitle: "Yang Menerima", company: dto.partyRight?.company || "" },
         { heading: "Mengetahui", company: companyName },
       ];
-    case "surat-jalan":
+    case "surat-jalan": {
+      const driver = dto.driver?.trim() || "";
       return [
-        { heading: "Pengirim", company: companyName },
-        { heading: "Pengemudi", subtitle: dto.driver || "" },
-        { heading: "Penerima", subtitle: "Stempel & tanggal terima" },
+        { heading: "Dikeluarkan oleh", subtitle: "Gudang", company: companyName },
+        ...(driver ? [{ heading: "Dikirim oleh", subtitle: driver }] : []),
+        { heading: "Diterima oleh", subtitle: "Stempel & tanggal terima" },
       ];
+    }
     case "penawaran":
       return [{ heading: "Hormat kami", title: "Sales", company: companyName }];
     case "invoice":
@@ -215,6 +217,9 @@ export async function buildUnifiedDocumentExcel(
       [`${dto.refPoLabel?.trim() || "Ref. SO"}: ${dto.refPoNumber || "-"}`],
     );
   } else if (dto.docType === "surat-jalan") {
+    const shippingMeta = [`${dto.refPoLabel?.trim() || "Ref. SO"}: ${dto.refPoNumber || "-"}`];
+    if (dto.vehicle?.trim()) shippingMeta.push(`Kendaraan / No. polisi: ${dto.vehicle}`);
+    if (dto.driver?.trim()) shippingMeta.push(`Pengemudi/Kurir: ${dto.driver}`);
     addTwoColBox(
       "Dikirim kepada",
       [
@@ -223,11 +228,7 @@ export async function buildUnifiedDocumentExcel(
         `Telp/PIC: ${[dto.partyLeft?.pic, dto.partyLeft?.phone].filter(Boolean).join(" / ") || "-"}`,
       ],
       "Pengiriman",
-      [
-        `${dto.refPoLabel?.trim() || "Ref. SO"}: ${dto.refPoNumber || "-"}`,
-        `Kendaraan / No. polisi: ${dto.vehicle || "-"}`,
-        `Pengemudi/Kurir: ${dto.driver || "-"}`,
-      ],
+      shippingMeta,
     );
   } else if (dto.docType === "penawaran") {
     if (dto.validUntil?.trim()) addMetaRow("Berlaku hingga", dto.validUntil);
