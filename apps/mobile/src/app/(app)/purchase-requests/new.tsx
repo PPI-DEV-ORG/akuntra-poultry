@@ -28,6 +28,7 @@ import { FlowTracker } from "@/components/akuntra/flow-tracker";
 import { evaluatePurchase, purchaseKind } from "@/lib/purchase-flow";
 import {
   SearchableSelect,
+  PRODUCT_UNITS,
   MultiSelect,
   QuickAddSupplierDialog,
   DatePicker,
@@ -636,9 +637,10 @@ export default function NewPurchaseRequestScreen() {
                       <FormField label="Satuan">
                         <SearchableSelect
                           value={newCustomUnit}
-                          options={["unit", "pcs", "roll", "meter", "box", "pack", "set", "lot"]}
+                          options={PRODUCT_UNITS}
                           onChange={setNewCustomUnit}
                           placeholder="unit"
+                          allowCustom
                         />
                       </FormField>
                     </View>

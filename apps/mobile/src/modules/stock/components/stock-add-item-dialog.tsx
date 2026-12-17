@@ -6,7 +6,7 @@ import { Text } from "@/components/ui/text";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { FormField } from "@/components/akuntra/basics";
-import { SearchableSelect } from "@/components/akuntra/dialogs";
+import { SearchableSelect, PRODUCT_UNITS, SERVICE_UNITS } from "@/components/akuntra/dialogs";
 import {
   analyzeSerialInput,
   dedupeSerialText,
@@ -248,7 +248,8 @@ export function StockAddItemDialog({
                 <SearchableSelect
                   value={newItemUnit}
                   onChange={setNewItemUnit}
-                  options={newItemKind === "JASA" ? ["lot", "titik", "unit", "paket", "hari"] : ["unit", "pcs", "roll", "box", "pack", "set"]}
+                  options={newItemKind === "JASA" ? SERVICE_UNITS : PRODUCT_UNITS}
+                  allowCustom
                 />
               </FormField>
             </View>
