@@ -13,6 +13,7 @@ import {
   calcDailyAmortApplied,
   calcMovingAvgInbound,
   calcWarehouseSortingHpp,
+  normalizePoultryUnitSettings,
   parseBusinessDate,
   round2,
   round4,
@@ -173,7 +174,20 @@ export class PoultrySortingService {
     const warehouseId = dto.warehouseId ?? batch.warehouseId;
     const sortingDateIso = dto.sortingDate ?? toIsoDate(dailyLog.logDate);
     const sortingDate = parseBusinessDate(sortingDateIso);
-    const kgPerIkat = dto.kgPerIkat && dto.kgPerIkat > 0 ? dto.kgPerIkat : 15;
+    let defaultKgPerIkat = 15;
+    if (!dto.kgPerIkat || dto.kgPerIkat <= 0) {
+      const unitSettingRow = await this.prisma.main.systemSetting?.findUnique({
+        where: { key: "poultry.unitSettings" },
+      });
+      if (unitSettingRow?.value) {
+        try {
+          defaultKgPerIkat = normalizePoultryUnitSettings(JSON.parse(unitSettingRow.value)).kgPerIkat;
+        } catch {
+          defaultKgPerIkat = 15;
+        }
+      }
+    }
+    const kgPerIkat = dto.kgPerIkat && dto.kgPerIkat > 0 ? dto.kgPerIkat : defaultKgPerIkat;
     const accMap = await this.mappingService.getAll();
 
     const result = await this.prisma.main.$transaction(async (tx) => {

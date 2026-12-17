@@ -38,13 +38,15 @@ import {
 } from "./poultry-ui";
 import {
   addDaysIsoClient,
-  EGGS_PER_IKAT,
+  DEFAULT_POULTRY_UNIT_SETTINGS,
   formatEggIkatKg,
   formatEggStockUnits,
   formatThousands,
+  normalizeUnitSettings,
   num,
   numMoney,
   todayWibIsoClient,
+  type PoultryUnitSettings,
 } from "./poultry-utils";
 import type { LpDeliveryNote, LpInventorySnapshot, LpSalesOrder } from "./types";
 
@@ -100,6 +102,9 @@ export function PoultrySalesScreen() {
   const [customers, setCustomers] = React.useState<{ id: number; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<{ id: number; name: string }[]>([]);
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
+  const [unitSettings, setUnitSettings] = React.useState<PoultryUnitSettings>(
+    DEFAULT_POULTRY_UNIT_SETTINGS,
+  );
 
   const [poOpen, setPoOpen] = React.useState(false);
   const [poStep, setPoStep] = React.useState(0);
@@ -129,16 +134,18 @@ export function PoultrySalesScreen() {
 
   const loadAll = React.useCallback(async () => {
     try {
-      const [poRes, dnRes, custRes, whRes, invRes] = await Promise.all([
+      const [poRes, dnRes, custRes, whRes, invRes, unitRes] = await Promise.all([
         poultryApi.listSalesOrders(),
         poultryApi.listDeliveryNotes(),
         api<any>("GET", "/customers?limit=100").catch(() => []),
         api<any>("GET", "/warehouses").catch(() => []),
         poultryApi.getInventory().catch(() => null),
+        poultryApi.getUnitSettings().catch(() => null),
       ]);
       setOrders(Array.isArray(poRes) ? poRes : []);
       setDeliveries(Array.isArray(dnRes) ? dnRes : []);
       setInventory(invRes);
+      if (unitRes) setUnitSettings(normalizeUnitSettings(unitRes));
       const cList = Array.isArray(custRes) ? custRes : custRes?.items ?? [];
       setCustomers(cList);
       if (!customerId && cList.length > 0) setCustomerId(String(cList[0].id));
@@ -190,8 +197,8 @@ export function PoultrySalesScreen() {
     setPoStep(1);
   };
 
-  const poAIkat = poUnit === "BUTIR" ? num(contractedA) / EGGS_PER_IKAT : num(contractedA);
-  const poBIkat = poUnit === "BUTIR" ? num(contractedB) / EGGS_PER_IKAT : num(contractedB);
+  const poAIkat = poUnit === "BUTIR" ? num(contractedA) / unitSettings.eggsPerIkat : num(contractedA);
+  const poBIkat = poUnit === "BUTIR" ? num(contractedB) / unitSettings.eggsPerIkat : num(contractedB);
 
   const handleCreatePo = async () => {
     if (!customerId) {
@@ -227,7 +234,7 @@ export function PoultrySalesScreen() {
     }
   };
 
-  const sjIkatEff = sjUnit === "BUTIR" ? num(sjQtyIkat) / EGGS_PER_IKAT : num(sjQtyIkat);
+  const sjIkatEff = sjUnit === "BUTIR" ? num(sjQtyIkat) / unitSettings.eggsPerIkat : num(sjQtyIkat);
 
   const handleSjNext = () => {
     if (!sjWarehouseId) {
@@ -325,14 +332,14 @@ export function PoultrySalesScreen() {
         <KpiCard
           label="Stok Telur Grade A (Inventory)"
           value={formatEggIkatKg(totalEggAIkat, totalEggAKg)}
-          hint={`~${fmtNum(formatEggStockUnits(totalEggAIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(totalEggAIkat).butir)} Butir`}
+          hint={`~${fmtNum(formatEggStockUnits(totalEggAIkat, unitSettings).trays)} Tray / ${fmtNum(formatEggStockUnits(totalEggAIkat, unitSettings).butir)} Butir`}
           icon={Package}
           tone="success"
         />
         <KpiCard
           label="Stok Telur Grade B (Inventory)"
           value={formatEggIkatKg(totalEggBIkat, totalEggBKg)}
-          hint={`~${fmtNum(formatEggStockUnits(totalEggBIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(totalEggBIkat).butir)} Butir`}
+          hint={`~${fmtNum(formatEggStockUnits(totalEggBIkat, unitSettings).trays)} Tray / ${fmtNum(formatEggStockUnits(totalEggBIkat, unitSettings).butir)} Butir`}
           icon={Package}
           tone="info"
         />

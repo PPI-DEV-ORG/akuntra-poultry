@@ -13,6 +13,7 @@ import type { RequestUser } from "../common/decorators/current-user.decorator.js
 import {
   addCalendarDaysIso,
   diffCalendarDays,
+  normalizePoultryUnitSettings,
   parseBusinessDate,
   round2,
   round4,
@@ -271,7 +272,20 @@ export class PoultrySalesService {
       );
     }
 
-    const kgPerIkat = dto.kgPerIkat && dto.kgPerIkat > 0 ? dto.kgPerIkat : 15;
+    let defaultKgPerIkat = 15;
+    if (!dto.kgPerIkat || dto.kgPerIkat <= 0) {
+      const unitSettingRow = await this.prisma.main.systemSetting?.findUnique({
+        where: { key: "poultry.unitSettings" },
+      });
+      if (unitSettingRow?.value) {
+        try {
+          defaultKgPerIkat = normalizePoultryUnitSettings(JSON.parse(unitSettingRow.value)).kgPerIkat;
+        } catch {
+          defaultKgPerIkat = 15;
+        }
+      }
+    }
+    const kgPerIkat = dto.kgPerIkat && dto.kgPerIkat > 0 ? dto.kgPerIkat : defaultKgPerIkat;
     const isGradeA = dto.gradeType === "GRADE_A";
     const contractedIkat = isGradeA ? Number(po.contractedGradeAIkat) : Number(po.contractedGradeBIkat);
     const deliveredIkat = isGradeA ? Number(po.deliveredGradeAIkat) : Number(po.deliveredGradeBIkat);

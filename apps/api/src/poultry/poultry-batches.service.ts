@@ -18,6 +18,7 @@ import {
   calcDepletionRebalance,
   calcMovingAvgInbound,
   calcRemainingProductiveDays,
+  normalizePoultryUnitSettings,
   parseBusinessDate,
   round2,
   round4,
@@ -796,5 +797,52 @@ export class PoultryBatchesService {
     });
 
     return result;
+  }
+
+  async getUnitSettings() {
+    const row = await this.prisma.main.systemSetting?.findUnique({
+      where: { key: "poultry.unitSettings" },
+    });
+    if (!row?.value) return normalizePoultryUnitSettings();
+    try {
+      return normalizePoultryUnitSettings(JSON.parse(row.value));
+    } catch {
+      return normalizePoultryUnitSettings();
+    }
+  }
+
+  async updateUnitSettings(
+    body: { eggsPerTray?: number; traysPerIkat?: number; kgPerIkat?: number },
+    user: RequestUser,
+  ) {
+    const next = normalizePoultryUnitSettings(body);
+    await this.prisma.main.systemSetting.upsert({
+      where: { key: "poultry.unitSettings" },
+      create: {
+        key: "poultry.unitSettings",
+        value: JSON.stringify({
+          eggsPerTray: next.eggsPerTray,
+          traysPerIkat: next.traysPerIkat,
+          kgPerIkat: next.kgPerIkat,
+        }),
+        updatedById: user.id,
+      },
+      update: {
+        value: JSON.stringify({
+          eggsPerTray: next.eggsPerTray,
+          traysPerIkat: next.traysPerIkat,
+          kgPerIkat: next.kgPerIkat,
+        }),
+        updatedById: user.id,
+      },
+    });
+    await this.auditService.log({
+      actor: user,
+      action: "UPDATE",
+      entityType: "poultry-unit-settings",
+      entityId: 0,
+      detail: `Ubah standar satuan telur: ${next.eggsPerTray} butir/tray, ${next.traysPerIkat} tray/ikat, ${next.kgPerIkat} Kg/ikat`,
+    });
+    return next;
   }
 }

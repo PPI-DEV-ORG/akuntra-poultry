@@ -34,7 +34,15 @@ import {
   WizardFooterNav,
   type WizardStepDef,
 } from "./poultry-ui";
-import { formatEggIkatKg, formatEggStockUnits, formatSessionLabel, num } from "./poultry-utils";
+import {
+  DEFAULT_POULTRY_UNIT_SETTINGS,
+  formatEggIkatKg,
+  formatEggStockUnits,
+  formatSessionLabel,
+  normalizeUnitSettings,
+  num,
+  type PoultryUnitSettings,
+} from "./poultry-utils";
 import type { LpDailyFarmLog, LpInventorySnapshot, LpWarehouseSorting } from "./types";
 
 const SORTING_STEPS: WizardStepDef[] = [
@@ -73,6 +81,9 @@ export function PoultrySortingScreen() {
     return sortings.filter((s) => String(s.sortingDate).slice(0, 10) === sortDateFilter);
   }, [sortDateFilter, sortings]);
 
+  const [unitSettings, setUnitSettings] = React.useState<PoultryUnitSettings>(
+    DEFAULT_POULTRY_UNIT_SETTINGS,
+  );
   const [kgPerIkat, setKgPerIkat] = React.useState("15");
   const [estEggsPerIkat, setEstEggsPerIkat] = React.useState("240");
   const [gradeAIkat, setGradeAIkat] = React.useState("0");
@@ -83,11 +94,18 @@ export function PoultrySortingScreen() {
 
   const loadAll = React.useCallback(async () => {
     try {
-      const [logRes, sortRes, invRes] = await Promise.all([
+      const [logRes, sortRes, invRes, unitRes] = await Promise.all([
         poultryApi.listDailyLogs({ status: "SUBMITTED" }),
         poultryApi.listSortings(),
         poultryApi.getInventory(),
+        poultryApi.getUnitSettings().catch(() => null),
       ]);
+      if (unitRes) {
+        const norm = normalizeUnitSettings(unitRes);
+        setUnitSettings(norm);
+        setKgPerIkat((prev) => (prev === "15" ? String(norm.kgPerIkat) : prev));
+        setEstEggsPerIkat((prev) => (prev === "240" ? String(norm.eggsPerIkat) : prev));
+      }
       const pList = Array.isArray(logRes) ? logRes : [];
       setPendingLogs(pList);
       setSortings(Array.isArray(sortRes) ? sortRes : []);
@@ -191,7 +209,7 @@ export function PoultrySortingScreen() {
         <KpiCard
           label="Stok Telur Grade A"
           value={formatEggIkatKg(Number(eggA?.qtyIkat ?? 0), Number(eggA?.qtyKg ?? 0))}
-          hint={`~${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0)).butir)} Btr${
+          hint={`~${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0), unitSettings).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggA?.qtyIkat ?? 0), unitSettings).butir)} Btr${
             canSeePrice && eggA?.movingAvgHppPerKg
               ? ` • Modal ${rupiah(eggA.movingAvgHppPerKg)}/Kg`
               : ""
@@ -202,7 +220,7 @@ export function PoultrySortingScreen() {
         <KpiCard
           label="Stok Telur Grade B"
           value={formatEggIkatKg(Number(eggB?.qtyIkat ?? 0), Number(eggB?.qtyKg ?? 0))}
-          hint={`~${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0)).butir)} Btr${
+          hint={`~${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0), unitSettings).trays)} Tray / ${fmtNum(formatEggStockUnits(Number(eggB?.qtyIkat ?? 0), unitSettings).butir)} Btr${
             canSeePrice && eggB?.movingAvgHppPerKg
               ? ` • Modal ${rupiah(eggB.movingAvgHppPerKg)}/Kg`
               : ""
@@ -213,7 +231,7 @@ export function PoultrySortingScreen() {
         <KpiCard
           label="Telur Pecah / Retak"
           value={`${fmtNum(inventory?.summary?.totalBrokenEggs ?? 0)} Butir`}
-          hint={`~${fmtNum(Math.floor(Number(inventory?.summary?.totalBrokenEggs ?? 0) / 30))} Tray · Dari batch aktif`}
+          hint={`~${fmtNum(Math.floor(Number(inventory?.summary?.totalBrokenEggs ?? 0) / unitSettings.eggsPerTray))} Tray · Dari batch aktif`}
           icon={AlertTriangle}
           tone="warning"
         />

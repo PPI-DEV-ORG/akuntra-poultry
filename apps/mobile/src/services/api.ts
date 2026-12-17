@@ -1269,6 +1269,19 @@ export const poultryApi = {
   getAccountMappings: () => api<Record<string, string>>("GET", "/accounting/mappings"),
   setAccountMapping: (key: string, accountCode: string) =>
     api<any>("POST", "/accounting/mappings", { key, accountCode }),
+
+  // Standar Konversi Satuan Telur (Butir / Tray / Ikat / Kg)
+  getUnitSettings: () =>
+    api<{ eggsPerTray: number; traysPerIkat: number; kgPerIkat: number; eggsPerIkat: number; kgPerTray: number }>(
+      "GET",
+      "/poultry/unit-settings",
+    ),
+  updateUnitSettings: (body: { eggsPerTray: number; traysPerIkat: number; kgPerIkat: number }) =>
+    api<{ eggsPerTray: number; traysPerIkat: number; kgPerIkat: number; eggsPerIkat: number; kgPerTray: number }>(
+      "PATCH",
+      "/poultry/unit-settings",
+      body,
+    ),
 };
 
 

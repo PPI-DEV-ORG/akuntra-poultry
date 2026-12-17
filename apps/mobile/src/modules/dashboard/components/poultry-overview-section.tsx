@@ -24,10 +24,13 @@ import { number as fmtNum, rupiah, tanggal } from "@/lib/format";
 import { poultryApi } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import {
+  DEFAULT_POULTRY_UNIT_SETTINGS,
   formatEggIkatKg,
   formatEggStockUnits,
   formatPhaseLabel,
   formatSessionLabel,
+  normalizeUnitSettings,
+  type PoultryUnitSettings,
 } from "@/modules/poultry/poultry-utils";
 import type {
   LpBatch,
@@ -57,6 +60,9 @@ export function PoultryOverviewSection({
   const [batches, setBatches] = React.useState<LpBatch[]>([]);
   const [logs, setLogs] = React.useState<LpDailyFarmLog[]>([]);
   const [inventory, setInventory] = React.useState<LpInventorySnapshot | null>(null);
+  const [unitSettings, setUnitSettings] = React.useState<PoultryUnitSettings>(
+    DEFAULT_POULTRY_UNIT_SETTINGS,
+  );
   const [loading, setLoading] = React.useState(true);
 
   React.useEffect(() => {
@@ -66,12 +72,14 @@ export function PoultryOverviewSection({
         poultryApi.listBatches().catch(() => []),
         poultryApi.listDailyLogs().catch(() => []),
         poultryApi.getInventory().catch(() => null),
+        poultryApi.getUnitSettings().catch(() => null),
       ])
-        .then(([bRes, lRes, invRes]) => {
+        .then(([bRes, lRes, invRes, unitRes]) => {
           if (!alive) return;
           setBatches(Array.isArray(bRes) ? bRes : []);
           setLogs(Array.isArray(lRes) ? lRes : []);
           setInventory(invRes);
+          if (unitRes) setUnitSettings(normalizeUnitSettings(unitRes));
         })
         .finally(() => {
           if (alive) setLoading(false);
@@ -152,7 +160,7 @@ export function PoultryOverviewSection({
             <KpiCard
               label="Stok Telur Grade A"
               value={formatEggIkatKg(eggAIkat, eggAKg)}
-              hint={`~${fmtNum(formatEggStockUnits(eggAIkat).trays)} Tray (${fmtNum(formatEggStockUnits(eggAIkat).butir)} Btr)`}
+              hint={`~${fmtNum(formatEggStockUnits(eggAIkat, unitSettings).trays)} Tray (${fmtNum(formatEggStockUnits(eggAIkat, unitSettings).butir)} Btr)`}
               icon={Package}
               tone="success"
               onPress={() => router.push("/poultry/sorting" as any)}
@@ -160,7 +168,7 @@ export function PoultryOverviewSection({
             <KpiCard
               label="Stok Telur Grade B"
               value={formatEggIkatKg(eggBIkat, eggBKg)}
-              hint={`~${fmtNum(formatEggStockUnits(eggBIkat).trays)} Tray (${fmtNum(formatEggStockUnits(eggBIkat).butir)} Btr)`}
+              hint={`~${fmtNum(formatEggStockUnits(eggBIkat, unitSettings).trays)} Tray (${fmtNum(formatEggStockUnits(eggBIkat, unitSettings).butir)} Btr)`}
               icon={Package}
               tone="info"
               onPress={() => router.push("/poultry/sorting" as any)}
@@ -168,7 +176,7 @@ export function PoultryOverviewSection({
             <KpiCard
               label="Telur Pecah / Retak"
               value={`${fmtNum(totalBrokenEggs)} Butir`}
-              hint={`~${fmtNum(Math.floor(totalBrokenEggs / 30))} Tray · Dari batch aktif`}
+              hint={`~${fmtNum(Math.floor(totalBrokenEggs / unitSettings.eggsPerTray))} Tray · Dari batch aktif`}
               icon={AlertTriangle}
               tone="warning"
               onPress={() => router.push("/poultry/daily-logs" as any)}

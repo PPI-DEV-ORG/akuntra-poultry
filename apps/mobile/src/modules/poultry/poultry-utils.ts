@@ -85,15 +85,50 @@ export function numMoney(v: string | number | undefined | null): number {
   return digits ? Number(digits) : 0;
 }
 
+export interface PoultryUnitSettings {
+  eggsPerTray: number;
+  traysPerIkat: number;
+  kgPerIkat: number;
+  eggsPerIkat: number;
+  kgPerTray: number;
+}
+
 export const EGGS_PER_TRAY = 30;
 export const TRAYS_PER_IKAT = 8;
 export const EGGS_PER_IKAT = EGGS_PER_TRAY * TRAYS_PER_IKAT; // 240 butir/ikat (15 Kg)
 
-export function formatEggStockUnits(qtyIkat: number): { trays: number; butir: number } {
-  const safe = Math.max(0, Number(qtyIkat) || 0);
+export const DEFAULT_POULTRY_UNIT_SETTINGS: PoultryUnitSettings = {
+  eggsPerTray: EGGS_PER_TRAY,
+  traysPerIkat: TRAYS_PER_IKAT,
+  kgPerIkat: 15,
+  eggsPerIkat: EGGS_PER_IKAT,
+  kgPerTray: 15 / TRAYS_PER_IKAT,
+};
+
+export function normalizeUnitSettings(
+  raw?: Partial<PoultryUnitSettings> | null,
+): PoultryUnitSettings {
+  const eggsPerTray = Math.max(1, Math.round(Number(raw?.eggsPerTray) || EGGS_PER_TRAY));
+  const traysPerIkat = Math.max(1, Math.round(Number(raw?.traysPerIkat) || TRAYS_PER_IKAT));
+  const kgPerIkat = Math.max(0.1, Number(raw?.kgPerIkat) || 15);
   return {
-    trays: Math.round(safe * TRAYS_PER_IKAT),
-    butir: Math.round(safe * EGGS_PER_IKAT),
+    eggsPerTray,
+    traysPerIkat,
+    kgPerIkat,
+    eggsPerIkat: eggsPerTray * traysPerIkat,
+    kgPerTray: kgPerIkat / traysPerIkat,
+  };
+}
+
+export function formatEggStockUnits(
+  qtyIkat: number,
+  unitSettings?: Partial<PoultryUnitSettings> | null,
+): { trays: number; butir: number } {
+  const safe = Math.max(0, Number(qtyIkat) || 0);
+  const cfg = normalizeUnitSettings(unitSettings);
+  return {
+    trays: Math.round(safe * cfg.traysPerIkat),
+    butir: Math.round(safe * cfg.eggsPerIkat),
   };
 }
 

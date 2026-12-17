@@ -5,6 +5,35 @@ const MS_PER_DAY = 86_400_000;
 
 export type CyclePhase = "GROWING" | "ADAPTATION" | "PEAK_PRODUCTIVE" | "POST_PEAK";
 
+export interface PoultryUnitSettings {
+  eggsPerTray: number;
+  traysPerIkat: number;
+  kgPerIkat: number;
+  eggsPerIkat: number;
+  kgPerTray: number;
+}
+
+export const DEFAULT_POULTRY_UNIT_SETTINGS: PoultryUnitSettings = {
+  eggsPerTray: 30,
+  traysPerIkat: 8,
+  kgPerIkat: 15,
+  eggsPerIkat: 240,
+  kgPerTray: 1.875,
+};
+
+export function normalizePoultryUnitSettings(raw?: Partial<PoultryUnitSettings> | null): PoultryUnitSettings {
+  const eggsPerTray = Math.max(1, Math.round(Number(raw?.eggsPerTray) || 30));
+  const traysPerIkat = Math.max(1, Math.round(Number(raw?.traysPerIkat) || 8));
+  const kgPerIkat = Math.max(0.1, round4(Number(raw?.kgPerIkat) || 15));
+  return {
+    eggsPerTray,
+    traysPerIkat,
+    kgPerIkat,
+    eggsPerIkat: eggsPerTray * traysPerIkat,
+    kgPerTray: round4(kgPerIkat / traysPerIkat),
+  };
+}
+
 export function round2(value: number): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return 0;
@@ -231,6 +260,7 @@ export function calcDailyFarmMetrics(input: {
   s2GoodEggs: number;
   s2BrokenEggs: number;
   s2FeedKg: number;
+  eggsPerTray?: number;
 }) {
   const livePopulationEnd = Math.max(
     0,
@@ -238,8 +268,9 @@ export function calcDailyFarmMetrics(input: {
   );
   const totalGoodEggs = input.s1GoodEggs + input.s2GoodEggs;
   const totalBrokenEggs = input.s1BrokenEggs + input.s2BrokenEggs;
-  const totalTrays = Math.floor(totalGoodEggs / 30);
-  const remainderEggs = totalGoodEggs % 30;
+  const perTray = Math.max(1, Math.round(input.eggsPerTray ?? 30));
+  const totalTrays = Math.floor(totalGoodEggs / perTray);
+  const remainderEggs = totalGoodEggs % perTray;
   const totalFeedKg = round4(input.s1FeedKg + input.s2FeedKg);
   const feedGramPerBird =
     input.livePopulationStart > 0

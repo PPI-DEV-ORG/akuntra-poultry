@@ -56,14 +56,17 @@ import {
   type WizardStepDef,
 } from "./poultry-ui";
 import {
+  DEFAULT_POULTRY_UNIT_SETTINGS,
   formatEggIkatKg,
   formatEggStockUnits,
   formatPhaseLabel,
   formatThousands,
+  normalizeUnitSettings,
   num,
   numMoney,
   previewBatchAmortization,
   todayWibIsoClient,
+  type PoultryUnitSettings,
 } from "./poultry-utils";
 import type { LpBatch, LpCoop, LpInventorySnapshot } from "./types";
 
@@ -147,6 +150,9 @@ export function PoultryDashboardScreen() {
   const [showAdvancedWeeks, setShowAdvancedWeeks] = React.useState(false);
   const [showOpeningFeed, setShowOpeningFeed] = React.useState(false);
   const [suppliers, setSuppliers] = React.useState<{ id: number; name: string }[]>([]);
+  const [unitSettings, setUnitSettings] = React.useState<PoultryUnitSettings>(
+    DEFAULT_POULTRY_UNIT_SETTINGS,
+  );
   const [supplierId, setSupplierId] = React.useState("");
   const [coopOpen, setCoopOpen] = React.useState(false);
   const [coaOpen, setCoaOpen] = React.useState(false);
@@ -197,14 +203,16 @@ export function PoultryDashboardScreen() {
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, cRes, invRes, whRes, prodRes, supRes] = await Promise.all([
+      const [bRes, cRes, invRes, whRes, prodRes, supRes, unitRes] = await Promise.all([
         poultryApi.listBatches(),
         poultryApi.listCoops(),
         poultryApi.getInventory().catch(() => null),
         api<any>("GET", "/warehouses").catch(() => []),
         api<any>("GET", "/products?limit=200").catch(() => ({ items: [] })),
         api<any>("GET", "/suppliers?limit=100").catch(() => ({ items: [] })),
+        poultryApi.getUnitSettings().catch(() => null),
       ]);
+      if (unitRes) setUnitSettings(normalizeUnitSettings(unitRes));
       setBatches(Array.isArray(bRes) ? bRes : []);
       setCoops(Array.isArray(cRes) ? cRes : []);
       setInventory(invRes);
@@ -581,21 +589,21 @@ export function PoultryDashboardScreen() {
           <KpiCard
             label="Stok Telur Grade A"
             value={formatEggIkatKg(eggAIkat, eggAKg)}
-            hint={`~${fmtNum(formatEggStockUnits(eggAIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(eggAIkat).butir)} Btr`}
+            hint={`~${fmtNum(formatEggStockUnits(eggAIkat, unitSettings).trays)} Tray / ${fmtNum(formatEggStockUnits(eggAIkat, unitSettings).butir)} Btr`}
             icon={Package}
             tone="success"
           />
           <KpiCard
             label="Stok Telur Grade B"
             value={formatEggIkatKg(eggBIkat, eggBKg)}
-            hint={`~${fmtNum(formatEggStockUnits(eggBIkat).trays)} Tray / ${fmtNum(formatEggStockUnits(eggBIkat).butir)} Btr`}
+            hint={`~${fmtNum(formatEggStockUnits(eggBIkat, unitSettings).trays)} Tray / ${fmtNum(formatEggStockUnits(eggBIkat, unitSettings).butir)} Btr`}
             icon={Package}
             tone="info"
           />
           <KpiCard
             label="Telur Pecah / Retak"
             value={`${fmtNum(inventory?.summary?.totalBrokenEggs ?? 0)} Butir`}
-            hint={`~${fmtNum(Math.floor(Number(inventory?.summary?.totalBrokenEggs ?? 0) / 30))} Tray · Dari batch aktif`}
+            hint={`~${fmtNum(Math.floor(Number(inventory?.summary?.totalBrokenEggs ?? 0) / unitSettings.eggsPerTray))} Tray · Dari batch aktif`}
             icon={AlertTriangle}
             tone="warning"
           />

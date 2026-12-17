@@ -212,6 +212,21 @@ export class PoultryController {
     return this.salesService.createDeliveryNote(dto, user);
   }
 
+  @Get("unit-settings")
+  @Require("poultryBatches", "L")
+  getUnitSettings() {
+    return this.batchesService.getUnitSettings();
+  }
+
+  @Patch("unit-settings")
+  @Require("poultryBatches", "U")
+  updateUnitSettings(
+    @Body() body: { eggsPerTray?: number; traysPerIkat?: number; kgPerIkat?: number },
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.batchesService.updateUnitSettings(body, user);
+  }
+
   // ─── Tahap 5: Analitik 1 Siklus & Export Excel ───
   @Get("batches/:id/analytics")
   @Require("poultryAnalytics", "L")

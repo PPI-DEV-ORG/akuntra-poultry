@@ -53,11 +53,14 @@ import {
 } from "./poultry-ui";
 import {
   DEFAULT_CARE_CHECKLIST,
+  DEFAULT_POULTRY_UNIT_SETTINGS,
   formatSessionLabel,
   formatThousands,
+  normalizeUnitSettings,
   num,
   numMoney,
   todayWibIsoClient,
+  type PoultryUnitSettings,
 } from "./poultry-utils";
 import type { CareChecklistItem, LpBatch, LpDailyFarmLog, LpInventorySnapshot } from "./types";
 
@@ -124,16 +127,23 @@ export function PoultryDailyLogScreen() {
   const [ovkNotes, setOvkNotes] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [feedRows, setFeedRows] = React.useState<FeedRowDraft[]>([]);
+  const [unitSettings, setUnitSettings] = React.useState<PoultryUnitSettings>(
+    DEFAULT_POULTRY_UNIT_SETTINGS,
+  );
   const [careChecklist, setCareChecklist] = React.useState<CareChecklistItem[]>(() =>
     DEFAULT_CARE_CHECKLIST.map((c) => ({ ...c })),
   );
 
   const loadData = React.useCallback(async () => {
     try {
-      const [bRes, qRes] = await Promise.all([
+      const [bRes, qRes, unitRes] = await Promise.all([
         poultryApi.listBatches(),
         getOfflineDailyLogQueue(),
+        poultryApi.getUnitSettings().catch(() => null),
       ]);
+      if (unitRes) {
+        setUnitSettings(normalizeUnitSettings(unitRes));
+      }
       const active = (Array.isArray(bRes) ? bRes : []).filter((b: LpBatch) => b.status === "ACTIVE");
       setBatches(active);
       setQueue(qRes);
@@ -264,8 +274,8 @@ export function PoultryDailyLogScreen() {
     sessionCode === "S1"
       ? Math.max(0, Math.round(num(s1BrokenEggs)))
       : Math.max(0, Math.round(num(s2BrokenEggs)));
-  const totalTrays = Math.floor(totalGoodEggs / 30);
-  const remainderEggs = totalGoodEggs % 30;
+  const totalTrays = Math.floor(totalGoodEggs / unitSettings.eggsPerTray);
+  const remainderEggs = totalGoodEggs % unitSettings.eggsPerTray;
   const hdpPct = livePop > 0 ? (totalGoodEggs / livePop) * 100 : 0;
 
   const totalFeedKg = React.useMemo(() => {

@@ -13,6 +13,7 @@ import type { RequestUser } from "../common/decorators/current-user.decorator.js
 import {
   calcCyclePhaseAndAgeWeeks,
   calcDailyFarmMetrics,
+  normalizePoultryUnitSettings,
   parseBusinessDate,
   round2,
   round4,
@@ -345,6 +346,18 @@ export class PoultryDailyLogsService {
       weekPeakEnd: batch.weekPeakEnd,
     });
 
+    const unitSettingRow = await this.prisma.main.systemSetting?.findUnique({
+      where: { key: "poultry.unitSettings" },
+    });
+    let eggsPerTray = 30;
+    if (unitSettingRow?.value) {
+      try {
+        eggsPerTray = normalizePoultryUnitSettings(JSON.parse(unitSettingRow.value)).eggsPerTray;
+      } catch {
+        eggsPerTray = 30;
+      }
+    }
+
     const metrics = calcDailyFarmMetrics({
       livePopulationStart,
       mortalityCount,
@@ -355,6 +368,7 @@ export class PoultryDailyLogsService {
       s2GoodEggs,
       s2BrokenEggs,
       s2FeedKg,
+      eggsPerTray,
     });
 
     const now = new Date();
