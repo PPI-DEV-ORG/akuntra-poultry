@@ -59,6 +59,36 @@ export class DeliveryController {
   @Require("delivery", "L")
   async pdf(@Param("id", ParseIntPipe) id: number): Promise<StreamableFile> {
     const [data, lh] = await Promise.all([this.service.toPdf(id), this.letterhead.resolve()]);
+    const hasSender = Boolean(data.sender && data.sender !== "-");
+    const warehouseLabel = data.warehouse
+      ? /^gudang/i.test(data.warehouse)
+        ? data.warehouse
+        : `Gudang ${data.warehouse}`
+      : "Gudang";
+    const signatures = [
+      {
+        heading: "Dikeluarkan oleh",
+        subtitle: warehouseLabel,
+        name: data.warehouseStaff || "",
+        company: lh.companyName,
+      },
+      ...(hasSender
+        ? [
+            {
+              heading: "Dikirim oleh",
+              subtitle: data.senderTitle || "Pengirim",
+              name: data.sender,
+            },
+          ]
+        : []),
+      {
+        heading: "Diterima oleh",
+        subtitle: "Stempel dan tanggal terima",
+        name: data.recipient && data.recipient !== "-" ? data.recipient : "",
+        title: data.recipientTitle || "",
+        company: data.destination && data.destination !== "-" ? data.destination : "",
+      },
+    ];
     const buffer = await buildUnifiedDocumentPdf(
       {
         docType: "surat-jalan",
@@ -67,8 +97,8 @@ export class DeliveryController {
         city: lh.city || "Bekasi",
         showSerialColumn: true,
         refPoNumber: data.reference !== "-" ? data.reference : "",
-        vehicle: data.vehicleNo !== "-" ? data.vehicleNo : "",
-        driver: data.sender !== "-" ? data.sender : "",
+        vehicle: data.vehicleNo && data.vehicleNo !== "-" ? data.vehicleNo : "",
+        driver: hasSender ? data.sender : "",
         partyLeft: {
           company: data.destination !== "-" ? data.destination : "",
           pic: data.recipient !== "-" ? data.recipient : "",
@@ -82,6 +112,7 @@ export class DeliveryController {
           remark: g[2] && g[2] !== "-" ? `SKU: ${g[2]}` : "",
         })),
         noteText: data.reason !== "-" ? data.reason : "",
+        signatures,
       },
       lh,
     );

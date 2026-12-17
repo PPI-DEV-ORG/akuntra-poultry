@@ -129,12 +129,14 @@ function defaultSignatures(dto: GenerateDocumentDto, companyName: string): Docum
         { heading: "PIHAK KEDUA", subtitle: "Yang Menerima", company: dto.partyRight?.company || "" },
         { heading: "Mengetahui", subtitle: "", company: companyName },
       ];
-    case "surat-jalan":
+    case "surat-jalan": {
+      const driver = dto.driver?.trim() || "";
       return [
-        { heading: "Pengirim", subtitle: "", company: companyName },
-        { heading: "Pengemudi", subtitle: dto.driver || "" },
-        { heading: "Penerima", subtitle: "Stempel dan tanggal terima" },
+        { heading: "Dikeluarkan oleh", subtitle: "Gudang", company: companyName },
+        ...(driver ? [{ heading: "Dikirim oleh", subtitle: driver }] : []),
+        { heading: "Diterima oleh", subtitle: "Stempel dan tanggal terima" },
       ];
+    }
     case "penawaran":
       return [{ heading: "Hormat kami", title: "Sales", company: companyName }];
     case "invoice":
@@ -512,16 +514,15 @@ export function buildUnifiedDocDefinition(
       },
     );
   } else if (dto.docType === "surat-jalan") {
+    const shippingLines: PdfNode[] = [kvLine(dto.refPoLabel?.trim() || "Ref. SO", dto.refPoNumber)];
+    if (dto.vehicle?.trim()) shippingLines.push(kvLine("Kendaraan / No. polisi", dto.vehicle));
+    if (dto.driver?.trim()) shippingLines.push(kvLine("Pengemudi/Kurir", dto.driver));
     content.push(
       twoColBox(
         "Dikirim kepada",
         partyAddressLines(dto.partyLeft),
         "Pengiriman",
-        [
-          kvLine(dto.refPoLabel?.trim() || "Ref. SO", dto.refPoNumber),
-          kvLine("Kendaraan / No. polisi", dto.vehicle),
-          kvLine("Pengemudi/Kurir", dto.driver),
-        ],
+        shippingLines,
         panelHex,
       ),
     );
