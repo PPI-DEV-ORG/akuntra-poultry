@@ -110,7 +110,7 @@ export function mapDeliveryNotes(raw: any, base: Row): Row {
       raw.recipientUserId != null ? String(raw.recipientUserId) : null,
     catatanSerahTerima,
     // Penanda tangan surat jalan
-    pengirim: nameOf(raw.sender) ?? raw.senderName ?? nameOf(raw.creator) ?? "",
+    pengirim: nameOf(raw.sender) ?? raw.senderName ?? "",
     pengirimId: raw.senderId != null ? String(raw.senderId) : null,
     pengirimEkspedisi: raw.senderName ?? "",
     kendaraan: raw.vehicleNo ?? "",

@@ -108,7 +108,6 @@ export class DeliveryService implements OnModuleInit {
     if (dto.recipientPhone !== undefined) data.recipientPhone = txt(dto.recipientPhone);
 
     if (!current) {
-      if (data.senderId === undefined && !data.senderName) data.senderId = user.id;
       if (data.warehouseStaffId === undefined && String(user.role).toUpperCase() === "GUDANG") data.warehouseStaffId = user.id;
     }
     // Penerima bawaan: PM project tujuan
@@ -1060,7 +1059,7 @@ export class DeliveryService implements OnModuleInit {
       g.sns.join(", "),
     ]);
 
-    const senderName = row.sender?.name ?? row.senderName ?? row.creator?.name ?? "";
+    const senderName = row.sender?.name ?? row.senderName ?? "";
     const ojol = /gosend|gojek|grab|maxim|lalamove|spx|shopee/i.test(String(row.senderName ?? ""));
     return {
       company,

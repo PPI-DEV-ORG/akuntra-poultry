@@ -194,6 +194,7 @@ export function DeliveryNotesExtras({ row, onRefresh }: { row: Row; onRefresh?: 
   }
 
   const externalSender = !!row.pengirimEkspedisi && !row.pengirimId;
+  const hasSender = Boolean(row.pengirimId || row.pengirimEkspedisi || (row.pengirim && row.pengirim !== "-"));
   const senderKind = externalSender ? (/gosend|gojek|grab|maxim|lalamove|spx|shopee/i.test(String(row.pengirimEkspedisi)) ? "Ojol" : "Ekspedisi") : "";
 
   async function saveSender() {
@@ -224,8 +225,10 @@ export function DeliveryNotesExtras({ row, onRefresh }: { row: Row; onRefresh?: 
     {
       icon: Truck,
       label: "Dikirim oleh",
-      value: row.pengirim || row.pembuat || "-",
-      sub: [senderKind, row.kendaraan ? `${senderKind === "Ekspedisi" ? "Resi / plat" : "Plat"} ${row.kendaraan}` : ""].filter(Boolean).join(" · "),
+      value: hasSender ? row.pengirim : "Tidak diisi (2 pihak di PDF)",
+      sub: hasSender
+        ? [senderKind, row.kendaraan ? `${senderKind === "Ekspedisi" ? "Resi / plat" : "Plat"} ${row.kendaraan}` : ""].filter(Boolean).join(" · ")
+        : "Opsional — hanya Gudang & Penerima",
       onEdit: cancelled ? undefined : () => setSenderVal(parseSender(row, null)),
     },
     { icon: Warehouse, label: "Dikeluarkan oleh", value: row.petugasGudang || "Petugas gudang (belum)", sub: row.gudang || "" },
@@ -251,7 +254,40 @@ export function DeliveryNotesExtras({ row, onRefresh }: { row: Row; onRefresh?: 
             projectName: row.proyek && row.proyek !== "-" ? String(row.proyek) : "",
             refPoNumber: matchedSo?.nomorPoClient || matchedSo?.nomorSo || matchedSo?.nomor || "",
             vehicle: row.kendaraan && row.kendaraan !== "-" ? String(row.kendaraan) : "",
-            driver: row.pengirim && row.pengirim !== "-" ? String(row.pengirim) : "",
+            driver: hasSender ? String(row.pengirim) : "",
+            signatures:
+              docGenType === "surat-jalan"
+                ? [
+                    {
+                      heading: "Dikeluarkan oleh",
+                      subtitle: row.gudang ? String(row.gudang) : "Gudang",
+                      name: row.petugasGudang && row.petugasGudang !== "-" ? String(row.petugasGudang) : "",
+                      title: "",
+                      company: companyProfile?.name || "",
+                    },
+                    ...(hasSender
+                      ? [
+                          {
+                            heading: "Dikirim oleh",
+                            subtitle: senderKind || "Pengirim",
+                            name: String(row.pengirim),
+                            title: "",
+                            company: "",
+                          },
+                        ]
+                      : []),
+                    {
+                      heading: "Diterima oleh",
+                      subtitle: "Stempel dan tanggal terima",
+                      name: row.penerimaNama && row.penerimaNama !== "-" ? String(row.penerimaNama) : "",
+                      title: row.penerimaJabatan && row.penerimaJabatan !== "-" ? String(row.penerimaJabatan) : "",
+                      company:
+                        row.tujuan && row.tujuan !== "-" && !/^kirim langsung$/i.test(String(row.tujuan).trim())
+                          ? String(row.tujuan)
+                          : "",
+                    },
+                  ]
+                : undefined,
             partyLeft:
               docGenType === "serah-terima"
                 ? {
