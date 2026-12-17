@@ -91,6 +91,8 @@ export function DataTable({
   actionsWidth,
   onBulkDelete,
   bulkActions,
+  searchable = false,
+  searchPlaceholder = "Cari data...",
 }: {
   columns: Col[];
   rows: Row[];
@@ -104,6 +106,8 @@ export function DataTable({
   actionsWidth?: number;
   onBulkDelete?: (selectedIds: string[]) => void;
   bulkActions?: (selectedIds: string[], clearSelection: () => void) => React.ReactNode;
+  searchable?: boolean;
+  searchPlaceholder?: string;
 }) {
   const { isMobile } = useBreakpoint();
   const [mobileViewMode, setMobileViewMode] = React.useState<"cards" | "table">("cards");
@@ -125,9 +129,26 @@ export function DataTable({
 
   const [sortKey, setSortKey] = React.useState<string | null>(null);
   const [sortOrder, setSortOrder] = React.useState<"asc" | "desc">("asc");
+  const [searchQuery, setSearchQuery] = React.useState("");
 
-  const [prevRowCount, setPrevRowCount] = React.useState(rows ? rows.length : 0);
-  const rowCount = rows ? rows.length : 0;
+  const filteredRows = React.useMemo(() => {
+    if (!rows || !rows.length) return [];
+    const q = searchable ? searchQuery.trim().toLowerCase() : "";
+    if (!q) return rows;
+    const colKeys = columns.map((c) => c.key);
+    return rows.filter((row) => {
+      for (const key of colKeys) {
+        const v = row[key];
+        if (v !== undefined && v !== null && String(v).toLowerCase().includes(q)) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }, [rows, searchable, searchQuery, columns]);
+
+  const [prevRowCount, setPrevRowCount] = React.useState(filteredRows.length);
+  const rowCount = filteredRows.length;
 
   if (rowCount !== prevRowCount) {
     setPrevRowCount(rowCount);
@@ -136,9 +157,9 @@ export function DataTable({
 
   // Sort logic
   const sortedRows = React.useMemo(() => {
-    if (!rows || !rows.length) return [];
-    if (!sortKey) return rows;
-    return [...rows].sort((a, b) => {
+    if (!filteredRows.length) return [];
+    if (!sortKey) return filteredRows;
+    return [...filteredRows].sort((a, b) => {
       const valA = a[sortKey];
       const valB = b[sortKey];
       if (valA === valB) return 0;
@@ -147,7 +168,7 @@ export function DataTable({
       const res = String(valA).localeCompare(String(valB), undefined, { numeric: true });
       return sortOrder === "asc" ? res : -res;
     });
-  }, [rows, sortKey, sortOrder]);
+  }, [filteredRows, sortKey, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / limit));
   const validPage = Math.min(currentPage, totalPages);
@@ -189,7 +210,7 @@ export function DataTable({
 
   const allSelected = currentRows.length > 0 && currentRows.every((r) => selectedIds.includes(String(r.id)));
 
-  return (
+  const tableContent = (
     <View className="bg-card border-border/80 w-full overflow-hidden rounded-2xl border shadow-sm">
       {selectable && selectedIds.length > 0 ? (
         <View className="bg-primary/10 border-b border-primary/20 px-4 py-2.5 flex-row flex-wrap items-center justify-between gap-2">
@@ -623,6 +644,22 @@ export function DataTable({
           </Button>
         </View>
       </View>
+    </View>
+  );
+
+  if (!searchable) return tableContent;
+
+  return (
+    <View className="w-full">
+      <FilterBar
+        search={searchQuery}
+        onSearch={(v) => {
+          setSearchQuery(v);
+          setCurrentPage(1);
+        }}
+        placeholder={searchPlaceholder}
+      />
+      {tableContent}
     </View>
   );
 }

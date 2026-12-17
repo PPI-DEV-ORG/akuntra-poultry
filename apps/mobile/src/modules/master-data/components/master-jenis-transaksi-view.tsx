@@ -83,6 +83,8 @@ export function MasterJenisTransaksiView({
         }
       />
       <DataTable
+        searchable
+        searchPlaceholder="Cari jenis transaksi..."
         columns={[
           { key: "nama", label: "Jenis Transaksi / Peluang", primary: true, flex: 2 },
           { key: "status", label: "Status", fmt: "status", flex: 1 },
