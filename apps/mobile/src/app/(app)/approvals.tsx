@@ -11,13 +11,30 @@ import { SearchableSelect } from "@/components/akuntra/dialogs";
 import { CAN_APPROVE, Row, type Col } from "@/constants/modules";
 import { rupiah, compareDesc } from "@/lib/format";
 
+const MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+/** Format timestamp ISO ke tanggal & jam WIB (UTC+7) hingga menit, mis. "18 Des 2026, 11:01". */
+function formatSubmittedWib(iso?: string | null): string {
+  if (!iso) return "-";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "-";
+  const wib = new Date(t + 7 * 60 * 60 * 1000);
+  const dd = String(wib.getUTCDate()).padStart(2, "0");
+  const mon = MONTHS_ID[wib.getUTCMonth()] ?? "";
+  const yyyy = wib.getUTCFullYear();
+  const hh = String(wib.getUTCHours()).padStart(2, "0");
+  const mm = String(wib.getUTCMinutes()).padStart(2, "0");
+  return `${dd} ${mon} ${yyyy}, ${hh}:${mm}`;
+}
+
 const APPROVAL_COLUMNS: Col[] = [
-  { key: "judul", label: "Dokumen / Pengajuan", primary: true, flex: 1.8 },
-  { key: "jenis", label: "Jenis", flex: 1 },
-  { key: "pengaju", label: "Pengaju", flex: 1.2 },
-  { key: "displayNilai", label: "Nilai / Jumlah", flex: 1.2 },
-  { key: "waktuTunggu", label: "Waktu Tunggu", flex: 1 },
-  { key: "status", label: "Status", fmt: "status", flex: 1 },
+  { key: "judul", label: "Dokumen / Pengajuan", primary: true, flex: 1.7 },
+  { key: "jenis", label: "Jenis", flex: 0.9 },
+  { key: "pengaju", label: "Pengaju", flex: 1.1 },
+  { key: "displayNilai", label: "Nilai / Jumlah", flex: 1.1 },
+  { key: "diajukanPada", label: "Diajukan (WIB)", flex: 1.3 },
+  { key: "waktuTunggu", label: "Waktu Tunggu", flex: 0.9 },
+  { key: "status", label: "Status", fmt: "status", flex: 0.9 },
 ];
 
 export default function ApprovalsScreen() {
@@ -103,6 +120,7 @@ export default function ApprovalsScreen() {
           ...a,
           pengaju: pengaju || "-",
           displayNilai: a.module === "opname" ? `${a.nilai} SKU selisih` : rupiah(a.nilai),
+          diajukanPada: formatSubmittedWib(a.createdAt),
           waktuTunggu: a.jam >= 24 ? `${Math.round(a.jam / 24)} hari` : `${a.jam} jam`,
         };
       }),
@@ -121,7 +139,7 @@ export default function ApprovalsScreen() {
     .filter((a) => (statusFilter === "Semua" ? true : a.status === statusFilter))
     .filter((a) => !type || a.jenis === type)
     .filter((a) => !userFilter || a.pengaju === userFilter)
-    .filter((a) => !s || `${a.judul} ${a.pengaju} ${a.jenis} ${a.status}`.toLowerCase().includes(s))
+    .filter((a) => !s || `${a.judul} ${a.pengaju} ${a.jenis} ${a.status} ${a.diajukanPada}`.toLowerCase().includes(s))
     .sort(compareDesc);
 
   const can = CAN_APPROVE.includes(user!.role);
