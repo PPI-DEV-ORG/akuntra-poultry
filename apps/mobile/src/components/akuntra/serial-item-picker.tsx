@@ -1087,32 +1087,32 @@ export function SerialItemPickerModal({
                       )}
                     </View>
 
-                    <View className="flex-row gap-2">
-                      <View className="flex-1">
-                        <FormField label="Nama Tampilan di Dokumen">
-                          <Input
-                            value={customItemLabel}
-                            onChangeText={setCustomItemLabel}
-                          />
-                        </FormField>
-                      </View>
-                      <View className="w-24">
-                        <FormField label="Satuan">
-                          <Input value={goodsUnit} onChangeText={setGoodsUnit} />
-                        </FormField>
-                      </View>
-                      {!hidePrice ? (
-                        <View className="w-36">
-                          <FormField label="Harga Satuan (Rp)">
-                            <Input
-                              value={goodsPrice}
-                              onChangeText={(v) => setGoodsPrice(formatDecimalId(v))}
-                              keyboardType="decimal-pad"
-                              placeholder="0"
-                            />
+                    <View className="gap-2.5">
+                      <FormField label="Nama Tampilan di Dokumen">
+                        <Input
+                          value={customItemLabel}
+                          onChangeText={setCustomItemLabel}
+                        />
+                      </FormField>
+                      <View className="flex-row gap-2">
+                        <View className={hidePrice ? "flex-1" : "w-28"}>
+                          <FormField label="Satuan">
+                            <Input value={goodsUnit} onChangeText={setGoodsUnit} />
                           </FormField>
                         </View>
-                      ) : null}
+                        {!hidePrice ? (
+                          <View className="flex-1">
+                            <FormField label="Harga Satuan (Rp)">
+                              <Input
+                                value={goodsPrice}
+                                onChangeText={(v) => setGoodsPrice(formatDecimalId(v))}
+                                keyboardType="decimal-pad"
+                                placeholder="0"
+                              />
+                            </FormField>
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
 
                     {!hidePrice && parseDecimalId(goodsPrice) <= 0 ? (
