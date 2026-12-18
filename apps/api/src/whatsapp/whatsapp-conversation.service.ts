@@ -896,7 +896,7 @@ export class WhatsappConversationService {
           date: this.todayWibIso(),
           categoryId: exp.categoryId,
           amount: exp.amount,
-          description: exp.description || "Pengeluaran operasional",
+          description: (exp.description || "Pengeluaran operasional").slice(0, 191),
           fundingSource: exp.fundingSource,
           projectId: exp.targetType === "project" ? exp.targetId : undefined,
           surveyId: exp.targetType === "survey" ? exp.targetId : undefined,
@@ -1233,7 +1233,7 @@ export class WhatsappConversationService {
                 status: "SELESAI",
                 notes: combinedNotes,
                 ...(session.location && (!existingSurvey.location || existingSurvey.location === "-")
-                  ? { location: session.location }
+                  ? { location: session.location.slice(0, 191) }
                   : {}),
               },
               include: {
@@ -1261,7 +1261,7 @@ export class WhatsappConversationService {
         } else {
           // Belum ada Survey -> cek apakah Lead sudah ada atau buat Lead baru dulu
           let leadId = entity.leadId;
-          let leadName = entity.newTargetName || entity.customerName || "Lead Survey Lapangan";
+          let leadName = (entity.newTargetName || entity.customerName || "Lead Survey Lapangan").slice(0, 191);
 
           if (!leadId) {
             let customerId: number | null = null;
@@ -1270,8 +1270,8 @@ export class WhatsappConversationService {
               const existingCustomer = await this.prisma.main.customer.findFirst({
                 where: {
                   OR: [
-                    { name: { equals: leadName, mode: "insensitive" } },
-                    { company: { equals: leadName, mode: "insensitive" } },
+                    { name: { equals: leadName } },
+                    { company: { equals: leadName } },
                   ],
                 },
               });
@@ -1308,7 +1308,7 @@ export class WhatsappConversationService {
           const createdSurvey = await this.prisma.main.survey.create({
             data: {
               leadId,
-              location: finalLocation || "-",
+              location: (finalLocation || "-").slice(0, 191),
               need: finalNeed || resultNotes,
               notes: `[Laporan WA ${new Date().toLocaleDateString("id-ID")} - ${session.user.name}]:\n${resultNotes}`,
               scheduleAt: new Date(),
