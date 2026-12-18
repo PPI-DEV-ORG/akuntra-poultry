@@ -35,6 +35,8 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private connectedName: string | null = null;
   private authDir: string;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  // Counter generasi socket agar event "close" dari socket lama tidak memicu reconnect ganda
+  private socketGen = 0;
 
   constructor(
     private readonly conversationService: WhatsappConversationService,
@@ -97,20 +99,33 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   async initSocket() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const gen = ++this.socketGen;
+    try {
+      this.sock?.end(undefined);
+    } catch {}
+    this.sock = null;
+
     try {
       await fs.mkdir(this.authDir, { recursive: true });
       const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
-      const fallbackVersion = { version: [2, 3000, 1015901307] as [number, number, number] };
-      const { version } = await Promise.race([
-        fetchLatestBaileysVersion().catch(() => fallbackVersion),
-        new Promise<typeof fallbackVersion>((resolve) => setTimeout(() => resolve(fallbackVersion), 5_000)),
+      const fetched = await Promise.race([
+        fetchLatestBaileysVersion().catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
       ]);
+      // Jika selama menunggu fetch sudah ada initSocket/restart/logout baru, batalkan yang lama
+      if (gen !== this.socketGen) return;
 
       this.status = "CONNECTING";
-      this.logger.log(`Memulai WhatsApp Baileys socket (versi: ${version.join(".")})...`);
+      this.qrCodeDataUrl = null;
+      const versionLabel = fetched?.version ? fetched.version.join(".") : "bawaan Baileys";
+      this.logger.log(`Memulai WhatsApp Baileys socket (versi: ${versionLabel})...`);
 
       const sock = makeWASocket({
-        version,
+        ...(fetched?.version ? { version: fetched.version } : {}),
         logger: pino({ level: "silent" }) as any,
         printQRInTerminal: false,
         auth: state,
@@ -123,6 +138,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       sock.ev.on("creds.update", saveCreds);
 
       sock.ev.on("connection.update", async (update: Partial<ConnectionState>) => {
+        if (gen !== this.socketGen) return;
         const { connection, lastDisconnect, qr } = update;
 
         if (qr) {
@@ -145,14 +161,18 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
             `Koneksi WhatsApp terputus (code: ${statusCode}). Reconnect: ${shouldReconnect}`,
           );
 
+          if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
           if (shouldReconnect) {
-            if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = setTimeout(() => this.initSocket(), 5000);
+            this.reconnectTimer = setTimeout(() => void this.initSocket(), 5000);
           } else {
             await this.clearAuth();
-            this.reconnectTimer = setTimeout(() => this.initSocket(), 3000);
+            this.reconnectTimer = setTimeout(() => void this.initSocket(), 3000);
           }
         } else if (connection === "open") {
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+          }
           this.status = "CONNECTED";
           this.qrCodeDataUrl = null;
           const userJid = sock.user?.id || "";
@@ -164,13 +184,14 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       });
 
       sock.ev.on("messages.upsert", async ({ messages, type }) => {
-        if (type !== "notify") return;
+        if (gen !== this.socketGen || type !== "notify") return;
         for (const msg of messages) {
           if (!msg.message || msg.key?.fromMe) continue;
           await this.handleIncomingMessage(msg);
         }
       });
     } catch (err: any) {
+      if (gen !== this.socketGen) return;
       this.logger.error(`Error inisialisasi Baileys: ${err?.message}`, err?.stack);
       this.status = "DISCONNECTED";
     }
@@ -273,26 +294,33 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   async restart(): Promise<{ message: string }> {
+    this.socketGen++;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     try {
       this.sock?.end(new Error("Restart requested"));
     } catch {}
+    this.sock = null;
     this.status = "CONNECTING";
-    setTimeout(() => this.initSocket(), 1500);
+    this.qrCodeDataUrl = null;
+    this.connectedPhone = null;
+    this.connectedName = null;
+    this.reconnectTimer = setTimeout(() => void this.initSocket(), 1500);
     return { message: "Koneksi WhatsApp sedang dimuat ulang" };
   }
 
   async logout(): Promise<{ message: string }> {
+    this.socketGen++;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     try {
       await this.sock?.logout();
     } catch {}
+    this.sock = null;
     await this.clearAuth();
     this.status = "DISCONNECTED";
     this.connectedPhone = null;
     this.connectedName = null;
     this.qrCodeDataUrl = null;
-    setTimeout(() => this.initSocket(), 1500);
+    this.reconnectTimer = setTimeout(() => void this.initSocket(), 1500);
     return { message: "WhatsApp bot berhasil logout, QR baru akan segera dibuat" };
   }
 

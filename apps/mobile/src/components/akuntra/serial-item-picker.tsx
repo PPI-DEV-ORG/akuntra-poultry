@@ -773,7 +773,7 @@ export function SerialItemPickerModal({
   return (
     <>
       <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
-        <DialogContent className="sm:max-w-2xl md:max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent scrollable className="sm:max-w-2xl md:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {mode === "serial"
@@ -964,26 +964,26 @@ export function SerialItemPickerModal({
                 {/* Scanner Barcode Langsung (Hanya saat Surat Jalan / Mode Serial) */}
                 {mode === "serial" ? (
                   <View className="p-3 rounded-xl border border-primary/40 bg-primary/5 gap-2.5">
-                    <View className="flex-row items-center justify-between flex-wrap gap-2">
-                      <View className="flex-row items-center gap-1.5">
-                        <ScanLine size={16} color={colors.primary} />
-                        <Text className="text-xs font-bold text-primary">
+                    <View className="gap-2">
+                      <View className="flex-row items-start gap-1.5">
+                        <ScanLine size={16} color={colors.primary} style={{ marginTop: 1, flexShrink: 0 }} />
+                        <Text className="flex-1 text-xs font-bold text-primary">
                           Scan Barcode / SN Langsung (Auto-Pilih Produk)
                         </Text>
                       </View>
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-7 px-2.5 flex-row items-center gap-1 bg-background"
+                        className="h-8 self-start px-2.5 flex-row items-center gap-1 bg-background"
                         onPress={() => setMultiScanModalOpen(true)}
                       >
                         <ClipboardList size={12} color={colors.text} />
-                        <Text className="text-[11px] font-medium">📋 Paste / Multi-Scan Banyak SN</Text>
+                        <Text className="text-[11px] font-medium">Paste / Multi-Scan Banyak SN</Text>
                       </Button>
                     </View>
 
-                    <View className="flex-row items-center gap-2">
-                      <View className="flex-1 bg-background border border-border focus:border-primary rounded-lg flex-row items-center px-2.5 h-10">
+                    <View className="gap-2">
+                      <View className="w-full bg-background border border-border focus:border-primary rounded-lg flex-row items-center px-2.5 h-10">
                         <ScanLine size={15} color={colors.muted} style={{ marginRight: 6 }} />
                         <TextInput
                           ref={scanInputRef}
@@ -1006,7 +1006,7 @@ export function SerialItemPickerModal({
                       </View>
                       <Button
                         size="sm"
-                        className="h-10 px-3.5 bg-primary"
+                        className="h-10 w-full px-3.5 bg-primary"
                         disabled={!scanInput.trim()}
                         onPress={() => processScannedText(scanInput)}
                       >
@@ -1087,32 +1087,32 @@ export function SerialItemPickerModal({
                       )}
                     </View>
 
-                    <View className="flex-row gap-2">
-                      <View className="flex-1">
-                        <FormField label="Nama Tampilan di Dokumen">
-                          <Input
-                            value={customItemLabel}
-                            onChangeText={setCustomItemLabel}
-                          />
-                        </FormField>
-                      </View>
-                      <View className="w-24">
-                        <FormField label="Satuan">
-                          <Input value={goodsUnit} onChangeText={setGoodsUnit} />
-                        </FormField>
-                      </View>
-                      {!hidePrice ? (
-                        <View className="w-36">
-                          <FormField label="Harga Satuan (Rp)">
-                            <Input
-                              value={goodsPrice}
-                              onChangeText={(v) => setGoodsPrice(formatDecimalId(v))}
-                              keyboardType="decimal-pad"
-                              placeholder="0"
-                            />
+                    <View className="gap-2.5">
+                      <FormField label="Nama Tampilan di Dokumen">
+                        <Input
+                          value={customItemLabel}
+                          onChangeText={setCustomItemLabel}
+                        />
+                      </FormField>
+                      <View className="flex-row gap-2">
+                        <View className={hidePrice ? "flex-1" : "w-28"}>
+                          <FormField label="Satuan">
+                            <Input value={goodsUnit} onChangeText={setGoodsUnit} />
                           </FormField>
                         </View>
-                      ) : null}
+                        {!hidePrice ? (
+                          <View className="flex-1">
+                            <FormField label="Harga Satuan (Rp)">
+                              <Input
+                                value={goodsPrice}
+                                onChangeText={(v) => setGoodsPrice(formatDecimalId(v))}
+                                keyboardType="decimal-pad"
+                                placeholder="0"
+                              />
+                            </FormField>
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
 
                     {!hidePrice && parseDecimalId(goodsPrice) <= 0 ? (
@@ -1358,7 +1358,7 @@ export function SerialItemPickerModal({
                               )}
                             </View>
 
-                            <ScrollView className="max-h-56 rounded-lg border border-border bg-background">
+                            <ScrollView nestedScrollEnabled className="max-h-56 rounded-lg border border-border bg-background">
                               {productSerials.length === 0 ? (
                                 <View className="p-5 items-center gap-2">
                                   <Text className="text-xs text-muted-foreground text-center">
@@ -1382,7 +1382,7 @@ export function SerialItemPickerModal({
                                       key={snRow.id}
                                       disabled={!avail.selectable}
                                       onPress={() => toggleSerial(idNum)}
-                                      className={`flex-row items-center justify-between px-3 py-2.5 border-b border-border ${
+                                      className={`flex-row items-start gap-2.5 px-3 py-2.5 border-b border-border ${
                                         checked
                                           ? "bg-primary/10"
                                           : !avail.selectable
@@ -1390,28 +1390,26 @@ export function SerialItemPickerModal({
                                           : ""
                                       }`}
                                     >
-                                      <View className="flex-row items-center gap-2.5 flex-1">
-                                        <View
-                                          className={`w-4 h-4 rounded items-center justify-center border ${
-                                            checked
-                                              ? "bg-primary border-primary"
-                                              : "border-border"
-                                          }`}
-                                        >
-                                          {checked && <Check size={11} color="#ffffff" />}
-                                        </View>
-                                        <View className="flex-1">
-                                          <View className="flex-row items-center gap-2">
-                                            <Text className="text-xs font-mono font-bold text-foreground">
-                                              {snRow.sn}
-                                            </Text>
-                                            <Text className="text-[10px] text-muted-foreground">
-                                              #{idx + 1} · {snRow.gudang || "Gudang Utama"}
-                                            </Text>
-                                          </View>
+                                      <View
+                                        className={`w-4 h-4 mt-0.5 rounded items-center justify-center border shrink-0 ${
+                                          checked
+                                            ? "bg-primary border-primary"
+                                            : "border-border"
+                                        }`}
+                                      >
+                                        {checked && <Check size={11} color="#ffffff" />}
+                                      </View>
+                                      <View className="flex-1 min-w-0 gap-1">
+                                        <Text className="text-xs font-mono font-bold text-foreground">
+                                          {snRow.sn}
+                                        </Text>
+                                        <View className="flex-row flex-wrap items-center justify-between gap-1.5">
+                                          <Text className="text-[11px] text-muted-foreground flex-1 min-w-[120px]">
+                                            #{idx + 1} · {snRow.gudang || "Gudang Utama"}
+                                          </Text>
+                                          <StatusBadge status={avail.badge} />
                                         </View>
                                       </View>
-                                      <StatusBadge status={avail.badge} />
                                     </Pressable>
                                   );
                                 })
