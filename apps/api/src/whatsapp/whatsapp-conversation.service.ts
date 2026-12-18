@@ -681,8 +681,10 @@ export class WhatsappConversationService {
     );
   }
 
+  private static readonly MAX_EXPENSE_AMOUNT = 1_000_000_000_000;
+
   private parseNominalRupiah(input: string): number {
-    const cleaned = input.toLowerCase().replace(/rp/g, "").replace(/\s+/g, "").trim();
+    const cleaned = input.toLowerCase().replace(/rp\.?/g, "").replace(/\s+/g, "").trim();
     if (!cleaned) return 0;
 
     // Format shorthand: 50rb / 50k / 1,5jt / 1.5jt
@@ -690,13 +692,27 @@ export class WhatsappConversationService {
     if (unitMatch) {
       const base = Number(unitMatch[1]!.replace(",", "."));
       const mult = ["jt", "juta"].includes(unitMatch[2]!) ? 1_000_000 : 1_000;
-      return Number.isFinite(base) ? Math.round(base * mult) : 0;
+      const val = Number.isFinite(base) ? Math.round(base * mult) : 0;
+      return val > 0 && val <= WhatsappConversationService.MAX_EXPENSE_AMOUNT ? val : 0;
     }
 
-    // Format angka biasa dengan pemisah ribuan (titik/koma): 50.000 -> 50000
-    const digitsOnly = cleaned.replace(/[^\d]/g, "");
+    // Tolak teks acak yang mencampur angka terpisah (mis. nomor rekening + tanggal)
+    if (!/^[\d.,]+$/.test(cleaned)) return 0;
+
+    // Buang akhiran sen ",00" / ".00" agar "50.000,00" tidak dibaca 5.000.000
+    const withoutCents = cleaned.replace(/[.,]\d{2}$/, (m, offset, str) => {
+      // Hanya perlakukan sebagai sen bila ada pemisah desimal yang jelas (koma, atau titik setelah >=1 digit tanpa 3 digit setelahnya)
+      if (m.startsWith(",")) return "";
+      const before = str.slice(0, offset);
+      return !before.includes(".") ? "" : m;
+    });
+    const digitsOnly = withoutCents.replace(/[^\d]/g, "");
+    if (!digitsOnly || digitsOnly.length > 13) return 0;
     const val = Number(digitsOnly);
-    return Number.isFinite(val) ? Math.round(val) : 0;
+    if (!Number.isSafeInteger(val) || val <= 0 || val > WhatsappConversationService.MAX_EXPENSE_AMOUNT) {
+      return 0;
+    }
+    return val;
   }
 
   private todayWibIso(): string {
@@ -770,7 +786,7 @@ export class WhatsappConversationService {
       const amount = this.parseNominalRupiah(trimmed);
       if (amount <= 0) {
         await session.replyFn?.(
-          "⚠️ Nominal tidak valid. Masukkan angka lebih dari 0 (contoh: *50000* atau *50rb*).",
+          "⚠️ Nominal tidak valid atau terlalu besar. Masukkan angka wajar saja tanpa teks tambahan (contoh: *50000*, *50.000*, atau *50rb*).",
         );
         return;
       }

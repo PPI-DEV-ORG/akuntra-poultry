@@ -197,6 +197,9 @@ export class ExpensesService {
     }
 
     const amount = dto.amount ?? 0;
+    if (!Number.isFinite(Number(amount)) || Number(amount) < 0 || Number(amount) > 1_000_000_000_000) {
+      throw new BadRequestException("Nominal pengeluaran tidak valid atau melebihi batas maksimum.");
+    }
     const description = dto.description || "Pengeluaran operasional";
     const date = dto.date ? new Date(dto.date) : new Date();
     const isPettyCash = dto.fundingSource === PETTY_CASH_SOURCE;
