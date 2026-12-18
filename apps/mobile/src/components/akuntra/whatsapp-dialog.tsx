@@ -212,21 +212,30 @@ export function WhatsappDialog({
   React.useEffect(() => {
     if (!open) return;
     const timeout = setTimeout(() => {
-      void fetchStatus();
       void fetchSettings();
       void fetchGroups();
     }, 0);
+    return () => clearTimeout(timeout);
+  }, [open, fetchSettings, fetchGroups]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const timeout = setTimeout(() => {
+      void fetchStatus();
+    }, 0);
     const interval = setInterval(() => {
       void fetchStatus();
-    }, 4000);
+    }, status === "CONNECTED" ? 5000 : 2000);
     return () => {
       clearTimeout(timeout);
       clearInterval(interval);
     };
-  }, [open, fetchStatus, fetchSettings, fetchGroups]);
+  }, [open, status, fetchStatus]);
 
   async function handleRestart() {
     setLoading(true);
+    setQr(null);
+    setStatus("CONNECTING");
     try {
       await api("POST", "/whatsapp/restart");
       toast("Koneksi WhatsApp sedang dimuat ulang...");
@@ -497,7 +506,7 @@ export function WhatsappDialog({
                   Scan QR Code ini menggunakan aplikasi WhatsApp di HP Kantor:
                 </Text>
                 <View className="bg-white p-3 rounded-xl border border-zinc-300 shadow-sm">
-                  <Image source={{ uri: qr }} style={{ width: 200, height: 200 }} resizeMode="contain" />
+                  <Image key={qr} source={{ uri: qr }} style={{ width: 200, height: 200 }} resizeMode="contain" />
                 </View>
                 <Text className="text-center text-[11px] text-muted-foreground">
                   Buka WhatsApp &gt; Perangkat Tertaut &gt; Tautkan Perangkat. QR berganti otomatis.
