@@ -7,7 +7,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { DocumentNumberService } from "../document-number/document-number.service.js";
 import { WhatsappReportService } from "./whatsapp-report.service.js";
 import { ExpensesService } from "../finance/expenses.service.js";
-import { pettyCashAvailable } from "../finance/petty-cash-wallet.js";
+import { pettyCashFreeWallet } from "../finance/petty-cash-wallet.js";
 import { can } from "../rbac/permissions.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 
@@ -472,7 +472,7 @@ export class WhatsappConversationService {
         orderBy: { name: "asc" },
         take: 20,
       }),
-      pettyCashAvailable(this.prisma.main, session.user.id).catch(() => 0),
+      pettyCashFreeWallet(this.prisma.main, session.user.id).then((w) => w.freeAvailable).catch(() => 0),
       this.getExpenseTargetOptions(session.user.id),
     ]);
 

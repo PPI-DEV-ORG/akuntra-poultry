@@ -45,14 +45,16 @@ export function pettyCashUsage(src: UsageSource): string {
 const forUsage = (u?: string | null) => (u ? ` untuk ${u}` : "");
 
 const advanceAccount = (map: Record<string, string>) => map.EMPLOYEE_ADVANCE || "1107";
+const bankAdminAccount = (map: Record<string, string>) => map.BANK_ADMIN_FEE || "7200.01";
 
 export function buildCashAdvanceDisburseLines(
-  adv: CashAdvanceParty & { amount: number; cashAccountCode: string },
+  adv: CashAdvanceParty & { amount: number; adminFee?: number | null; cashAccountCode: string },
   map: Record<string, string>,
 ): JournalLineSpec[] {
   const amount = round(adv.amount);
+  const adminFee = Math.max(0, round(Number(adv.adminFee || 0)));
   const who = adv.employeeName || "Karyawan";
-  return [
+  const lines: JournalLineSpec[] = [
     {
       accountCode: advanceAccount(map),
       debit: amount,
@@ -62,16 +64,28 @@ export function buildCashAdvanceDisburseLines(
       partyId: adv.employeeId,
       projectId: adv.projectId ?? null,
     },
-    {
-      accountCode: adv.cashAccountCode || map.CASH_DEFAULT || "1000.02",
-      debit: 0,
-      credit: amount,
-      memo: `Pencairan petty cash ${adv.number}${forUsage(adv.usage)} (${who})`.slice(0, 191),
+  ];
+  if (adminFee > 0) {
+    lines.push({
+      accountCode: bankAdminAccount(map),
+      debit: adminFee,
+      credit: 0,
+      memo: `Biaya admin pencairan petty cash ${adv.number}${forUsage(adv.usage)} (${who})`.slice(0, 191),
       partyType: "EMPLOYEE",
       partyId: adv.employeeId,
-      projectId: adv.projectId ?? null,
-    },
-  ];
+      projectId: null,
+    });
+  }
+  lines.push({
+    accountCode: adv.cashAccountCode || map.CASH_DEFAULT || "1000.02",
+    debit: 0,
+    credit: amount + adminFee,
+    memo: `Pencairan petty cash ${adv.number}${forUsage(adv.usage)} (${who})${adminFee > 0 ? ` + adm Rp${adminFee.toLocaleString("id-ID")}` : ""}`.slice(0, 191),
+    partyType: "EMPLOYEE",
+    partyId: adv.employeeId,
+    projectId: adv.projectId ?? null,
+  });
+  return lines;
 }
 
 export type SettleExpenseLine = { accountCode?: string | null; amount: number; description: string; projectId?: number | null };
@@ -85,6 +99,7 @@ export function buildCashAdvanceSettleLines(
     expenses: SettleExpenseLine[];
     coveredByAdvance: number;
     reimbursed: number;
+    reimburseAdminFee?: number | null;
     reimburseAccountCode?: string | null;
   },
   map: Record<string, string>,
@@ -117,12 +132,24 @@ export function buildCashAdvanceSettleLines(
     });
   }
   const reimbursed = round(adv.reimbursed);
+  const reimburseAdminFee = reimbursed > 0 ? Math.max(0, round(Number(adv.reimburseAdminFee || 0))) : 0;
+  if (reimburseAdminFee > 0) {
+    lines.push({
+      accountCode: bankAdminAccount(map),
+      debit: reimburseAdminFee,
+      credit: 0,
+      memo: `Biaya admin transfer kekurangan petty cash ${adv.number}${forUsage(adv.usage)} (${who})`.slice(0, 191),
+      partyType: "EMPLOYEE",
+      partyId: adv.employeeId,
+      projectId: null,
+    });
+  }
   if (reimbursed > 0) {
     lines.push({
       accountCode: adv.reimburseAccountCode || map.CASH_DEFAULT || "1000.02",
       debit: 0,
-      credit: reimbursed,
-      memo: `Kekurangan petty cash ${adv.number}${forUsage(adv.usage)} dibayar ke ${who}`.slice(0, 191),
+      credit: reimbursed + reimburseAdminFee,
+      memo: `Kekurangan petty cash ${adv.number}${forUsage(adv.usage)} dibayar ke ${who}${reimburseAdminFee > 0 ? ` + adm Rp${reimburseAdminFee.toLocaleString("id-ID")}` : ""}`.slice(0, 191),
       partyType: "EMPLOYEE",
       partyId: adv.employeeId,
       projectId: adv.projectId ?? null,

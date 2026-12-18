@@ -32,8 +32,21 @@ describe("saldo petty cash per karyawan", () => {
     expect(w!.balance).toBe(1_000_000 - 100_000 + 300_000 - 250_000); // 950.000
     expect(w!.pendingReport).toBe(120_000);
     expect(w!.pendingSpend).toBe(50_000);
+    expect(w!.lockedInAdvances).toBe(180_000); // sisa 300.000 - 120.000 masih terikat di tugas survey
     expect(w!.available).toBe(950_000 - 120_000 - 50_000);
+    expect(w!.freeAvailable).toBe(950_000 - 120_000 - 50_000 - 180_000); // 600.000 bebas di luar tugas
     expect(w!.activeCount).toBe(1); // isi/tarik saldo tidak dihitung sebagai tugas berjalan
+  });
+
+  it("dana tugas proyek tidak bocor sebagai saldo dompet bebas untuk Expense lepas", async () => {
+    const db = fakeDb(
+      [{ purpose: "PROJECT", status: "DILAPORKAN", disbursedAmount: 1_000_000, items: [] }],
+      [],
+    );
+    const [w] = await pettyCashWallets(db);
+    expect(w!.balance).toBe(1_000_000);
+    expect(w!.lockedInAdvances).toBe(1_000_000);
+    expect(w!.freeAvailable).toBe(0);
   });
 
   it("jurnal: isi saldo, pemakaian, dan tarik saldo membuat akun 1107 karyawan sama dengan saldonya", () => {

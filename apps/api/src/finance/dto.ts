@@ -470,6 +470,9 @@ export class ExpenseDto {
   @IsOptional() @IsNumber()
   paidAmount?: number;
 
+  @IsOptional() @IsNumber() @Min(0)
+  adminFee?: number;
+
   @IsOptional() @IsString()
   receiptFileIds?: string;
 
@@ -510,4 +513,7 @@ export class ExpenseStatusDto {
 
   @IsOptional() @IsString()
   paidAccountCode?: string;
+
+  @IsOptional() @IsNumber() @Min(0)
+  adminFee?: number;
 }

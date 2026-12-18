@@ -20,7 +20,12 @@ export type PettyCashWallet = {
   pendingSpend: number;
   /** Dokumen petty cash (survey / pengiriman / proyek) yang masih berjalan. */
   activeCount: number;
+  /** Sisa dana yang masih terikat di dokumen petty cash tugas (DICAIRKAN / DILAPORKAN). */
+  lockedInAdvances: number;
+  /** Total dana siap pakai (termasuk yang terikat di dokumen tugas). */
   available: number;
+  /** Saldo dompet bebas di luar dokumen tugas (boleh dipakai untuk Expense PETTY_CASH lepas / tarik saldo). */
+  freeAvailable: number;
 };
 
 const n = (v: unknown) => Number(v || 0);
@@ -58,7 +63,7 @@ export async function pettyCashWallets(db: any, employeeIds?: number[]): Promise
   const get = (id: number, employee: any) => {
     let w = map.get(id);
     if (!w) {
-      w = { employee, balance: 0, pendingReport: 0, pendingSpend: 0, activeCount: 0, available: 0 };
+      w = { employee, balance: 0, pendingReport: 0, pendingSpend: 0, activeCount: 0, lockedInAdvances: 0, available: 0, freeAvailable: 0 };
       map.set(id, w);
     }
     return w;
@@ -69,8 +74,10 @@ export async function pettyCashWallets(db: any, employeeIds?: number[]): Promise
     if (r.status === "SELESAI") {
       w.balance += disbursed - (n(r.spentAmount) - n(r.reimbursedAmount)) - n(r.returnedAmount);
     } else {
+      const itemsTotal = (r.items ?? []).reduce((s: number, it: any) => s + n(it.amount), 0);
       w.balance += disbursed;
-      w.pendingReport += (r.items ?? []).reduce((s: number, it: any) => s + n(it.amount), 0);
+      w.pendingReport += itemsTotal;
+      w.lockedInAdvances += Math.max(0, disbursed - itemsTotal);
       w.activeCount += 1;
     }
   }
@@ -79,16 +86,38 @@ export async function pettyCashWallets(db: any, employeeIds?: number[]): Promise
     if (e.status === "DIBAYAR") w.balance -= n(e.amount);
     else w.pendingSpend += n(e.amount);
   }
-  return [...map.values()].map((w) => ({
-    ...w,
-    balance: Math.round(w.balance),
-    pendingReport: Math.round(w.pendingReport),
-    pendingSpend: Math.round(w.pendingSpend),
-    available: Math.round(w.balance - w.pendingReport - w.pendingSpend),
-  }));
+  return [...map.values()].map((w) => {
+    const balance = Math.round(w.balance);
+    const pendingReport = Math.round(w.pendingReport);
+    const pendingSpend = Math.round(w.pendingSpend);
+    const lockedInAdvances = Math.round(w.lockedInAdvances);
+    const available = Math.round(w.balance - w.pendingReport - w.pendingSpend);
+    const freeAvailable = Math.max(0, available - lockedInAdvances);
+    return {
+      ...w,
+      balance,
+      pendingReport,
+      pendingSpend,
+      lockedInAdvances,
+      available,
+      freeAvailable,
+    };
+  });
 }
 
 export async function pettyCashAvailable(db: any, employeeId: number): Promise<number> {
   const [w] = await pettyCashWallets(db, [employeeId]);
   return w?.available ?? 0;
+}
+
+export async function pettyCashFreeWallet(
+  db: any,
+  employeeId: number,
+): Promise<{ freeAvailable: number; lockedInAdvances: number; available: number }> {
+  const [w] = await pettyCashWallets(db, [employeeId]);
+  return {
+    freeAvailable: w?.freeAvailable ?? 0,
+    lockedInAdvances: w?.lockedInAdvances ?? 0,
+    available: w?.available ?? 0,
+  };
 }
