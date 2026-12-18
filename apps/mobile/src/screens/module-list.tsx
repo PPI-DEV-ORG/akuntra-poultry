@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Alert, View } from "react-native";
 import { useRouter } from "expo-router";
-import { ChevronRight, Plus, Trash2, CreditCard, Shield, Building2 } from "lucide-react-native";
+import { ChevronRight, Plus, Trash2, CreditCard, Shield, Building2, Wallet } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { EmptyState, PageHeader, Chip } from "@/components/akuntra/basics";
@@ -32,7 +32,8 @@ import { CreateSupplierPoDialog } from "@/modules/supplier-po/create-po-dialog";
 import { CreateSalesOrderDialog } from "@/modules/sales-order/create-so-dialog";
 import { CreateQuotationDialog } from "@/modules/quotation/create-quotation-dialog";
 import { ReturnTab } from "@/modules/accounting/components/return-tab";
-import { compareDesc } from "@/lib/format";
+import { BulkReimbursementDialog, type BulkReimbursementItem } from "@/modules/finance/bulk-reimbursement-dialog";
+import { compareDesc, rupiah } from "@/lib/format";
 
 const CREATE: Record<string, Role[]> = {
   leads: ["sales", "pm"],
@@ -142,6 +143,12 @@ export function ModuleList({ def, title, headerExtra }: { def: ModuleDef; title?
   const [open, setOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Row | null>(null);
   const [selection, setSelection] = React.useState<{ scope: string; ids: string[] }>({ scope: "", ids: [] });
+  const [bulkReimburseTarget, setBulkReimburseTarget] = React.useState<{
+    reporterName: string;
+    reporterBank?: string | null;
+    items: BulkReimbursementItem[];
+    initialSelectedIds?: string[];
+  } | null>(null);
   const selectionScope = `${def.key}|${status}|${q}|${dateFilter}|${activeUserFilter}`;
   const selectedRowIds = selection.scope === selectionScope ? selection.ids : [];
   const [bulkConfirmOpen, setBulkConfirmOpen] = React.useState(false);
@@ -377,6 +384,47 @@ export function ModuleList({ def, title, headerExtra }: { def: ModuleDef; title?
     ).sort((a, b) => a.localeCompare(b, "id"));
   }, [def, data.expenses, user]);
 
+  const canBulkPayReimbursement =
+    def.key === "expenses" &&
+    !!user &&
+    ["super_admin", "bos", "admin", "finance"].includes(user.role);
+
+  const unpaidReimburseGroups = React.useMemo(() => {
+    if (!canBulkPayReimbursement || !user) return [];
+    const scoped = scopeRows(def, data.expenses ?? [], user);
+    const map = new Map<
+      string,
+      { reporterName: string; reporterBank: string | null; total: number; items: BulkReimbursementItem[] }
+    >();
+    for (const r of scoped) {
+      if (r.fundingSource !== "TALANGAN_PRIBADI") continue;
+      if (r.status !== "Dilaporkan" && r.status !== "Disetujui") continue;
+      const key = String(r.reporterId || r.pelapor || "unknown");
+      const name = String(r.pelapor || "Karyawan");
+      const nominal = Math.round(Number(r.nominal || 0));
+      let g = map.get(key);
+      if (!g) {
+        g = {
+          reporterName: name,
+          reporterBank: r.reporterBank && r.reporterBank !== "-" ? String(r.reporterBank) : null,
+          total: 0,
+          items: [],
+        };
+        map.set(key, g);
+      }
+      g.total += nominal;
+      g.items.push({
+        id: String(r.id),
+        tanggal: String(r.tanggal || "-"),
+        kategori: r.kategori ? String(r.kategori) : undefined,
+        alasan: r.alasan ? String(r.alasan) : undefined,
+        nominal,
+        status: String(r.status),
+      });
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total);
+  }, [canBulkPayReimbursement, def, data.expenses, user]);
+
   const activeColumns = React.useMemo(() => {
     if (def.key === "invoices") {
       if (invoiceTab === "receipts") {
@@ -551,6 +599,52 @@ export function ModuleList({ def, title, headerExtra }: { def: ModuleDef; title?
           )}
         </View>
       ) : null}
+      {canBulkPayReimbursement && unpaidReimburseGroups.length > 0 ? (
+        <View className="mb-4 rounded-2xl border border-primary/30 bg-primary/5 p-3.5 gap-2.5">
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2">
+              <Wallet size={15} color={colors.primary} />
+              <Text className="text-xs font-bold text-foreground">
+                Reimbursement Belum Dibayar ({unpaidReimburseGroups.length} karyawan)
+              </Text>
+            </View>
+            <Text className="text-[11px] text-muted-foreground hidden sm:flex">
+              Total &amp; bayar sekaligus per karyawan (1 bukti transfer)
+            </Text>
+          </View>
+          <View className="gap-2">
+            {unpaidReimburseGroups.map((g) => (
+              <View
+                key={g.reporterName}
+                className="flex-row flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2"
+              >
+                <View className="flex-1 min-w-[160px]">
+                  <Text className="text-xs font-semibold text-foreground">{g.reporterName}</Text>
+                  <Text className="text-[11px] text-muted-foreground">
+                    {g.items.length} klaim · Total{" "}
+                    <Text className="text-[11px] font-bold text-primary">{rupiah(g.total)}</Text>
+                  </Text>
+                </View>
+                <Button
+                  size="sm"
+                  className="h-8 px-3"
+                  onPress={() =>
+                    setBulkReimburseTarget({
+                      reporterName: g.reporterName,
+                      reporterBank: g.reporterBank,
+                      items: g.items,
+                    })
+                  }
+                >
+                  <CreditCard size={13} color={colors.background} />
+                  <Text className="text-xs font-semibold text-white">Bayar Sekaligus</Text>
+                </Button>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
       <FilterBar
         search={q}
         onSearch={setQ}
@@ -608,6 +702,53 @@ export function ModuleList({ def, title, headerExtra }: { def: ModuleDef; title?
           selectedIds={selectedRowIds}
           onSelectionChange={(ids) => setSelection({ scope: selectionScope, ids })}
           onBulkDelete={deleteAllowed ? () => setBulkConfirmOpen(true) : undefined}
+          bulkActions={
+            canBulkPayReimbursement
+              ? (ids) => {
+                  const chosen = rows.filter((r) => ids.includes(String(r.id)));
+                  const eligible = chosen.filter(
+                    (r) =>
+                      r.fundingSource === "TALANGAN_PRIBADI" &&
+                      (r.status === "Dilaporkan" || r.status === "Disetujui"),
+                  );
+                  if (eligible.length === 0 || eligible.length !== chosen.length) return null;
+                  const reporters = new Set(eligible.map((r) => String(r.reporterId || r.pelapor || "")));
+                  if (reporters.size !== 1) return null;
+                  const first = eligible[0]!;
+                  const total = eligible.reduce((s, r) => s + Math.round(Number(r.nominal || 0)), 0);
+                  const reporterName = String(first.pelapor || "Karyawan");
+                  const reporterBank =
+                    first.reporterBank && first.reporterBank !== "-" ? String(first.reporterBank) : null;
+                  const items: BulkReimbursementItem[] = eligible.map((r) => ({
+                    id: String(r.id),
+                    tanggal: String(r.tanggal || "-"),
+                    kategori: r.kategori ? String(r.kategori) : undefined,
+                    alasan: r.alasan ? String(r.alasan) : undefined,
+                    nominal: Math.round(Number(r.nominal || 0)),
+                    status: String(r.status),
+                  }));
+                  return (
+                    <Button
+                      size="sm"
+                      className="h-8 px-2.5 flex-row items-center gap-1.5"
+                      onPress={() =>
+                        setBulkReimburseTarget({
+                          reporterName,
+                          reporterBank,
+                          items,
+                          initialSelectedIds: items.map((it) => it.id),
+                        })
+                      }
+                    >
+                      <CreditCard size={13} color="#fff" />
+                      <Text className="text-xs font-semibold text-white">
+                        Bayar Sekaligus ({eligible.length} · {rupiah(total)})
+                      </Text>
+                    </Button>
+                  );
+                }
+              : undefined
+          }
           actionsWidth={deleteAllowed ? 104 : 64}
           renderActions={deleteAllowed ? (r) => (
             <>
@@ -753,6 +894,21 @@ export function ModuleList({ def, title, headerExtra }: { def: ModuleDef; title?
           <RoleManagementDialog open={roleDialogOpen} onOpenChange={setRoleDialogOpen} />
           <CompanyProfileDialog open={companyDialogOpen} onOpenChange={setCompanyDialogOpen} />
         </>
+      ) : null}
+
+      {def.key === "expenses" && bulkReimburseTarget ? (
+        <BulkReimbursementDialog
+          open={!!bulkReimburseTarget}
+          onOpenChange={(v) => !v && setBulkReimburseTarget(null)}
+          reporterName={bulkReimburseTarget.reporterName}
+          reporterBank={bulkReimburseTarget.reporterBank}
+          items={bulkReimburseTarget.items}
+          initialSelectedIds={bulkReimburseTarget.initialSelectedIds}
+          onPaid={() => {
+            setSelection({ scope: selectionScope, ids: [] });
+            void refreshModule("expenses");
+          }}
+        />
       ) : null}
     </>
   );
