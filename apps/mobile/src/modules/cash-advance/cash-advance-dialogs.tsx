@@ -31,6 +31,7 @@ export type CashAdvance = {
   amount: number;
   approvedAmount: number | null;
   disbursedAmount: number | null;
+  disburseAdminFee?: number;
   disbursedAt: string | null;
   disburseAccountCode: string | null;
   disburseMethod: string | null;
@@ -43,6 +44,7 @@ export type CashAdvance = {
   spentAmount: number;
   returnedAmount: number;
   reimbursedAmount: number;
+  reimburseAdminFee?: number;
   remaining: number;
   shortage: number;
   reportedTotal: number;
@@ -383,6 +385,7 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
   const [rejectReason, setRejectReason] = React.useState("");
   const [disAccount, setDisAccount] = React.useState("");
   const [disAmount, setDisAmount] = React.useState("");
+  const [disAdminFee, setDisAdminFee] = React.useState("");
   const [disMethod, setDisMethod] = React.useState<"TRANSFER" | "TUNAI">("TRANSFER");
   const [disDate, setDisDate] = React.useState(today());
   const [disFileId, setDisFileId] = React.useState<number | null>(null);
@@ -418,12 +421,14 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
   const [itFiles, setItFiles] = React.useState<number[]>([]);
   const [itKey, setItKey] = React.useState(0);
   const [reportNote, setReportNote] = React.useState("");
+  const [allowEmptyReport, setAllowEmptyReport] = React.useState(false);
   const [leftover, setLeftover] = React.useState<"RETURN" | "KEEP">("KEEP");
   const [shortageFrom, setShortageFrom] = React.useState<"CASH" | "WALLET">("CASH");
   const [retAccount, setRetAccount] = React.useState("");
   const [retAmount, setRetAmount] = React.useState("");
   const [retFileId, setRetFileId] = React.useState<number | null>(null);
   const [reimAccount, setReimAccount] = React.useState("");
+  const [reimAdminFee, setReimAdminFee] = React.useState("");
   // Pemeriksaan per nota saat verifikasi: nota tanpa keputusan = sah penuh.
   const [reviews, setReviews] = React.useState<Record<number, ItemReviewDraft>>({});
   const setReview = (id: number, patch: Partial<ItemReviewDraft>) => {
@@ -566,6 +571,12 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                 strong
                 value={`${rupiah(disbursed)} · ${row.disburseMethod === "TUNAI" ? "Tunai" : "Transfer"} ${row.disburseAccountCode ? `[${row.disburseAccountCode}]` : ""} · ${tanggal(row.disbursedAt ?? undefined)}`}
               />
+            ) : null}
+            {(row.disburseAdminFee ?? 0) > 0 ? (
+              <Row2 label="Biaya admin pencairan" value={`${rupiah(row.disburseAdminFee ?? 0)} (COA 7200.01)`} />
+            ) : null}
+            {(row.reimburseAdminFee ?? 0) > 0 ? (
+              <Row2 label="Biaya admin transfer kekurangan" value={`${rupiah(row.reimburseAdminFee ?? 0)} (COA 7200.01)`} />
             ) : null}
             {row.disburseFile ? (
               <Row2
@@ -855,6 +866,14 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                   accounts={accounts}
                 />
               </FormField>
+              <FormField label="Biaya admin transfer (Rp, opsional)" hint="Masuk COA Biaya Adm Bank (7200.01), tidak menambah saldo karyawan">
+                <Input
+                  value={disAdminFee}
+                  onChangeText={(v) => setDisAdminFee(formatThousands(v))}
+                  keyboardType="numeric"
+                  placeholder="0"
+                />
+              </FormField>
               <FormField label="3. Bukti transfer / serah terima (opsional)">
                 <FileUploader label="Pilih foto / PDF bukti" kind="semua" category="uang-jalan" autoFlush onUploaded={(fid) => setDisFileId(fid)} />
               </FormField>
@@ -890,9 +909,11 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                       // simpan status DISETUJUI dulu — bila pencairan gagal, tombol ulang cukup mencairkan saja
                       setRow(await api<CashAdvance>("POST", `/cash-advances/${row.id}/approve`, { approvedAmount: amount }));
                     }
+                    const fee = parseRp(disAdminFee);
                     return api<CashAdvance>("POST", `/cash-advances/${row.id}/disburse`, {
                       accountCode: disAccount,
                       amount,
+                      ...(fee > 0 ? { adminFee: fee } : {}),
                       method: disMethod,
                       date: disDate,
                       fileId: disFileId ?? undefined,
@@ -912,16 +933,38 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                 <Input value={reportNote} onChangeText={setReportNote} placeholder="Contoh: survey selesai, sisa uang Rp 50.000" />
               </FormField>
               {row.items.length === 0 ? (
-                <Text className="text-xs text-warning">
-                  Belum ada rincian biaya yang dicatat. Tambahkan biaya dulu jika uang sudah dipakai, atau lanjut kirim laporan bila uang utuh tidak terpakai.
-                </Text>
+                <View className="gap-1.5">
+                  <Text className="text-xs text-warning">
+                    Belum ada nota biaya yang dicatat. Tambahkan nota dulu bila uang sudah dipakai.
+                  </Text>
+                  <Pressable
+                    onPress={() => setAllowEmptyReport((v) => !v)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: allowEmptyReport }}
+                    className="flex-row items-center gap-2 py-1"
+                  >
+                    <View className={`h-4 w-4 rounded border items-center justify-center ${allowEmptyReport ? "bg-primary border-primary" : "border-border bg-background"}`}>
+                      {allowEmptyReport ? <Text className="text-[10px] font-bold text-white">✓</Text> : null}
+                    </View>
+                    <Text className="text-xs text-foreground">Tidak ada pemakaian (seluruh dana dikembalikan utuh)</Text>
+                  </Pressable>
+                </View>
               ) : null}
               {pendingRevision.length > 0 ? (
                 <Text className="text-xs text-warning">Perbaiki {pendingRevision.length} nota bertanda Revisi dulu sebelum mengirim ulang.</Text>
               ) : null}
               <Button
-                disabled={busy || pendingRevision.length > 0}
-                onPress={() => run(() => api<CashAdvance>("POST", `/cash-advances/${row.id}/report`, { note: reportNote.trim() || undefined }), "Laporan dikirim ke Finance")}
+                disabled={busy || pendingRevision.length > 0 || (row.items.length === 0 && !allowEmptyReport)}
+                onPress={() =>
+                  run(
+                    () =>
+                      api<CashAdvance>("POST", `/cash-advances/${row.id}/report`, {
+                        note: reportNote.trim() || undefined,
+                        ...(row.items.length === 0 && allowEmptyReport ? { allowEmpty: true } : {}),
+                      }),
+                    "Laporan dikirim ke Finance",
+                  )
+                }
               >
                 <Text className="text-white font-semibold">{row.reportedAt ? "Kirim ulang laporan ke Finance" : "Kirim laporan biaya ke Finance"}</Text>
               </Button>
@@ -1032,9 +1075,22 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                       />
                     </FormField>
                     {shortageFrom === "CASH" ? (
-                      <FormField label="Dibayar dari akun" required>
-                        <AccountSelect value={reimAccount} onChange={setReimAccount} accounts={accounts} />
-                      </FormField>
+                      <>
+                        <FormField label="Dibayar dari akun" required>
+                          <AccountSelect value={reimAccount} onChange={setReimAccount} accounts={accounts} />
+                        </FormField>
+                        <FormField label="Biaya admin transfer (Rp, opsional)" hint="Masuk COA Biaya Adm Bank (7200.01)">
+                          <Input
+                            value={reimAdminFee}
+                            onChangeText={(v) => {
+                              setReimAdminFee(formatThousands(v));
+                              setConfirmSettle(false);
+                            }}
+                            keyboardType="numeric"
+                            placeholder="0"
+                          />
+                        </FormField>
+                      </>
                     ) : null}
                   </>
                 ) : null}
@@ -1088,7 +1144,10 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                       />
                     ) : null}
                     {shortageAmt > 0 ? (
-                      <Row2 label="Kekurangan" value={`${rupiah(shortageAmt)} · ${shortageFrom === "CASH" ? `dibayar dari ${reimAccount}` : "potong saldo petty cash"}`} />
+                      <Row2
+                        label="Kekurangan"
+                        value={`${rupiah(shortageAmt)} · ${shortageFrom === "CASH" ? `dibayar dari ${reimAccount}${parseRp(reimAdminFee) > 0 ? ` + adm ${rupiah(parseRp(reimAdminFee))}` : ""}` : "potong saldo petty cash"}`}
+                      />
                     ) : null}
                     <Text className="text-xs text-muted-foreground">Jurnal & pengeluaran akan dibuat. Bila keliru, bisa dibatalkan lewat &quot;Batalkan verifikasi&quot;.</Text>
                     <View className="flex-row gap-2 pt-1">
@@ -1111,6 +1170,7 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
                                 returnFileId: effectiveRetAmt > 0 ? retFileId ?? undefined : undefined,
                                 shortageFrom,
                                 reimburseAccountCode: reimAccount || undefined,
+                                ...(shortageFrom === "CASH" && parseRp(reimAdminFee) > 0 ? { adminFee: parseRp(reimAdminFee) } : {}),
                                 items: decisions,
                               }),
                             "Laporan diverifikasi & dibukukan",

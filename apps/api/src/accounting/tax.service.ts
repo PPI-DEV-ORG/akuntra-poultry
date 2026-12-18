@@ -45,7 +45,7 @@ export class TaxService {
       where: {
         accountCode: { in: taxAccounts },
         entry: {
-          status: "POSTED",
+          status: { in: ["POSTED", "REVERSED"] },
           date: { lte: endDate },
         },
       },

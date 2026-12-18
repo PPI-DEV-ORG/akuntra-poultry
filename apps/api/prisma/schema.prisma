@@ -1312,6 +1312,7 @@ model Expense {
   paymentMethod       String?
   approvedAmount      Decimal?           @db.Decimal(18, 2)
   paidAmount          Decimal?           @db.Decimal(18, 2)
+  adminFee            Decimal?           @db.Decimal(18, 2)
   paidAccountCode     String?
   paidById            Int?
   paidBy              User?              @relation("ExpensePayer", fields: [paidById], references: [id], onDelete: SetNull)
@@ -1365,6 +1366,7 @@ model CashAdvance {
   rejectReason        String?            @db.Text
   // Pencairan (kas keluar)
   disbursedAmount     Decimal?           @db.Decimal(18, 2)
+  disburseAdminFee    Decimal?           @db.Decimal(18, 2)
   disbursedAt         DateTime?          @db.Date
   disburseAccountCode String?
   disburseMethod      String?
@@ -1384,6 +1386,7 @@ model CashAdvance {
   returnFileId        Int?
   returnFile          File?              @relation("CashAdvance_returnFileId", fields: [returnFileId], references: [id], onDelete: SetNull)
   reimbursedAmount    Decimal?           @db.Decimal(18, 2)
+  reimburseAdminFee   Decimal?           @db.Decimal(18, 2)
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 

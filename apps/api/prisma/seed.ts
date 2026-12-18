@@ -663,6 +663,7 @@ async function main() {
     CIT_EXPENSE: "7201",
     RETAINED_EARNINGS: "3102",
     ROUNDING: "7202",
+    BANK_ADMIN_FEE: "7200.01",
     SUB_PREPAID: "1401",
     SUB_EXPENSE_DEFAULT: "6122",
   };

@@ -840,6 +840,7 @@ export class PostingRules {
       id: number;
       number: string;
       amount: number;
+      adminFee?: number | null;
       paidAccountCode: string;
       projectId?: number | null;
       partyId?: number | null;
@@ -850,6 +851,7 @@ export class PostingRules {
     map: Record<string, string>,
   ): JournalLineSpec[] {
     const amount = round(Number(exp.amount));
+    const adminFee = Math.max(0, round(Number(exp.adminFee || 0)));
     const expCode = exp.number.replace(/\/PAY$/, "").startsWith("EXP-")
       ? exp.number.replace(/\/PAY$/, "")
       : `EXP-${String(exp.id).padStart(3, "0")}`;
@@ -857,7 +859,7 @@ export class PostingRules {
     const kategori = exp.categoryName || "Operasional";
     const deskripsi = exp.description ? ` (${exp.description})` : "";
 
-    return [
+    const lines: JournalLineSpec[] = [
       {
         accountCode: map.EXPENSE_PAYABLE || "2103",
         debit: amount,
@@ -867,16 +869,28 @@ export class PostingRules {
         partyId: exp.partyId,
         projectId: exp.projectId,
       },
-      {
-        accountCode: exp.paidAccountCode || map.CASH_DEFAULT || "1000.02",
-        debit: 0,
-        credit: amount,
-        memo: `Pengeluaran Kas/Bank ${kategori} (${pelapor})${deskripsi}`.slice(0, 255),
+    ];
+    if (adminFee > 0) {
+      lines.push({
+        accountCode: map.BANK_ADMIN_FEE || "7200.01",
+        debit: adminFee,
+        credit: 0,
+        memo: `Biaya admin transfer ${expCode} (${pelapor})`.slice(0, 255),
         partyType: "EMPLOYEE",
         partyId: exp.partyId,
-        projectId: exp.projectId,
-      },
-    ];
+        projectId: null,
+      });
+    }
+    lines.push({
+      accountCode: exp.paidAccountCode || map.CASH_DEFAULT || "1000.02",
+      debit: 0,
+      credit: amount + adminFee,
+      memo: `Pengeluaran Kas/Bank ${kategori} (${pelapor})${deskripsi}${adminFee > 0 ? ` + adm Rp${adminFee.toLocaleString("id-ID")}` : ""}`.slice(0, 255),
+      partyType: "EMPLOYEE",
+      partyId: exp.partyId,
+      projectId: exp.projectId,
+    });
+    return lines;
   }
 
   /**

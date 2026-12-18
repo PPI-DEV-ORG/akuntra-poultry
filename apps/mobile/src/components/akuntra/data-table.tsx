@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import { usePathname } from "expo-router";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, MoreVertical, Search, Trash2, Edit } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,6 +17,8 @@ import type { Col, Row } from "@/constants/modules";
 
 const DEFAULT_PAGE_SIZE = 10;
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100] as const;
+// Ingat halaman & jumlah baris per halaman tiap rute/tabel agar tidak reset ke halaman 1 saat kembali dari halaman detail
+const paginationMemory = new Map<string, { page: number; limit: number }>();
 
 export function FilterBar({
   search,
@@ -110,10 +113,26 @@ export function DataTable({
   searchPlaceholder?: string;
 }) {
   const { isMobile } = useBreakpoint();
+  const pathname = usePathname();
+  const colSignature = React.useMemo(() => columns.map((c) => c.key).join("|"), [columns]);
+  const memoryKey = `${pathname || "root"}::${colSignature}`;
+  const defaultLimit = pageSize === 8 ? 10 : pageSize;
   const [mobileViewMode, setMobileViewMode] = React.useState<"cards" | "table">("cards");
   const effectiveActionsWidth = actionsWidth ?? (renderActions ? 136 : 64);
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const [limit, setLimit] = React.useState<number>(() => (pageSize === 8 ? 10 : pageSize));
+  const [currentPage, setCurrentPage] = React.useState<number>(() => paginationMemory.get(memoryKey)?.page ?? 1);
+  const [limit, setLimit] = React.useState<number>(() => paginationMemory.get(memoryKey)?.limit ?? defaultLimit);
+  const prevMemoryKeyRef = React.useRef(memoryKey);
+
+  React.useEffect(() => {
+    if (prevMemoryKeyRef.current !== memoryKey) {
+      prevMemoryKeyRef.current = memoryKey;
+      const saved = paginationMemory.get(memoryKey);
+      setCurrentPage(saved?.page ?? 1);
+      setLimit(saved?.limit ?? defaultLimit);
+      return;
+    }
+    paginationMemory.set(memoryKey, { page: currentPage, limit });
+  }, [memoryKey, currentPage, limit, defaultLimit]);
   const [internalSelectedIds, setInternalSelectedIds] = React.useState<string[]>([]);
   const selectedIds = controlledSelectedIds !== undefined ? controlledSelectedIds : internalSelectedIds;
 
@@ -146,14 +165,6 @@ export function DataTable({
       return false;
     });
   }, [rows, searchable, searchQuery, columns]);
-
-  const [prevRowCount, setPrevRowCount] = React.useState(filteredRows.length);
-  const rowCount = filteredRows.length;
-
-  if (rowCount !== prevRowCount) {
-    setPrevRowCount(rowCount);
-    setCurrentPage(1);
-  }
 
   // Sort logic
   const sortedRows = React.useMemo(() => {
@@ -573,7 +584,7 @@ export function DataTable({
             variant="outline"
             size="sm"
             disabled={validPage <= 1}
-            onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            onPress={() => setCurrentPage(Math.max(1, validPage - 1))}
             className={cn("h-9 rounded-xl px-2.5 sm:px-3 border-border/80 flex-row items-center gap-1", validPage <= 1 && "opacity-40")}
           >
             <ChevronLeft size={15} color={colors.text} />
@@ -636,7 +647,7 @@ export function DataTable({
             variant="outline"
             size="sm"
             disabled={validPage >= totalPages}
-            onPress={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            onPress={() => setCurrentPage(Math.min(totalPages, validPage + 1))}
             className={cn("h-9 rounded-xl px-3 border-border/80 flex-row items-center gap-1.5", validPage >= totalPages && "opacity-40")}
           >
             <Text className="text-xs font-semibold">Next</Text>

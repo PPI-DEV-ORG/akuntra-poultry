@@ -1,8 +1,8 @@
 import { can } from "../rbac/permissions.js";
-import { PETTY_CASH_SOURCE, pettyCashAvailable } from "./petty-cash-wallet.js";
+import { PETTY_CASH_SOURCE, pettyCashFreeWallet } from "./petty-cash-wallet.js";
 import { buildPettyCashSpendLines, pettyCashUsage } from "../accounting/cash-advance.rules.js";
 import { projectIdForSurvey } from "../accounting/project-cost.rules.js";
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -14,7 +14,7 @@ import { paginate, type PageQuery } from "../common/dto/page-query.js";
 import { orderBy, pageSkip } from "../common/utils/query.js";
 import type { ApprovalStatus } from "../generated/prisma/client.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
-import { ExpenseDto, ExpenseStatusDto } from "./dto.js";
+import { BulkPayReimbursementDto, ExpenseDto, ExpenseStatusDto } from "./dto.js";
 
 @Injectable()
 export class ExpensesService {
@@ -197,14 +197,22 @@ export class ExpensesService {
     }
 
     const amount = dto.amount ?? 0;
+    if (!Number.isFinite(Number(amount)) || Number(amount) < 0 || Number(amount) > 1_000_000_000_000) {
+      throw new BadRequestException("Nominal pengeluaran tidak valid atau melebihi batas maksimum.");
+    }
     const description = dto.description || "Pengeluaran operasional";
     const date = dto.date ? new Date(dto.date) : new Date();
     const isPettyCash = dto.fundingSource === PETTY_CASH_SOURCE;
     if (isPettyCash) {
-      const available = await pettyCashAvailable(this.prisma.main, user.id);
-      if (Number(amount) > available) {
+      const { freeAvailable, lockedInAdvances } = await pettyCashFreeWallet(this.prisma.main, user.id);
+      if (Number(amount) > freeAvailable) {
+        if (lockedInAdvances > 0) {
+          throw new BadRequestException(
+            `Saldo dompet petty cash bebas hanya Rp${freeAvailable.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} masih terikat di petty cash tugas — catat biaya langsung ke dokumen petty cash tugas tersebut agar masuk laporannya.`,
+          );
+        }
         throw new BadRequestException(
-          `Saldo petty cash Anda tidak cukup (tersedia Rp${available.toLocaleString("id-ID")}). Minta Finance mengisi saldo terlebih dahulu.`,
+          `Saldo petty cash Anda tidak cukup (tersedia Rp${freeAvailable.toLocaleString("id-ID")}). Minta Finance mengisi saldo terlebih dahulu.`,
         );
       }
     }
@@ -227,6 +235,7 @@ export class ExpensesService {
         paymentMethod: dto.paymentMethod,
         approvedAmount: dto.approvedAmount,
         paidAmount: dto.paidAmount,
+        adminFee: !isPettyCash && dto.adminFee && dto.adminFee > 0 ? Math.round(dto.adminFee) : null,
         receiptFileIds: dto.receiptFileIds,
         costCenterId,
         receiptFileId: dto.receiptFileId,
@@ -303,11 +312,16 @@ export class ExpensesService {
     const nextSource = dto.fundingSource !== undefined ? dto.fundingSource : row.fundingSource;
     if (nextSource === PETTY_CASH_SOURCE && row.status === "DILAPORKAN") {
       const nextAmount = Number(dto.amount ?? row.amount);
-      // saldo tersedia sudah dikurangi nilai lama pengeluaran ini (bila sebelumnya juga petty cash)
-      const available =
-        (await pettyCashAvailable(this.prisma.main, row.reporterId)) + (row.fundingSource === PETTY_CASH_SOURCE ? Number(row.amount) : 0);
-      if (nextAmount > available) {
-        throw new BadRequestException(`Saldo petty cash tidak cukup (tersedia Rp${available.toLocaleString("id-ID")})`);
+      // saldo dompet bebas sudah dikurangi nilai lama pengeluaran ini (bila sebelumnya juga petty cash)
+      const { freeAvailable, lockedInAdvances } = await pettyCashFreeWallet(this.prisma.main, row.reporterId);
+      const effectiveFree = freeAvailable + (row.fundingSource === PETTY_CASH_SOURCE ? Number(row.amount) : 0);
+      if (nextAmount > effectiveFree) {
+        if (lockedInAdvances > 0) {
+          throw new BadRequestException(
+            `Saldo dompet petty cash bebas hanya Rp${effectiveFree.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} terikat di petty cash tugas — catat ke dokumen tugas tersebut.`,
+          );
+        }
+        throw new BadRequestException(`Saldo petty cash tidak cukup (tersedia Rp${effectiveFree.toLocaleString("id-ID")})`);
       }
     }
 
@@ -357,6 +371,12 @@ export class ExpensesService {
           paidAccountCode: nextPaidAccountCode,
           approvedAmount: dto.approvedAmount !== undefined ? dto.approvedAmount : row.approvedAmount,
           paidAmount: dto.paidAmount !== undefined ? dto.paidAmount : row.paidAmount,
+          adminFee:
+            dto.adminFee !== undefined
+              ? nextSource !== PETTY_CASH_SOURCE && dto.adminFee > 0
+                ? Math.round(dto.adminFee)
+                : null
+              : row.adminFee,
           receiptFileIds: dto.receiptFileIds !== undefined ? dto.receiptFileIds : row.receiptFileIds,
           costCenterId: dto.costCenterId !== undefined ? dto.costCenterId : row.costCenterId,
           receiptFileId: dto.receiptFileId !== undefined ? dto.receiptFileId : row.receiptFileId,
@@ -418,6 +438,147 @@ export class ExpensesService {
         : null,
     ]);
     return { ...updated, receiptFile, paidFile };
+  }
+
+  async bulkPayReimbursement(dto: BulkPayReimbursementDto, user: RequestUser) {
+    const role = (user.role || "").toUpperCase();
+    if (!["SUPER_ADMIN", "BOS", "ADMIN", "FINANCE"].includes(role) && !can(user.role, "expenses", "P")) {
+      throw new ForbiddenException("Hanya Finance / Admin yang boleh membayar reimbursement sekaligus.");
+    }
+
+    const ids = Array.from(new Set((dto.expenseIds ?? []).map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0)));
+    if (ids.length === 0) {
+      throw new BadRequestException("Pilih minimal 1 pengeluaran reimbursement.");
+    }
+
+    const rows = await this.prisma.main.expense.findMany({
+      where: { id: { in: ids } },
+      include: { reporter: { select: { id: true, name: true } } },
+      orderBy: { id: "asc" },
+    });
+    if (rows.length !== ids.length) {
+      throw new NotFoundException("Sebagian pengeluaran yang dipilih tidak ditemukan.");
+    }
+
+    const reporterIds = new Set(rows.map((r) => r.reporterId));
+    if (reporterIds.size !== 1) {
+      throw new BadRequestException("Pembayaran reimbursement sekaligus hanya bisa untuk 1 pelapor (karyawan) yang sama.");
+    }
+
+    for (const r of rows) {
+      if (r.cashAdvanceId) {
+        throw new BadRequestException(`Pengeluaran #${r.id} berasal dari laporan petty cash, bukan reimbursement.`);
+      }
+      if (r.fundingSource !== "TALANGAN_PRIBADI") {
+        throw new BadRequestException(`Pengeluaran #${r.id} bukan Talangan Pribadi (Reimbursement).`);
+      }
+      if (!["DILAPORKAN", "DISETUJUI"].includes(r.status)) {
+        throw new BadRequestException(`Pengeluaran #${r.id} berstatus ${r.status} dan tidak bisa dibayar.`);
+      }
+    }
+
+    const mappings = await this.mappingService.getAll();
+    const resolvedPaidAccount = this.resolveExpensePayAccount(dto.paidAccountCode, dto.paymentMethod, mappings);
+    const acc = await this.prisma.main.coaAccount.findUnique({
+      where: { code: resolvedPaidAccount },
+      select: { code: true, name: true, isCash: true, isPostable: true, status: true },
+    });
+    if (!acc || !acc.isPostable || acc.status !== "AKTIF" || !acc.isCash) {
+      throw new BadRequestException("Akun Kas / Bank sumber pembayaran tidak valid.");
+    }
+
+    const paymentMethod =
+      dto.paymentMethod?.trim() ||
+      (acc.code === "1000.01" || /kas/i.test(acc.name) ? "Kas Kecil" : "Transfer Bank");
+    const adminFee = Math.max(0, Math.round(Number(dto.adminFee || 0)));
+    if (adminFee > 1_000_000_000_000) {
+      throw new BadRequestException("Biaya admin tidak valid.");
+    }
+
+    const paidAt = new Date();
+    const totalAmount = rows.reduce((s, r) => s + Math.round(Number(r.amount || 0)), 0);
+    const reporter = rows[0]!.reporter;
+
+    const updatedRows = await this.prisma.main.$transaction(async (tx) => {
+      const savedList = [];
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i]!;
+        // Biaya admin transfer dicatat 1x saja di item pertama agar COA 7200.01 tidak dobel
+        const itemAdminFee = i === 0 && adminFee > 0 ? adminFee : null;
+        let resolvedProjectId = r.projectId;
+        if (!resolvedProjectId && r.surveyId) {
+          const pid = await projectIdForSurvey(tx, r.surveyId).catch(() => null);
+          if (pid) resolvedProjectId = pid;
+        }
+        const saved = await tx.expense.update({
+          where: { id: r.id },
+          data: {
+            status: "DIBAYAR",
+            ...(resolvedProjectId !== r.projectId ? { projectId: resolvedProjectId } : {}),
+            paidAt,
+            paidById: user.id,
+            paidAmount: r.amount,
+            adminFee: itemAdminFee,
+            paidAccountCode: resolvedPaidAccount,
+            paymentMethod,
+            reimbursementStatus: "DIBAYAR",
+            ...(dto.paidFileId ? { paidFileId: dto.paidFileId } : {}),
+          },
+          include: { reporter: { select: { id: true, name: true } } },
+        });
+        await this.syncExpenseJournals(tx, saved, "post", user.id, mappings);
+        savedList.push(saved);
+      }
+
+      // Selesaikan approval yang masih MENUNGGU agar tidak menggantung di halaman Persetujuan
+      await tx.approval.updateMany({
+        where: { kind: "PENGELUARAN", entityId: { in: ids }, status: "MENUNGGU" },
+        data: { status: "DISETUJUI", decidedById: user.id, decidedAt: paidAt, note: dto.note?.trim() || "Disetujui & dibayar sekaligus" },
+      });
+
+      return savedList;
+    });
+
+    if (dto.paidFileId) {
+      await this.prisma.main.file
+        .update({
+          where: { id: dto.paidFileId },
+          data: { refType: "expense-paid", refId: String(ids[0]) },
+        })
+        .catch(() => {});
+    }
+
+    const surveyIds = Array.from(new Set(rows.map((r) => r.surveyId).filter((x): x is number => x != null)));
+    const pocIds = Array.from(new Set(rows.map((r) => r.pocReportId).filter((x): x is number => x != null)));
+    for (const sid of surveyIds) await this.syncSurveyCost(sid);
+    for (const pid of pocIds) await this.syncPocCost(pid);
+
+    await this.audit.log({
+      actor: user,
+      action: "BAYAR_REIMBURSEMENT_SEKALIGUS",
+      entityType: "expense",
+      entityId: ids[0]!,
+      detail: `${ids.length} reimbursement (${ids.map((x) => `#${x}`).join(", ")}) untuk ${reporter.name} total Rp${totalAmount.toLocaleString("id-ID")}${adminFee > 0 ? ` + adm Rp${adminFee.toLocaleString("id-ID")}` : ""} via ${resolvedPaidAccount}${dto.note?.trim() ? ` (${dto.note.trim()})` : ""}`,
+    });
+
+    await this.notifications.notify({
+      userIds: [reporter.id],
+      kind: "APPROVAL",
+      text: `${ids.length} klaim reimbursement Anda senilai total Rp${totalAmount.toLocaleString("id-ID")} telah dibayar Finance.`,
+      href: "/expenses",
+    });
+    this.notifications.dataChange("expenses", "status");
+    this.notifications.dataChange("approvals", "status");
+
+    return {
+      count: updatedRows.length,
+      totalAmount,
+      adminFee,
+      totalTransferred: totalAmount + adminFee,
+      reporter,
+      paidAccountCode: resolvedPaidAccount,
+      expenseIds: ids,
+    };
   }
 
   async setStatus(id: number, dto: ExpenseStatusDto, user: RequestUser) {
@@ -517,6 +678,13 @@ export class ExpensesService {
                 paidAt: row.paidAt ?? new Date(),
                 paidById: user.id,
                 paidAmount: row.amount,
+                adminFee: isPettyCash
+                  ? null
+                  : dto.adminFee !== undefined
+                    ? dto.adminFee > 0
+                      ? Math.round(dto.adminFee)
+                      : null
+                    : row.adminFee,
                 reimbursementStatus: row.fundingSource === "TALANGAN_PRIBADI" ? "DIBAYAR" : undefined,
                 paidAccountCode: isPettyCash ? null : resolvedPaidAccount,
               }
@@ -656,6 +824,7 @@ export class ExpensesService {
       date: Date;
       paidAt?: Date | null;
       amount: unknown;
+      adminFee?: unknown;
       description?: string | null;
       status: string;
       fundingSource?: string | null;
@@ -767,6 +936,7 @@ export class ExpensesService {
           id: exp.id,
           number: `${expCode}/PAY`,
           amount: Number(exp.amount),
+          adminFee: Number(exp.adminFee || 0),
           paidAccountCode: payAccount,
           projectId: exp.projectId,
           partyId: exp.reporterId,

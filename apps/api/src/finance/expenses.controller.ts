@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { ExpensesService } from "./expenses.service.js";
-import { ExpenseDto, ExpenseStatusDto, FinanceListQuery } from "./dto.js";
+import { BulkPayReimbursementDto, ExpenseDto, ExpenseStatusDto, FinanceListQuery } from "./dto.js";
 import { Require } from "../common/decorators/require-permission.decorator.js";
 import { CurrentUser, type RequestUser } from "../common/decorators/current-user.decorator.js";
 
@@ -40,6 +40,12 @@ export class ExpensesController {
   @Require("expenses", "U")
   update(@Param("id", ParseIntPipe) id: number, @Body() dto: ExpenseDto, @CurrentUser() user: RequestUser) {
     return this.service.update(id, dto, user);
+  }
+
+  @Post("bulk-pay-reimbursement")
+  @Require("expenses", "U")
+  bulkPayReimbursement(@Body() dto: BulkPayReimbursementDto, @CurrentUser() user: RequestUser) {
+    return this.service.bulkPayReimbursement(dto, user);
   }
 
   @Post(":id/status")
