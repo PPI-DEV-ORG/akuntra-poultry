@@ -71,6 +71,8 @@ export function evaluateSales(
   }
 
   const linkedNotes = notes.filter((n) => {
+    const st = String(n.status || "").toLowerCase();
+    if (st.includes("batal")) return false;
     if (moduleKey === "delivery-notes" && same(n.id, row.id)) return true;
     if (linkedInvoices.some((i) => same(n.invoiceId, i.id))) return true;
     return linkedSos.some((s) => same(n.clientPoId, s.id));
@@ -85,19 +87,11 @@ export function evaluateSales(
   // 2. Sales Order selesai jika SO sudah dibuat
   if (linkedSos.length) done.add("so");
 
-  // 3. Surat Jalan / Pengiriman selesai jika:
-  // - Ada surat jalan yang berstatus Dikirim atau Diterima
-  // - Atau SO menandai barang sudah dikirim (goodsDispatched: true)
-  // - Atau SO berstatus Lunas / Selesai / Dikirim
-  // - Atau invoice menandai barang sudah dikirim (goodsDispatched: true)
+  // 3. Surat Jalan / Pengiriman selesai HANYA jika benar-benar ada Surat Jalan berstatus Dikirim/Diterima
+  //    atau ditandai goodsDispatched secara eksplisit — bukan karena SO/pembayaran sudah Lunas.
   const hasShipped =
     linkedNotes.some((n) => ["Dikirim", "Diterima", "DIKIRIM", "DITERIMA"].includes(String(n.status))) ||
-    linkedSos.some(
-      (s) =>
-        Boolean(s.goodsDispatched) ||
-        ["lunas", "selesai", "dikirim"].includes(String(s.status || "").toLowerCase()) ||
-        String(s.paymentStatus || "").toLowerCase() === "lunas",
-    ) ||
+    linkedSos.some((s) => Boolean(s.goodsDispatched)) ||
     Boolean(row.goodsDispatched);
 
   if (hasShipped) done.add("ship");

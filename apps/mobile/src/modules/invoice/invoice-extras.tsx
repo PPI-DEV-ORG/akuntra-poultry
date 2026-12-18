@@ -630,12 +630,19 @@ export function InvoiceExtras({
                 <Text className="text-xs">Catat Pembayaran</Text>
               </Button>
             ) : null}
-            {canManage && !row.isProforma && sisa === 0 && row.status === "Lunas" && hasPhysicalGoods && linkedDeliveryNotes.length === 0 ? (
+            {canManage &&
+            !row.isProforma &&
+            row.status !== "Batal" &&
+            row.status !== "Dibatalkan" &&
+            linkedDeliveryNotes.filter((dn: Row) => !String(dn.status || "").toLowerCase().includes("batal")).length === 0 ? (
               <Button
                 size="sm"
                 variant="outline"
                 className="flex-row items-center gap-1 border-primary/60"
-                onPress={() => router.push(`/delivery-notes/new?invoiceId=${row.id}` as any)}
+                onPress={() => {
+                  const targetSoId = linkedSo?.id ?? row.clientPoId;
+                  router.push(`/delivery-notes/new?invoiceId=${row.id}${targetSoId ? `&soId=${targetSoId}` : ""}` as any);
+                }}
               >
                 <Truck size={13} color={colors.primary} />
                 <Text className="text-xs text-primary font-semibold">Buat Surat Jalan (DO)</Text>
@@ -1355,15 +1362,18 @@ export function InvoiceExtras({
       ) : null}
 
       {/* Panel Surat Jalan / Pengiriman Barang dari Invoice */}
-      {(hasPhysicalGoods || linkedDeliveryNotes.length > 0 || !!linkedSo) && (
+      {!row.isProforma && (
         <Panel
           title={`Surat Jalan / Pengiriman Barang (${linkedDeliveryNotes.length})`}
           subtitle="Pengiriman barang fisik yang terhubung dengan Faktur dan Sales Order ini."
           right={
-            linkedDeliveryNotes.length === 0 ? (
+            row.status !== "Batal" && row.status !== "Dibatalkan" ? (
               <Button
                 size="sm"
-                onPress={() => router.push(`/delivery-notes/new?invoiceId=${row.id}${linkedSo ? `&clientPoId=${linkedSo.id}` : ""}` as any)}
+                onPress={() => {
+                  const targetSoId = linkedSo?.id ?? row.clientPoId;
+                  router.push(`/delivery-notes/new?invoiceId=${row.id}${targetSoId ? `&soId=${targetSoId}` : ""}` as any);
+                }}
                 className="flex-row items-center gap-1.5 bg-primary"
               >
                 <Truck size={14} color="#ffffff" />
