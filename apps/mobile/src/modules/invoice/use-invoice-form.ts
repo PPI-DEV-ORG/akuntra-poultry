@@ -330,7 +330,7 @@ export function useInvoiceForm({
   >("termin");
 
   // Invoice Fields
-  const [tanggal, setTanggal] = React.useState<string>(getTodayIso);
+  const [tanggal, setTanggalState] = React.useState<string>(getTodayIso);
   const [jatuhTempo, setJatuhTempo] =
     React.useState<string>(getDefaultDueDateIso);
   const [catatan, setCatatan] = React.useState<string>(() => {
@@ -806,8 +806,39 @@ export function useInvoiceForm({
       relatedExistingInvoices,
       data.invoices?.length || 0,
       data.invoices,
+      tanggal,
     );
   });
+
+  function setTanggal(nextDate: string) {
+    setTanggalState(nextDate);
+    // Sinkronkan bulan/tahun nomor invoice bila masih memakai pola otomatis
+    if (/^(?:INV|INV-IN)\/\d{4}\/\d{2}\//i.test(nomor.trim())) {
+      if (mode === "masuk") {
+        setNomor(
+          generateInvoiceInNumber(
+            scheme,
+            relatedExistingInvoices,
+            data.invoiceIn?.length || 0,
+            data.invoiceIn,
+            continuationType,
+            nextDate,
+          ),
+        );
+      } else {
+        setNomor(
+          generateInvoiceNumber(
+            mode === "lanjut",
+            scheme,
+            relatedExistingInvoices,
+            data.invoices?.length || 0,
+            data.invoices,
+            nextDate,
+          ),
+        );
+      }
+    }
+  }
 
   const terminNumber = relatedExistingInvoices.length + 1;
 
@@ -901,7 +932,8 @@ export function useInvoiceForm({
         0,
       );
     }
-    if (sourceType === "po" && activePo?.nilai) return Number(activePo.nilai);
+    if ((sourceType === "po" || mode === "lanjut") && activePo?.nilai)
+      return Number(activePo.nilai);
     if (
       activePo?.items &&
       Array.isArray(activePo.items) &&
@@ -921,7 +953,7 @@ export function useInvoiceForm({
           selectedParentInvoice.catatan ||
           selectedParentInvoice.description ||
           "",
-      ).match(/(\d+)%/);
+      ).match(/(?:dp|termin(?:\s*\d+)?)\s*\(?(\d+)%\)?/i);
       const pct = pctMatch ? Number(pctMatch[1]) : 0;
       if (pct > 0 && pct < 100) {
         return Math.round((Number(selectedParentInvoice.nilai) / pct) * 100);
@@ -1200,27 +1232,32 @@ export function useInvoiceForm({
       setSelectedQuotationId("");
     }
 
-    if (matchedQuote) {
-      if (matchedQuote.tipePpn || matchedQuote.ppnMode)
-        setPpnMode(getInitialPpnMode(matchedQuote));
-      if (matchedQuote.pphMode) setPphMode(matchedQuote.pphMode as PphMode);
-      if (matchedQuote.discount || matchedQuote.disc)
-        setCustomDiscount(
-          formatThousands(matchedQuote.discount || matchedQuote.disc),
-        );
-      if (matchedQuote.customerId)
-        setSelectedCustomerId(String(matchedQuote.customerId));
-    }
-
+    let matchedPo: Row | null = null;
     if (parent.clientPoId) {
       setSelectedPoId(String(parent.clientPoId));
+      matchedPo =
+        (data["po-client"] ?? []).find(
+          (p: Row) => String(p.id) === String(parent.clientPoId),
+        ) || null;
     } else if (parent.po) {
-      const matchedPo = (data["po-client"] ?? []).find(
-        (p: Row) => p.nomor === parent.po || p.nomorSo === parent.po,
-      );
+      matchedPo =
+        (data["po-client"] ?? []).find(
+          (p: Row) => p.nomor === parent.po || p.nomorSo === parent.po,
+        ) || null;
       setSelectedPoId(matchedPo ? String(matchedPo.id) : "");
     } else {
       setSelectedPoId("");
+    }
+
+    if (matchedPo) {
+      setSourceType("po");
+      if (!matchedQuote && matchedPo.quotationId) {
+        matchedQuote =
+          (data.quotations ?? []).find(
+            (x: Row) => String(x.id) === String(matchedPo?.quotationId),
+          ) || null;
+        if (matchedQuote) setSelectedQuotationId(String(matchedQuote.id));
+      }
     }
 
     if (parent.leadId) {
@@ -1229,11 +1266,41 @@ export function useInvoiceForm({
       setSelectedLeadId("");
     }
 
-    if (parent.ppnMode) setPpnMode(parent.ppnMode as PpnMode);
-    else if (parent.tipePpn) setPpnMode(getInitialPpnMode(parent));
+    // Samakan prioritas PPN, PPh & diskon dengan alur dari halaman SO (matchedPo -> matchedQuote -> parent)
+    if (matchedPo?.ppnMode && matchedPo.ppnMode !== "none") {
+      setPpnMode(matchedPo.ppnMode as PpnMode);
+    } else if (
+      matchedQuote &&
+      (Number(matchedPo?.ppn || 0) > 0 || Number(matchedQuote.ppn || 0) > 0)
+    ) {
+      setPpnMode(getInitialPpnMode(matchedQuote));
+    } else if (matchedPo?.ppnMode) {
+      setPpnMode(matchedPo.ppnMode as PpnMode);
+    } else if (matchedPo?.tipePpn) {
+      setPpnMode(getInitialPpnMode(matchedPo));
+    } else if (parent.ppnMode) {
+      setPpnMode(parent.ppnMode as PpnMode);
+    } else if (parent.tipePpn) {
+      setPpnMode(getInitialPpnMode(parent));
+    } else {
+      setPpnMode("none");
+    }
 
-    if (parent.pphMode) setPphMode(parent.pphMode as PphMode);
-    if (parent.discount) setCustomDiscount(formatThousands(parent.discount));
+    const detectedPph =
+      getInitialPphMode(matchedPo) !== "none"
+        ? getInitialPphMode(matchedPo)
+        : getInitialPphMode(matchedQuote) !== "none"
+          ? getInitialPphMode(matchedQuote)
+          : getInitialPphMode(parent);
+    setPphMode(detectedPph);
+
+    const nextDisc = matchedQuote
+      ? Number(matchedQuote.disc ?? matchedQuote.discount ?? 0) || 0
+      : Array.isArray(matchedPo?.items) && matchedPo.items.length > 0
+        ? soImpliedDiscount(matchedPo)
+        : 0;
+    setCustomDiscount(nextDisc > 0 ? formatThousands(nextDisc) : "");
+    setDiscPercent("");
 
     // Clear items in lanjut mode so no physical items/cameras are selected!
     setItems([]);
@@ -1280,6 +1347,7 @@ export function useInvoiceForm({
         siblings,
         data.invoices?.length || 0,
         data.invoices,
+        tanggal,
       ),
     );
   }
@@ -1357,6 +1425,7 @@ export function useInvoiceForm({
           relatedExistingInvoices,
           data.invoices?.length || 0,
           data.invoices,
+          tanggal,
         ),
       );
     }
@@ -1373,6 +1442,7 @@ export function useInvoiceForm({
           data.invoiceIn?.length || 0,
           data.invoiceIn,
           continuationType,
+          tanggal,
         ),
       );
       return;
@@ -1384,6 +1454,7 @@ export function useInvoiceForm({
         relatedExistingInvoices,
         data.invoices?.length || 0,
         data.invoices,
+        tanggal,
       ),
     );
   }
@@ -1440,6 +1511,18 @@ export function useInvoiceForm({
     if (!match) {
       setSelectedPoId("");
       return;
+    }
+    // Jika SO sudah punya invoice DP/Termin aktif, otomatis alihkan ke mode lanjut (sama seperti buka dari halaman SO)
+    if (mode === "baru") {
+      const existingParent = continuableInvoiceOptions.find(
+        (o) => String(o.raw.clientPoId) === String(match.id),
+      );
+      if (existingParent) {
+        setMode("lanjut");
+        setContinuationType("pelunasan");
+        handleSelectParentInvoice(existingParent.id);
+        return;
+      }
     }
     setSelectedPoId(String(match.id));
     if (match.customer && match.customer !== "-") {

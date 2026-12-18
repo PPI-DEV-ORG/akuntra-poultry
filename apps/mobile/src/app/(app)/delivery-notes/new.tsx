@@ -80,9 +80,9 @@ function isUnverifiedAutoSoItems(dn: any): boolean {
 
 export default function NewDeliveryNoteScreen() {
   const router = useRouter();
-  const searchParams = useLocalSearchParams<{ id?: string; editId?: string; soId?: string; invoiceId?: string; projectId?: string }>();
+  const searchParams = useLocalSearchParams<{ id?: string; editId?: string; soId?: string; clientPoId?: string; invoiceId?: string; projectId?: string }>();
   const editId = searchParams?.editId ? String(searchParams.editId) : searchParams?.id ? String(searchParams.id) : null;
-  const initialSoId = searchParams?.soId ? String(searchParams.soId) : null;
+  const initialSoId = searchParams?.soId ? String(searchParams.soId) : searchParams?.clientPoId ? String(searchParams.clientPoId) : null;
   const initialInvoiceId = searchParams?.invoiceId ? String(searchParams.invoiceId) : null;
   const initialProjectId = searchParams?.projectId ? String(searchParams.projectId) : null;
 
@@ -109,7 +109,10 @@ export default function NewDeliveryNoteScreen() {
 
   const initialMatchSo = React.useMemo(() => {
     const tagSoNum = "";
-    const targetSoId = initialSoId || (initialExistingDn ? String(initialExistingDn.clientPoId || "") : "");
+    const targetSoId =
+      initialSoId ||
+      (initialExistingDn ? String(initialExistingDn.clientPoId || "") : "") ||
+      (initialMatchInvoice ? String(initialMatchInvoice.clientPoId || "") : "");
     const targetSoNum = initialExistingDn ? String(initialExistingDn.soNumber || tagSoNum || "") : "";
     if (!targetSoId && !targetSoNum) return null;
     return (
@@ -121,7 +124,7 @@ export default function NewDeliveryNoteScreen() {
               String(so.nomor || "").toLowerCase() === targetSoNum.toLowerCase()))
       ) ?? null
     );
-  }, [initialSoId, initialExistingDn, poClientList]);
+  }, [initialSoId, initialExistingDn, initialMatchInvoice, poClientList]);
 
   const [tanggalSj, setTanggalSj] = React.useState(() => initialExistingDn?.tanggal || new Date().toISOString().slice(0, 10));
   const [tujuanState, setTujuan] = React.useState<string | null>(null);
@@ -736,6 +739,10 @@ export default function NewDeliveryNoteScreen() {
 
   async function submit(targetStatus?: "Menunggu pengiriman" | "Dikirim") {
     if (submitting) return;
+    if (!editId && !selectedSo?.id) {
+      toast("Sales Order (SO) wajib dipilih terlebih dahulu", "danger");
+      return;
+    }
     if (!tujuan.trim()) {
       toast("Tujuan wajib diisi", "danger");
       return;
@@ -963,6 +970,21 @@ export default function NewDeliveryNoteScreen() {
             />
           </FormField>
 
+          <FormField
+            label="Sales Order (SO)"
+            required={!editId}
+            hint="Wajib pilih SO terlebih dahulu — tujuan, alasan, dan daftar barang akan terisi otomatis"
+          >
+            <PoClientSelect
+              poId={selectedSo?.id}
+              value={selectedSo ? (selectedSo.nomorSo || selectedSo.nomor || `SO #${selectedSo.id}`) : undefined}
+              onChange={handleSelectSo}
+              placeholder="Pilih Sales Order (SO)..."
+              allowClear={Boolean(editId)}
+              excludeIds={linkedSoIds}
+            />
+          </FormField>
+
           <FormField label="Lokasi Tujuan (Bisa lebih dari 1 lokasi)" required>
             <Input
               value={tujuan}
@@ -976,17 +998,6 @@ export default function NewDeliveryNoteScreen() {
               value={alasan}
               onChangeText={setAlasan}
               placeholder="Contoh: Instalasi reader access control lantai 3 & survey jalur kabel"
-            />
-          </FormField>
-
-          <FormField label="Terkait Sales Order (SO) (Opsional)" hint="Hanya SO yang belum memiliki Surat Jalan yang ditampilkan">
-            <PoClientSelect
-              poId={selectedSo?.id}
-              value={selectedSo ? (selectedSo.nomorSo || selectedSo.nomor || `SO #${selectedSo.id}`) : undefined}
-              onChange={handleSelectSo}
-              placeholder="Pilih Sales Order (SO) jika ada..."
-              allowClear
-              excludeIds={linkedSoIds}
             />
           </FormField>
 
