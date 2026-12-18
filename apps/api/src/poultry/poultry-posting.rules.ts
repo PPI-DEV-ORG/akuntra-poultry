@@ -8,6 +8,7 @@ export const POULTRY_MAPPING_KEYS = {
   OVK_INVENTORY: "POULTRY_OVK_INVENTORY",
   EGG_GRADE_A_INV: "POULTRY_EGG_GRADE_A_INV",
   EGG_GRADE_B_INV: "POULTRY_EGG_GRADE_B_INV",
+  EGG_CRACKED_INV: "POULTRY_EGG_CRACKED_INV",
   BIO_ASSET: "POULTRY_BIO_ASSET",
   BIO_ACCUM_AMORT: "POULTRY_BIO_ACCUM_AMORT",
   EGG_REVENUE: "POULTRY_EGG_REVENUE",
@@ -25,6 +26,7 @@ export const POULTRY_MAPPING_DEFAULTS: Record<string, string> = {
   [POULTRY_MAPPING_KEYS.OVK_INVENTORY]: "1142",
   [POULTRY_MAPPING_KEYS.EGG_GRADE_A_INV]: "1143",
   [POULTRY_MAPPING_KEYS.EGG_GRADE_B_INV]: "1144",
+  [POULTRY_MAPPING_KEYS.EGG_CRACKED_INV]: "1145",
   [POULTRY_MAPPING_KEYS.BIO_ASSET]: "1510",
   [POULTRY_MAPPING_KEYS.BIO_ACCUM_AMORT]: "1511",
   [POULTRY_MAPPING_KEYS.EGG_REVENUE]: "4101",
@@ -38,6 +40,8 @@ export const POULTRY_MAPPING_DEFAULTS: Record<string, string> = {
   AP: "210102",
   AR: "110302",
   CASH_DEFAULT: "1000.02",
+  CASH_PETTY: "1000.01",
+  PPN_OUT: "2100",
   EQUITY_INITIAL: "310001",
 };
 
@@ -63,8 +67,10 @@ export interface DailyProductionCostJournalInput {
   feedCostTotal: number;
   amortCostApplied: number;
   ovkCostApplied: number;
+  ovkCashCost?: number;
   ovkFromCash?: boolean;
   cashAccountCode?: string | null;
+  capitalizeToBioAsset?: boolean;
 }
 
 export interface WarehouseSortingJournalInput {
@@ -72,6 +78,7 @@ export interface WarehouseSortingJournalInput {
   sortingDateIso: string;
   gradeAKg: number;
   gradeBKg: number;
+  crackedKg?: number;
   feedCostTotal: number;
   amortCostApplied: number;
   ovkCostApplied: number;
@@ -81,8 +88,9 @@ export interface EggDeliveryJournalInput {
   sjNumber: string;
   poNumber: string;
   customerId: number;
-  gradeType: "GRADE_A" | "GRADE_B";
+  gradeType: "GRADE_A" | "GRADE_B" | "CRACKED";
   totalInvoiceAmount: number;
+  ppnAmount?: number;
   cogsAmount: number;
 }
 
@@ -169,9 +177,65 @@ export class PoultryPostingRules {
   ): JournalLineSpec[] {
     const feedAmt = round(input.feedCostTotal);
     const amortAmt = round(input.amortCostApplied);
-    const ovkAmt = round(input.ovkCostApplied);
+    const ovkCashAmt = round(input.ovkCashCost ?? (input.ovkFromCash ? input.ovkCostApplied : 0));
+    const ovkInvAmt = round(Math.max(0, input.ovkCostApplied - ovkCashAmt));
 
     const lines: JournalLineSpec[] = [];
+    const pettyCashAcc = input.cashAccountCode?.trim() || resolveAccount(map, "CASH_PETTY");
+
+    // Fase grower sebelum weekPeakStart (mis. W13-W23): kapitalisasi pakan & OVK ke Aset Biologis (1510)
+    if (input.capitalizeToBioAsset) {
+      const bioAssetAcc = resolveAccount(map, POULTRY_MAPPING_KEYS.BIO_ASSET);
+      if (feedAmt > 0) {
+        lines.push(
+          {
+            accountCode: bioAssetAcc,
+            debit: feedAmt,
+            credit: 0,
+            memo: `Kapitalisasi Pakan Grower ${input.batchCode} (${input.logDateIso})`,
+          },
+          {
+            accountCode: resolveAccount(map, POULTRY_MAPPING_KEYS.FEED_INVENTORY),
+            debit: 0,
+            credit: feedAmt,
+            memo: `Pemakaian Pakan Grower ${input.batchCode} (${input.logDateIso})`,
+          },
+        );
+      }
+      if (ovkInvAmt > 0) {
+        lines.push(
+          {
+            accountCode: bioAssetAcc,
+            debit: ovkInvAmt,
+            credit: 0,
+            memo: `Kapitalisasi OVK Grower ${input.batchCode} (${input.logDateIso})`,
+          },
+          {
+            accountCode: resolveAccount(map, POULTRY_MAPPING_KEYS.OVK_INVENTORY),
+            debit: 0,
+            credit: ovkInvAmt,
+            memo: `Pemakaian OVK Grower ${input.batchCode} (${input.logDateIso})`,
+          },
+        );
+      }
+      if (ovkCashAmt > 0) {
+        lines.push(
+          {
+            accountCode: bioAssetAcc,
+            debit: ovkCashAmt,
+            credit: 0,
+            memo: `Kapitalisasi OVK Non-Master Grower ${input.batchCode} (${input.logDateIso})`,
+          },
+          {
+            accountCode: pettyCashAcc,
+            debit: 0,
+            credit: ovkCashAmt,
+            memo: `Pembelian Langsung OVK (Kas Kecil) ${input.batchCode} (${input.logDateIso})`,
+          },
+        );
+      }
+      return lines;
+    }
 
     if (feedAmt > 0) {
       lines.push(
@@ -207,22 +271,36 @@ export class PoultryPostingRules {
       );
     }
 
-    if (ovkAmt > 0) {
-      const ovkCreditAcc = input.ovkFromCash
-        ? input.cashAccountCode?.trim() || resolveAccount(map, "CASH_DEFAULT")
-        : resolveAccount(map, POULTRY_MAPPING_KEYS.OVK_INVENTORY);
+    if (ovkInvAmt > 0) {
       lines.push(
         {
           accountCode: resolveAccount(map, POULTRY_MAPPING_KEYS.WIP_OVK),
-          debit: ovkAmt,
+          debit: ovkInvAmt,
           credit: 0,
           memo: `Beban OVK/Vitamin WIP ${input.batchCode} (${input.logDateIso})`,
         },
         {
-          accountCode: ovkCreditAcc,
+          accountCode: resolveAccount(map, POULTRY_MAPPING_KEYS.OVK_INVENTORY),
           debit: 0,
-          credit: ovkAmt,
+          credit: ovkInvAmt,
           memo: `Pemakaian OVK/Vitamin ${input.batchCode} (${input.logDateIso})`,
+        },
+      );
+    }
+
+    if (ovkCashAmt > 0) {
+      lines.push(
+        {
+          accountCode: resolveAccount(map, POULTRY_MAPPING_KEYS.WIP_OVK),
+          debit: ovkCashAmt,
+          credit: 0,
+          memo: `Beban OVK Non-Master WIP ${input.batchCode} (${input.logDateIso})`,
+        },
+        {
+          accountCode: pettyCashAcc,
+          debit: 0,
+          credit: ovkCashAmt,
+          memo: `Pembelian Langsung OVK (Kas Kecil) ${input.batchCode} (${input.logDateIso})`,
         },
       );
     }
@@ -314,36 +392,49 @@ export class PoultryPostingRules {
     map: Record<string, string>,
   ): JournalLineSpec[] {
     const invoiceAmt = round(input.totalInvoiceAmount);
+    const ppnAmt = round(input.ppnAmount ?? 0);
+    const netRevenue = round(Math.max(0, invoiceAmt - ppnAmt));
     const cogsAmt = round(input.cogsAmount);
     if (invoiceAmt <= 0 && cogsAmt <= 0) return [];
 
     const arAcc = resolveAccount(map, "AR");
     const revAcc = resolveAccount(map, POULTRY_MAPPING_KEYS.EGG_REVENUE);
+    const ppnOutAcc = resolveAccount(map, "PPN_OUT");
     const cogsAcc = resolveAccount(map, POULTRY_MAPPING_KEYS.EGG_COGS);
     const eggInvAcc =
       input.gradeType === "GRADE_A"
         ? resolveAccount(map, POULTRY_MAPPING_KEYS.EGG_GRADE_A_INV)
-        : resolveAccount(map, POULTRY_MAPPING_KEYS.EGG_GRADE_B_INV);
+        : input.gradeType === "CRACKED"
+          ? resolveAccount(map, POULTRY_MAPPING_KEYS.EGG_CRACKED_INV)
+          : resolveAccount(map, POULTRY_MAPPING_KEYS.EGG_GRADE_B_INV);
 
     const lines: JournalLineSpec[] = [];
 
     if (invoiceAmt > 0) {
-      lines.push(
-        {
-          accountCode: arAcc,
-          debit: invoiceAmt,
-          credit: 0,
-          partyType: "CUSTOMER",
-          partyId: input.customerId,
-          memo: `Piutang Penjualan Telur ${input.sjNumber} (${input.poNumber})`,
-        },
-        {
+      lines.push({
+        accountCode: arAcc,
+        debit: invoiceAmt,
+        credit: 0,
+        partyType: "CUSTOMER",
+        partyId: input.customerId,
+        memo: `Piutang Penjualan Telur ${input.sjNumber} (${input.poNumber})`,
+      });
+      if (netRevenue > 0) {
+        lines.push({
           accountCode: revAcc,
           debit: 0,
-          credit: invoiceAmt,
+          credit: netRevenue,
           memo: `Penjualan Telur ${input.gradeType} ${input.sjNumber}`,
-        },
-      );
+        });
+      }
+      if (ppnAmt > 0) {
+        lines.push({
+          accountCode: ppnOutAcc,
+          debit: 0,
+          credit: ppnAmt,
+          memo: `PPN Keluaran Telur ${input.sjNumber}`,
+        });
+      }
     }
 
     if (cogsAmt > 0) {

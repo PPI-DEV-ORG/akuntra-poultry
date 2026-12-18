@@ -86,7 +86,7 @@ export function PoultryAnalyticsScreen() {
 
   const [batches, setBatches] = React.useState<LpBatch[]>([]);
   const [selectedBatchId, setSelectedBatchId] = React.useState<number | null>(
-    params.batchId ? Number(params.batchId) : null,
+    params.batchId ? Number(params.batchId) : 0,
   );
   const [analytics, setAnalytics] = React.useState<LpBatchAnalytics | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -113,9 +113,12 @@ export function PoultryAnalyticsScreen() {
       const bRes = await poultryApi.listBatches();
       const list = Array.isArray(bRes) ? bRes : [];
       setBatches(list);
-      const targetId = selectedBatchId ?? list[0]?.id ?? null;
-      if (targetId && !selectedBatchId) setSelectedBatchId(targetId);
-      if (targetId) {
+      const targetId = selectedBatchId !== null ? selectedBatchId : (list[0]?.id ?? null);
+      if (targetId !== null && selectedBatchId === null) setSelectedBatchId(targetId);
+      if (targetId === 0) {
+        const ovRes = await poultryApi.getOverviewAnalytics("ACTIVE");
+        setAnalytics(ovRes);
+      } else if (targetId) {
         const aRes = await poultryApi.getBatchAnalytics(targetId);
         setAnalytics(aRes);
         setActualBirdsSold(String(aRes?.batch?.livePopulation ?? 0));
@@ -253,20 +256,31 @@ export function PoultryAnalyticsScreen() {
         }
       />
 
-      {/* Filter Pilih Batch (Dropdown Select) */}
+      {/* Filter Pilih Batch (Dropdown Select dengan Default Semua Flock Gabungan) */}
       <View className="rounded-xl border border-border/80 bg-card p-3 flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
         <View className={isMobile ? "w-full min-w-0" : "w-80"}>
           <FormField label="Pilih Batch Ayam">
             <PoultryBatchTableSelect
               batches={batches}
               selectedId={selectedBatchId}
+              includeAllOption
+              allOptionLabel="Semua Flock (Gabungan)"
+              onSelectAll={() => setSelectedBatchId(0)}
               placeholder="Pilih batch ayam..."
               title="Pilih Batch Ayam"
               onSelect={(b) => setSelectedBatchId(b.id)}
             />
           </FormField>
         </View>
-        {selectedBatchObj ? (
+        {selectedBatchId === 0 ? (
+          <View className="w-full sm:flex-1 min-w-0 flex-row items-center gap-2">
+            <StatusBadge status="ACTIVE" />
+            <Text className="flex-1 min-w-0 text-xs text-muted-foreground leading-4">
+              Gabungan {(analytics as any)?.batchCount ?? batches.filter((b) => b.status === "ACTIVE").length} flock aktif ·{" "}
+              {fmtNum(analytics?.batch?.livePopulation ?? 0)} ekor hidup
+            </Text>
+          </View>
+        ) : selectedBatchObj ? (
           <View className="w-full sm:flex-1 min-w-0 flex-row items-center gap-2">
             <StatusBadge status={selectedBatchObj.status} />
             <Text className="flex-1 min-w-0 text-xs text-muted-foreground leading-4">

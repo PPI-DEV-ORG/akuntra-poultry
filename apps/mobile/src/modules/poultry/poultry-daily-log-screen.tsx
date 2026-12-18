@@ -19,7 +19,8 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
-import { DatePicker } from "@/components/akuntra/dialogs";
+import { DatePicker, SearchableSelect } from "@/components/akuntra/dialogs";
+import { colors } from "@/tokens";
 import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,6 +76,18 @@ interface FeedRowDraft {
   weightPerSak: string;
 }
 
+interface OvkRowDraft {
+  id: string;
+  ovkCategory: "VITAMIN" | "VAKSIN" | "DESINFEKTAN";
+  isNonMaster: boolean;
+  productId: number | null;
+  customItemName: string;
+  qtySubUnit: string;
+  subUnit: string;
+  totalCost: string;
+  saveToMaster: boolean;
+}
+
 const DAILY_STEPS: WizardStepDef[] = [
   {
     title: "Kandang",
@@ -111,9 +124,9 @@ export function PoultryDailyLogScreen() {
   const [detailLog, setDetailLog] = React.useState<LpDailyFarmLog | null>(null);
   const canSeePrice = hasUserPermission(user, "poultry-batches", "P");
 
-  // Form Harian Kandang
+  // Form Harian Kandang (1 Data End-of-Day 'FULL', bisa pilih Alur Kasih Makan vs Panen)
   const [logDate, setLogDate] = React.useState(todayWibIsoClient());
-  const [manualSessionCode, setManualSessionCode] = React.useState<"S1" | "S2" | null>(null);
+  const [entryScope, setEntryScope] = React.useState<"ALL" | "FEED_CARE" | "HARVEST">("ALL");
   const [s1GoodEggs, setS1GoodEggs] = React.useState("0");
   const [s1BrokenEggs, setS1BrokenEggs] = React.useState("0");
   const [s2GoodEggs, setS2GoodEggs] = React.useState("0");
@@ -122,10 +135,7 @@ export function PoultryDailyLogScreen() {
   const [cullCount, setCullCount] = React.useState("0");
   const [sickCount, setSickCount] = React.useState("0");
   const [mortalityReason, setMortalityReason] = React.useState("");
-  const [ovkMode, setOvkMode] = React.useState<"INVENTORY" | "CASH">("INVENTORY");
-  const [ovkProductId, setOvkProductId] = React.useState<number | null>(null);
-  const [ovkQty, setOvkQty] = React.useState("");
-  const [ovkCost, setOvkCost] = React.useState("0");
+  const [ovkRows, setOvkRows] = React.useState<OvkRowDraft[]>([]);
   const [ovkNotes, setOvkNotes] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [feedRows, setFeedRows] = React.useState<FeedRowDraft[]>([]);
@@ -240,18 +250,45 @@ export function PoultryDailyLogScreen() {
     () => (inventory?.feeds ?? []).filter((f) => f.product?.poultryItemType !== "OVK"),
     [inventory],
   );
-  const ovkBalances = React.useMemo(
-    () => (inventory?.feeds ?? []).filter((f) => f.product?.poultryItemType === "OVK"),
-    [inventory],
-  );
-  const selectedOvkBal = ovkBalances.find((f) => f.productId === ovkProductId) ?? null;
-  const estimatedOvkCost = React.useMemo(() => {
-    if (ovkMode !== "INVENTORY" || !selectedOvkBal) return numMoney(ovkCost);
-    const qty = Math.max(0, num(ovkQty));
-    return Math.round(qty * Number(selectedOvkBal.movingAvgCostPerKg ?? 0));
-  }, [ovkCost, ovkMode, ovkQty, selectedOvkBal]);
+  const ovkBalances = React.useMemo(() => {
+    const ovkList = (inventory as any)?.ovks;
+    if (Array.isArray(ovkList) && ovkList.length > 0) return ovkList;
+    return (inventory?.feeds ?? []).filter((f) => f.product?.poultryItemType === "OVK");
+  }, [inventory]);
 
-  // Status sesi Pagi (S1) & Sore (S2) pada batch & tanggal terpilih
+  const addOvkRow = (isNonMaster = false) => {
+    const firstOvk = ovkBalances[0];
+    setOvkRows((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        ovkCategory: (firstOvk?.product?.ovkCategory as any) || "VITAMIN",
+        isNonMaster,
+        productId: !isNonMaster && firstOvk ? firstOvk.productId : null,
+        customItemName: "",
+        qtySubUnit: "10",
+        subUnit: firstOvk?.product?.subUnit || "gram",
+        totalCost: "0",
+        saveToMaster: false,
+      },
+    ]);
+  };
+
+  const estimatedOvkCost = React.useMemo(() => {
+    return ovkRows.reduce((sum, r) => {
+      const q = Math.max(0, num(r.qtySubUnit));
+      if (r.isNonMaster) return sum + numMoney(r.totalCost);
+      const bal = ovkBalances.find((o: any) => o.productId === r.productId);
+      const conv = Math.max(1, Number(bal?.product?.subUnitsPerUnit ?? 1));
+      const perSub =
+        Number(bal?.movingAvgPerSub ?? 0) > 0
+          ? Number(bal.movingAvgPerSub)
+          : Number(bal?.movingAvgCostPerKg ?? bal?.product?.purchasePrice ?? 0) / conv;
+      return sum + Math.round(q * perSub);
+    }, 0);
+  }, [ovkBalances, ovkRows]);
+
+  // Laporan End-of-Day tunggal ('FULL') pada batch & tanggal terpilih
   const logsForDate = React.useMemo(
     () =>
       logs.filter(
@@ -261,21 +298,16 @@ export function PoultryDailyLogScreen() {
       ),
     [logDate, logs, selectedBatchId],
   );
-  const s1LogForDate = logsForDate.find((l) => l.sessionCode === "S1" || l.sessionCode === "FULL");
-  const s2LogForDate = logsForDate.find((l) => l.sessionCode === "S2" || l.sessionCode === "FULL");
-  const recommendedSession: "S1" | "S2" = s1LogForDate && !s2LogForDate ? "S2" : "S1";
-  const sessionCode: "S1" | "S2" = manualSessionCode ?? recommendedSession;
+  const fullLogForDate =
+    logsForDate.find((l) => l.sessionCode === "FULL") ?? logsForDate[0] ?? null;
+  const sessionCode = "FULL" as const;
 
-  // Hitungan Otomatis Real-Time sesuai sesi aktif
+  // Hitungan Otomatis Real-Time End-of-Day (Pagi + Sore)
   const livePop = selectedBatch?.livePopulation ?? 0;
   const totalGoodEggs =
-    sessionCode === "S1"
-      ? Math.max(0, Math.round(num(s1GoodEggs)))
-      : Math.max(0, Math.round(num(s2GoodEggs)));
+    Math.max(0, Math.round(num(s1GoodEggs))) + Math.max(0, Math.round(num(s2GoodEggs)));
   const totalBrokenEggs =
-    sessionCode === "S1"
-      ? Math.max(0, Math.round(num(s1BrokenEggs)))
-      : Math.max(0, Math.round(num(s2BrokenEggs)));
+    Math.max(0, Math.round(num(s1BrokenEggs))) + Math.max(0, Math.round(num(s2BrokenEggs)));
   const totalTrays = Math.floor(totalGoodEggs / unitSettings.eggsPerTray);
   const remainderEggs = totalGoodEggs % unitSettings.eggsPerTray;
   const hdpPct = livePop > 0 ? (totalGoodEggs / livePop) * 100 : 0;
@@ -381,59 +413,70 @@ export function PoultryDailyLogScreen() {
       toast("Pilih kandang terlebih dahulu.", "warning");
       return;
     }
-    if (ovkMode === "INVENTORY" && selectedOvkBal && num(ovkQty) > Number(selectedOvkBal.qtyKg) + 0.0001) {
+    if (fullLogForDate?.status === "SORTED_LOCKED") {
       toast(
-        `Stok ${selectedOvkBal.product?.name ?? "OVK"} di gudang tinggal ${fmtNum(Number(selectedOvkBal.qtyKg))} ${selectedOvkBal.product?.unit ?? "Kg"}.`,
-        "warning",
-      );
-      return;
-    }
-    const activeSessionLog = sessionCode === "S1" ? s1LogForDate : s2LogForDate;
-    if (activeSessionLog?.status === "SORTED_LOCKED") {
-      toast(
-        `Laporan ${formatSessionLabel(sessionCode)} tanggal ${logDate} sudah ditimbang & dikunci oleh Gudang.`,
+        `Laporan harian tanggal ${logDate} sudah ditimbang & dikunci oleh Gudang.`,
         "warning",
       );
       return;
     }
     const idempKey = generateSyncKey(selectedBatch.id, logDate, sessionCode);
+    const ovkPayloadItems = ovkRows
+      .filter((r) => num(r.qtySubUnit) > 0 && (r.isNonMaster ? r.customItemName.trim() : r.productId))
+      .map((r) => ({
+        ovkCategory: r.ovkCategory,
+        isNonMaster: r.isNonMaster,
+        ...(r.isNonMaster
+          ? {
+              customItemName: r.customItemName.trim(),
+              totalCost: numMoney(r.totalCost),
+              saveToMaster: r.saveToMaster,
+            }
+          : {
+              productId: r.productId!,
+            }),
+        qtySubUnit: num(r.qtySubUnit),
+        subUnit: r.subUnit || "gram",
+      }));
+
     const payload: Record<string, any> = {
       batchId: selectedBatch.id,
       logDate,
       sessionCode,
-      mortalityCount: Math.round(num(mortalityCount)),
-      cullCount: Math.round(num(cullCount)),
-      sickCount: Math.round(num(sickCount)),
-      mortalityReason: mortalityReason.trim() || undefined,
-      s1GoodEggs: sessionCode === "S1" ? Math.round(num(s1GoodEggs)) : 0,
-      s1BrokenEggs: sessionCode === "S1" ? Math.round(num(s1BrokenEggs)) : 0,
-      s2GoodEggs: sessionCode === "S2" ? Math.round(num(s2GoodEggs)) : 0,
-      s2BrokenEggs: sessionCode === "S2" ? Math.round(num(s2BrokenEggs)) : 0,
-      submittedSession: sessionCode,
-      feedItems: feedRows
-        .filter((r) => num(r.inputQty) > 0)
-        .map((r) => ({
-          session: r.session,
-          fedAtTime: r.fedAtTime,
-          productId: r.productId,
-          inputUnit: r.inputUnit,
-          inputQty: num(r.inputQty),
-          ...(r.inputUnit === "SAK" && num(r.weightPerSak) > 0
-            ? { weightPerUnitKg: num(r.weightPerSak) }
-            : {}),
-        })),
-      careChecklist,
-      ...(ovkMode === "INVENTORY" && ovkProductId && num(ovkQty) > 0
+      entryScope,
+      ...(entryScope !== "FEED_CARE"
         ? {
-            ovkProductId,
-            ovkQty: num(ovkQty),
-            ovkCost: estimatedOvkCost,
-            ovkNotes: selectedOvkBal?.product?.name || ovkNotes.trim() || undefined,
+            mortalityCount: Math.round(num(mortalityCount)),
+            cullCount: Math.round(num(cullCount)),
+            sickCount: Math.round(num(sickCount)),
+            mortalityReason: mortalityReason.trim() || undefined,
+            s1GoodEggs: Math.round(num(s1GoodEggs)),
+            s1BrokenEggs: Math.round(num(s1BrokenEggs)),
+            s2GoodEggs: Math.round(num(s2GoodEggs)),
+            s2BrokenEggs: Math.round(num(s2BrokenEggs)),
           }
-        : {
-            ovkCost: numMoney(ovkCost),
+        : {}),
+      submittedSession: "BOTH",
+      ...(entryScope !== "HARVEST"
+        ? {
+            feedItems: feedRows
+              .filter((r) => num(r.inputQty) > 0)
+              .map((r) => ({
+                session: r.session,
+                fedAtTime: r.fedAtTime,
+                productId: r.productId,
+                inputUnit: r.inputUnit,
+                inputQty: num(r.inputQty),
+                ...(r.inputUnit === "SAK" && num(r.weightPerSak) > 0
+                  ? { weightPerUnitKg: num(r.weightPerSak) }
+                  : {}),
+              })),
+            careChecklist,
+            ovkItems: ovkPayloadItems,
+            ovkCost: estimatedOvkCost,
             ovkNotes: ovkNotes.trim() || undefined,
-          }),
+          }
+        : {}),
       notes: notes.trim() || undefined,
       syncIdempotencyKey: idempKey,
     };
@@ -444,11 +487,11 @@ export function PoultryDailyLogScreen() {
       toast(
         res?.warnings?.length
           ? `Laporan tersimpan. Catatan: ${res.warnings[0]}`
-          : "Laporan harian kandang berhasil disimpan!",
+          : "Laporan harian End-of-Day berhasil disimpan!",
       );
       setStep(0);
-      setManualSessionCode(null);
       setFeedRows([]);
+      setOvkRows([]);
       setS1GoodEggs("0");
       setS1BrokenEggs("0");
       setS2GoodEggs("0");
@@ -457,9 +500,6 @@ export function PoultryDailyLogScreen() {
       setCullCount("0");
       setSickCount("0");
       setMortalityReason("");
-      setOvkProductId(null);
-      setOvkQty("");
-      setOvkCost("0");
       setOvkNotes("");
       setNotes("");
       void loadData();
@@ -547,7 +587,6 @@ export function PoultryDailyLogScreen() {
                       title="Pilih Kandang & Batch Ayam"
                       onSelect={(b) => {
                         setSelectedBatchId(b.id);
-                        setManualSessionCode(null);
                       }}
                     />
                   </FormField>
@@ -559,7 +598,6 @@ export function PoultryDailyLogScreen() {
                       value={logDate}
                       onChange={(d) => {
                         setLogDate(d);
-                        setManualSessionCode(null);
                       }}
                       placeholder="Pilih tanggal laporan"
                     />
@@ -582,77 +620,63 @@ export function PoultryDailyLogScreen() {
                   </Text>
                 </View>
 
-                <FormField label="Pilih Sesi Laporan (Pagi & Sore Disimpan Terpisah)" required>
-                  <View className="flex-col sm:flex-row gap-2.5">
-                    <Pressable
-                      onPress={() => setManualSessionCode("S1")}
-                      className={`flex-1 rounded-xl border p-3 gap-1 ${
-                        sessionCode === "S1"
-                          ? "border-primary bg-primary/10"
-                          : "border-border/80 bg-background/60"
-                      }`}
-                    >
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text
-                          className={`text-sm font-bold ${
-                            sessionCode === "S1" ? "text-primary" : "text-foreground"
-                          }`}
-                        >
-                          Sesi Pagi (10:00)
-                        </Text>
-                        <StatusBadge
-                          status={
-                            s1LogForDate
-                              ? s1LogForDate.status === "SORTED_LOCKED"
-                                ? "SELESAI"
-                                : "SUBMITTED"
-                              : "BELUM"
-                          }
-                        />
-                      </View>
-                      <Text className="text-xs text-muted-foreground">
-                        {s1LogForDate
-                          ? s1LogForDate.status === "SORTED_LOCKED"
-                            ? "Sudah ditimbang & dikunci gudang"
-                            : "Sudah diisi (bisa diperbarui sebelum ditimbang)"
-                          : "Belum diisi hari ini"}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => setManualSessionCode("S2")}
-                      className={`flex-1 rounded-xl border p-3 gap-1 ${
-                        sessionCode === "S2"
-                          ? "border-primary bg-primary/10"
-                          : "border-border/80 bg-background/60"
-                      }`}
-                    >
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text
-                          className={`text-sm font-bold ${
-                            sessionCode === "S2" ? "text-primary" : "text-foreground"
-                          }`}
-                        >
-                          Sesi Sore (16:00)
-                        </Text>
-                        <StatusBadge
-                          status={
-                            s2LogForDate
-                              ? s2LogForDate.status === "SORTED_LOCKED"
-                                ? "SELESAI"
-                                : "SUBMITTED"
-                              : "BELUM"
-                          }
-                        />
-                      </View>
-                      <Text className="text-xs text-muted-foreground">
-                        {s2LogForDate
-                          ? s2LogForDate.status === "SORTED_LOCKED"
-                            ? "Sudah ditimbang & dikunci gudang"
-                            : "Sudah diisi (bisa diperbarui sebelum ditimbang)"
-                          : "Belum diisi hari ini"}
-                      </Text>
-                    </Pressable>
+                <FormField label="Pilih Alur Pencatatan (1 Data End-of-Day per Hari)" required>
+                  <View className="flex-col sm:flex-row gap-2">
+                    {(
+                      [
+                        {
+                          key: "ALL",
+                          title: "Lengkap (End-of-Day)",
+                          desc: "Catat Panen Pagi+Sore, Pakan, Obat & Pemeliharaan sekaligus.",
+                        },
+                        {
+                          key: "FEED_CARE",
+                          title: "1. Kasih Makan & Obat",
+                          desc: "Fokus pakan, vitamin/vaksin/desinfektan & perawatan kandang.",
+                        },
+                        {
+                          key: "HARVEST",
+                          title: "2. Panen Telur & Kondisi",
+                          desc: "Fokus hasil panen telur Pagi+Sore, mati, afkir & sakit.",
+                        },
+                      ] as const
+                    ).map((opt) => (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => {
+                          setEntryScope(opt.key);
+                          if (opt.key === "FEED_CARE") setStep(2);
+                          if (opt.key === "HARVEST") setStep(1);
+                        }}
+                        className={`flex-1 rounded-xl border p-3 gap-1 ${
+                          entryScope === opt.key
+                            ? "border-primary bg-primary/10"
+                            : "border-border/80 bg-background/60"
+                        }`}
+                      >
+                        <View className="flex-row items-center justify-between gap-2">
+                          <Text
+                            className={`text-xs font-bold ${
+                              entryScope === opt.key ? "text-primary" : "text-foreground"
+                            }`}
+                          >
+                            {opt.title}
+                          </Text>
+                          {opt.key === "ALL" ? (
+                            <StatusBadge
+                              status={
+                                fullLogForDate
+                                  ? fullLogForDate.status === "SORTED_LOCKED"
+                                    ? "SELESAI"
+                                    : "SUBMITTED"
+                                  : "BELUM"
+                              }
+                            />
+                          ) : null}
+                        </View>
+                        <Text className="text-[11px] text-muted-foreground">{opt.desc}</Text>
+                      </Pressable>
+                    ))}
                   </View>
                 </FormField>
               </>
@@ -668,8 +692,8 @@ export function PoultryDailyLogScreen() {
           subtitle={`Kandang: ${selectedBatch?.coopName ?? "-"} (${fmtNum(livePop)} ekor hidup)`}
         >
           <View className="gap-4">
-            {sessionCode === "S1" ? (
-              <View className="rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
+            <View className="flex-col sm:flex-row gap-3">
+              <View className="flex-1 rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
                 <Text className="text-base font-bold text-primary">Panen Pagi (Jam 10:00)</Text>
                 <View className="flex-col sm:flex-row gap-3">
                   <View className="flex-1">
@@ -696,8 +720,8 @@ export function PoultryDailyLogScreen() {
                   </View>
                 </View>
               </View>
-            ) : (
-              <View className="rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
+
+              <View className="flex-1 rounded-2xl border border-border/80 bg-background/60 p-3.5 gap-3">
                 <Text className="text-base font-bold text-primary">Panen Sore (Jam 16:00)</Text>
                 <View className="flex-col sm:flex-row gap-3">
                   <View className="flex-1">
@@ -724,7 +748,7 @@ export function PoultryDailyLogScreen() {
                   </View>
                 </View>
               </View>
-            )}
+            </View>
 
             {/* Ringkasan Telur: Dipisah antara Telur Utuh dan Telur Retak */}
             <View className="flex-col sm:flex-row gap-3">
@@ -1038,105 +1062,223 @@ export function PoultryDailyLogScreen() {
 
               <View className="rounded-xl border border-border/80 bg-background/60 p-3 gap-3">
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <Text className="text-sm font-semibold text-foreground">
-                    Obat / Vitamin (OVK)
-                  </Text>
-                  <View className="flex-row gap-1.5">
-                    <Chip
-                      active={ovkMode === "INVENTORY"}
-                      label="Dari Stok Gudang"
-                      onPress={() => setOvkMode("INVENTORY")}
-                    />
-                    <Chip
-                      active={ovkMode === "CASH"}
-                      label="Beli Langsung (Kas)"
-                      onPress={() => setOvkMode("CASH")}
-                    />
+                  <View className="flex-1 min-w-0">
+                    <Text className="text-sm font-semibold text-foreground">
+                      Obat / Vitamin / Vaksin / Desinfektan (Multiple)
+                    </Text>
+                    <Text className="text-[11px] text-muted-foreground">
+                      Pilih dari stok gudang (pakai satuan terkecil: gram / ml / vial) atau catat pembelian langsung Kas Kecil.
+                    </Text>
+                  </View>
+                  <View className="flex-row flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" onPress={() => addOvkRow(false)}>
+                      <Plus size={14} color={colors.primary} />
+                      <Text className="text-xs font-semibold text-primary">+ Dari Stok</Text>
+                    </Button>
+                    <Button size="sm" variant="outline" onPress={() => addOvkRow(true)}>
+                      <Plus size={14} color={colors.foreground} />
+                      <Text className="text-xs font-semibold">+ Beli Langsung (Kas Kecil)</Text>
+                    </Button>
                   </View>
                 </View>
 
-                {ovkMode === "INVENTORY" ? (
+                {ovkRows.length === 0 ? (
+                  <Text className="text-xs text-muted-foreground">
+                    Belum ada pemakaian vitamin/vaksin/desinfektan ditambahkan hari ini.
+                  </Text>
+                ) : (
                   <View className="gap-2.5">
-                    {ovkBalances.length === 0 ? (
-                      <Text className="text-xs text-muted-foreground">
-                        Belum ada stok vitamin/OVK di gudang ini. Buat PO & Penerimaan Barang dulu, atau pilih mode &quot;Beli Langsung (Kas)&quot;.
-                      </Text>
-                    ) : (
-                      <>
-                        <FormField label="Pilih Vitamin / Obat dari Inventory Gudang">
-                          <View className="flex-row flex-wrap gap-2">
-                            <Chip
-                              active={ovkProductId === null}
-                              label="Tidak Pakai Vitamin"
-                              onPress={() => {
-                                setOvkProductId(null);
-                                setOvkQty("");
-                              }}
-                            />
-                            {ovkBalances.map((ovk) => (
-                              <Chip
-                                key={ovk.id}
-                                active={ovkProductId === ovk.productId}
-                                label={`${ovk.product?.name ?? `#${ovk.productId}`} (Stok: ${Number(ovk.qtyKg).toFixed(1)} ${ovk.product?.unit ?? "Kg"}${canSeePrice && ovk.movingAvgCostPerKg ? ` · ${rupiah(ovk.movingAvgCostPerKg)}` : ""})`}
-                                onPress={() => setOvkProductId(ovk.productId)}
-                              />
-                            ))}
-                          </View>
-                        </FormField>
+                    {ovkRows.map((row) => {
+                      const filteredBal = ovkBalances.filter(
+                        (b: any) => !b.product?.ovkCategory || b.product.ovkCategory === row.ovkCategory,
+                      );
+                      const availList = filteredBal.length > 0 ? filteredBal : ovkBalances;
+                      const selBal = ovkBalances.find((b: any) => b.productId === row.productId) ?? null;
+                      const conv = Math.max(1, Number(selBal?.product?.subUnitsPerUnit ?? 1));
+                      const availSub = selBal
+                        ? Number(selBal.qtySubUnit ?? Number(selBal.qtyKg ?? 0) * conv)
+                        : 0;
+                      const ovkOpts = availList.map(
+                        (b: any) =>
+                          `${b.product?.name ?? `#${b.productId}`} (Stok: ${fmtNum(
+                            Number(b.qtySubUnit ?? Number(b.qtyKg ?? 0) * Math.max(1, Number(b.product?.subUnitsPerUnit ?? 1))),
+                          )} ${b.product?.subUnit || b.product?.unit || "gram"})`,
+                      );
+                      const currentLabel = selBal
+                        ? `${selBal.product?.name ?? `#${selBal.productId}`} (Stok: ${fmtNum(availSub)} ${selBal.product?.subUnit || selBal.product?.unit || "gram"})`
+                        : "";
 
-                        {selectedOvkBal ? (
-                          <View className="flex-col sm:flex-row gap-3 items-start sm:items-end">
-                            <View className="flex-1 w-full">
-                              <FormField
-                                label={`Jumlah Dipakai (${selectedOvkBal.product?.unit ?? "Kg"})`}
-                              >
+                      return (
+                        <View
+                          key={row.id}
+                          className="rounded-xl border border-border/80 bg-card p-3 gap-2.5"
+                        >
+                          <View className="flex-row flex-wrap items-center justify-between gap-2">
+                            <View className="flex-row flex-wrap gap-1.5">
+                              {(["VITAMIN", "VAKSIN", "DESINFEKTAN"] as const).map((cat) => (
+                                <Chip
+                                  key={cat}
+                                  active={row.ovkCategory === cat}
+                                  label={cat}
+                                  onPress={() =>
+                                    setOvkRows((prev) =>
+                                      prev.map((x) =>
+                                        x.id === row.id
+                                          ? {
+                                              ...x,
+                                              ovkCategory: cat,
+                                              subUnit: cat === "VAKSIN" ? "vial" : x.subUnit || "gram",
+                                            }
+                                          : x,
+                                      ),
+                                    )
+                                  }
+                                />
+                              ))}
+                            </View>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onPress={() =>
+                                setOvkRows((prev) => prev.filter((x) => x.id !== row.id))
+                              }
+                            >
+                              <Trash2 size={14} color="#DC2626" />
+                            </Button>
+                          </View>
+
+                          {!row.isNonMaster ? (
+                            <FormField label="Pilih Barang dari Inventory (Tabel)">
+                              <SearchableSelect
+                                value={currentLabel}
+                                options={ovkOpts}
+                                placeholder="Cari vitamin / vaksin / desinfektan..."
+                                onChange={(chosen) => {
+                                  const idx = ovkOpts.indexOf(chosen);
+                                  const matched = idx >= 0 ? availList[idx] : null;
+                                  if (matched) {
+                                    setOvkRows((prev) =>
+                                      prev.map((x) =>
+                                        x.id === row.id
+                                          ? {
+                                              ...x,
+                                              productId: matched.productId,
+                                              subUnit:
+                                                matched.product?.subUnit ||
+                                                (x.ovkCategory === "VAKSIN" ? "vial" : "gram"),
+                                            }
+                                          : x,
+                                      ),
+                                    );
+                                  }
+                                }}
+                              />
+                            </FormField>
+                          ) : (
+                            <View className="gap-2">
+                              <FormField label="Nama Obat / Vitamin Non-Master">
                                 <Input
-                                  accessibilityLabel="Jumlah Pemakaian Vitamin"
-                                  className="h-10 text-sm font-semibold"
+                                  className="h-9 text-sm"
+                                  placeholder="Contoh: Vita Stress 100 gr"
+                                  value={row.customItemName}
+                                  onChangeText={(val) =>
+                                    setOvkRows((prev) =>
+                                      prev.map((x) =>
+                                        x.id === row.id ? { ...x, customItemName: val } : x,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </FormField>
+                              <Pressable
+                                onPress={() =>
+                                  setOvkRows((prev) =>
+                                    prev.map((x) =>
+                                      x.id === row.id ? { ...x, saveToMaster: !x.saveToMaster } : x,
+                                    ),
+                                  )
+                                }
+                                className="flex-row items-center gap-2"
+                              >
+                                {row.saveToMaster ? (
+                                  <CheckSquare size={16} color={colors.primary} />
+                                ) : (
+                                  <Square size={16} color={colors.muted} />
+                                )}
+                                <Text className="text-xs text-foreground">
+                                  Simpan juga sebagai item baru di Master Barang
+                                </Text>
+                              </Pressable>
+                            </View>
+                          )}
+
+                          <View className="flex-row flex-wrap gap-2">
+                            <View className="flex-1 min-w-[110px]">
+                              <FormField label="Jumlah Dipakai">
+                                <Input
+                                  className="h-9 text-sm"
                                   keyboardType="decimal-pad"
-                                  placeholder="Contoh: 1"
-                                  value={ovkQty}
-                                  onChangeText={setOvkQty}
+                                  value={row.qtySubUnit}
+                                  onChangeText={(val) =>
+                                    setOvkRows((prev) =>
+                                      prev.map((x) =>
+                                        x.id === row.id ? { ...x, qtySubUnit: val } : x,
+                                      ),
+                                    )
+                                  }
                                 />
                               </FormField>
                             </View>
-                            {canSeePrice ? (
-                              <View className="rounded-lg bg-primary/10 px-3 py-2">
-                                <Text className="text-[11px] text-muted-foreground">
-                                  Biaya Otomatis (Harga Inventory)
-                                </Text>
-                                <Text className="text-sm font-bold text-primary">
-                                  {rupiah(estimatedOvkCost)}
-                                </Text>
+                            <View className="flex-1 min-w-[100px]">
+                              <FormField label="Satuan Pakai">
+                                <Input
+                                  className="h-9 text-sm"
+                                  placeholder="gram / ml / vial"
+                                  value={row.subUnit}
+                                  onChangeText={(val) =>
+                                    setOvkRows((prev) =>
+                                      prev.map((x) =>
+                                        x.id === row.id ? { ...x, subUnit: val } : x,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </FormField>
+                            </View>
+                            {row.isNonMaster ? (
+                              <View className="flex-1 min-w-[120px]">
+                                <FormField label="Biaya Kas Kecil (Rp)">
+                                  <Input
+                                    className="h-9 text-sm"
+                                    keyboardType="numeric"
+                                    value={row.totalCost}
+                                    onChangeText={(val) =>
+                                      setOvkRows((prev) =>
+                                        prev.map((x) =>
+                                          x.id === row.id
+                                            ? { ...x, totalCost: formatThousands(val) }
+                                            : x,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                </FormField>
                               </View>
                             ) : null}
                           </View>
-                        ) : null}
-                      </>
-                    )}
-                  </View>
-                ) : (
-                  <View className="flex-col sm:flex-row gap-3">
-                    <View className="flex-1">
-                      <FormField label="Biaya Obat / Vitamin Hari Ini (Rp)">
-                        <Input
-                          className="h-10 text-sm"
-                          keyboardType="numeric"
-                          value={ovkCost}
-                          onChangeText={(v) => setOvkCost(formatThousands(v))}
-                        />
-                      </FormField>
-                    </View>
-                    <View className="flex-1">
-                      <FormField label="Nama Obat / Vitamin (Opsional)">
-                        <Input
-                          className="h-10 text-sm"
-                          placeholder="Contoh: Vita Stress"
-                          value={ovkNotes}
-                          onChangeText={setOvkNotes}
-                        />
-                      </FormField>
-                    </View>
+                        </View>
+                      );
+                    })}
+                    {canSeePrice && estimatedOvkCost > 0 ? (
+                      <View className="rounded-lg bg-primary/10 px-3 py-2 flex-row items-center justify-between">
+                        <Text className="text-xs text-muted-foreground">
+                          Estimasi Total Biaya OVK Hari Ini
+                        </Text>
+                        <Text className="text-sm font-bold text-primary">
+                          {rupiah(estimatedOvkCost)}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 )}
               </View>
@@ -1207,6 +1349,41 @@ export function PoultryDailyLogScreen() {
               value={`${fmtNum(totalFeedKg)} Kg (${feedGramPerBird.toFixed(1)} gr/ekor)`}
               highlight
             />
+            {feedRows.length > 0 ? (
+              <View className="pl-2 py-1 gap-0.5">
+                {feedRows.map((fr) => {
+                  const p = feedBalances.find((f) => f.productId === fr.productId)?.product;
+                  return (
+                    <Text key={fr.id} className="text-[11px] text-muted-foreground">
+                      • {fr.session} ({fr.fedAtTime}): {p?.name ?? `Pakan #${fr.productId}`} — {fr.inputQty} {fr.inputUnit}
+                    </Text>
+                  );
+                })}
+              </View>
+            ) : null}
+            <SummaryRow
+              label="Obat / Vitamin / Vaksin"
+              value={
+                ovkRows.length > 0
+                  ? `${ovkRows.length} item${canSeePrice && estimatedOvkCost > 0 ? ` (${rupiah(estimatedOvkCost)})` : ""}`
+                  : "Tidak ada"
+              }
+            />
+            {ovkRows.length > 0 ? (
+              <View className="pl-2 py-1 gap-0.5">
+                {ovkRows.map((orow) => {
+                  const p = ovkBalances.find((o: any) => o.productId === orow.productId)?.product;
+                  const nm = orow.isNonMaster
+                    ? `${orow.customItemName || "Non-Master"} (Kas Kecil)`
+                    : p?.name ?? `OVK #${orow.productId}`;
+                  return (
+                    <Text key={orow.id} className="text-[11px] text-muted-foreground">
+                      • [{orow.ovkCategory}] {nm}: {orow.qtySubUnit} {orow.subUnit}
+                    </Text>
+                  );
+                })}
+              </View>
+            ) : null}
             <SummaryRow
               label="Ayam Mati / Afkir / Sakit"
               value={`${Math.round(num(mortalityCount))} mati • ${Math.round(num(cullCount))} afkir • ${Math.round(num(sickCount))} sakit`}
@@ -1380,6 +1557,50 @@ export function PoultryDailyLogScreen() {
                       Pagi: {fmtNum(Number(detailLog.s1FeedKg))} Kg · Sore: {fmtNum(Number(detailLog.s2FeedKg))} Kg
                     </Text>
                   )}
+                </View>
+
+                {detailLog.ovkItems && detailLog.ovkItems.length > 0 ? (
+                  <View className="rounded-xl border border-border/70 bg-muted/30 p-3 gap-2">
+                    <Text className="text-xs font-bold uppercase text-foreground">
+                      Pemakaian Vitamin / Vaksin / Desinfektan ({detailLog.ovkItems.length} item)
+                    </Text>
+                    {detailLog.ovkItems.map((oi, idx) => (
+                      <View
+                        key={oi.id ?? idx}
+                        className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-1.5"
+                      >
+                        <Text className="text-xs font-medium text-foreground">
+                          [{oi.ovkCategory}] {oi.product?.name || oi.customItemName || "OVK"}
+                          {oi.isNonMaster ? " (Kas Kecil)" : ""}
+                        </Text>
+                        <Text className="text-xs font-semibold text-primary">
+                          {fmtNum(Number(oi.qtySubUnit))} {oi.subUnit}
+                          {canSeePrice && Number(oi.totalCost ?? 0) > 0
+                            ? ` · ${rupiah(Number(oi.totalCost))}`
+                            : ""}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                <View className="rounded-xl border border-primary/30 bg-primary/5 p-3 gap-1.5">
+                  <Text className="text-xs font-bold uppercase text-primary">
+                    Analitik Harian Kandang
+                  </Text>
+                  <SummaryRow label="HDP Harian" value={`${Number(detailLog.hdpPct).toFixed(1)}%`} />
+                  <SummaryRow
+                    label="Konsumsi Pakan / Ekor"
+                    value={`${Number(detailLog.feedGramPerBird).toFixed(1)} gr/ekor ${Number(detailLog.feedGramPerBird) > 130 ? "(Di atas 130 gr)" : "(Normal)"}`}
+                  />
+                  <SummaryRow
+                    label="Rasio Telur Retak"
+                    value={
+                      detailLog.totalGoodEggs + detailLog.totalBrokenEggs > 0
+                        ? `${((detailLog.totalBrokenEggs / (detailLog.totalGoodEggs + detailLog.totalBrokenEggs)) * 100).toFixed(2)}%`
+                        : "0%"
+                    }
+                  />
                 </View>
 
                 {Array.isArray(detailLog.careChecklist) && detailLog.careChecklist.length > 0 ? (

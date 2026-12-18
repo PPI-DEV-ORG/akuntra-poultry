@@ -73,6 +73,22 @@ export class PoultryDailyLogsService {
           },
           orderBy: { id: "asc" },
         },
+        ovkItems: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                unit: true,
+                ovkCategory: true,
+                subUnit: true,
+                subUnitsPerUnit: true,
+              },
+            },
+          },
+          orderBy: { id: "asc" },
+        },
         sorting: true,
       },
       orderBy: [{ logDate: "desc" }, { id: "desc" }],
@@ -125,11 +141,7 @@ export class PoultryDailyLogsService {
     }
 
     const logDate = parseBusinessDate(dto.logDate);
-    const sessionCode =
-      dto.sessionCode ??
-      (dto.submittedSession === "S1" || dto.submittedSession === "S2"
-        ? dto.submittedSession
-        : "FULL");
+    const sessionCode = dto.sessionCode ?? "FULL";
     const existingLog = await this.prisma.main.lpDailyFarmLog.findUnique({
       where: {
         batchId_logDate_sessionCode: {
@@ -138,7 +150,7 @@ export class PoultryDailyLogsService {
           sessionCode,
         },
       },
-      include: { feedItems: true },
+      include: { feedItems: true, ovkItems: true },
     });
 
     if (existingLog?.status === "SORTED_LOCKED") {
@@ -290,9 +302,154 @@ export class PoultryDailyLogsService {
       }
     }
 
-    // Validasi stok OVK & hitung biaya otomatis dari moving avg inventory bila memilih OVK gudang
+    // Validasi stok & hitung biaya multiple OVK (Vitamin / Vaksin / Desinfektan) + opsi Non-Master (Kas Kecil)
     let resolvedOvkCost = dto.ovkCost;
-    if (dto.ovkProductId && (dto.ovkQty ?? 0) > 0) {
+    const resolvedOvkItems: Array<{
+      productId: number | null;
+      customItemName: string | null;
+      ovkCategory: string;
+      qtySubUnit: number;
+      subUnit: string;
+      unitCost: number;
+      totalCost: number;
+      isNonMaster: boolean;
+      notes: string | null;
+    }> = [];
+
+    if (dto.ovkItems !== undefined) {
+      const masterOvkIds = Array.from(
+        new Set(dto.ovkItems.filter((i) => !i.isNonMaster && i.productId).map((i) => i.productId!)),
+      );
+      const [ovkProducts, ovkBalances, feedOvkBalances, stockBalances] = masterOvkIds.length
+        ? await Promise.all([
+            this.prisma.main.product.findMany({
+              where: { id: { in: masterOvkIds } },
+              select: {
+                id: true,
+                name: true,
+                unit: true,
+                ovkCategory: true,
+                subUnit: true,
+                subUnitsPerUnit: true,
+                purchasePrice: true,
+                avgCost: true,
+              },
+            }),
+            this.prisma.main.lpOvkBalance.findMany({
+              where: { warehouseId: batch.warehouseId, productId: { in: masterOvkIds } },
+            }),
+            this.prisma.main.lpFeedBalance.findMany({
+              where: { warehouseId: batch.warehouseId, productId: { in: masterOvkIds } },
+            }),
+            this.prisma.main.stockBalance.findMany({
+              where: { warehouseId: batch.warehouseId, productId: { in: masterOvkIds } },
+            }),
+          ])
+        : [[], [], [], []];
+
+      const ovkProdMap = new Map(ovkProducts.map((p) => [p.id, p]));
+      const ovkBalMap = new Map(ovkBalances.map((b) => [b.productId, b]));
+      const feedOvkMap = new Map(feedOvkBalances.map((b) => [b.productId, b]));
+      const sbMap = new Map(stockBalances.map((b) => [b.productId, b]));
+
+      for (const item of dto.ovkItems) {
+        const qtySub = round4(Number(item.qtySubUnit ?? 0));
+        if (qtySub <= 0) continue;
+
+        if (!item.isNonMaster && item.productId) {
+          const prod = ovkProdMap.get(item.productId);
+          if (!prod) {
+            throw new NotFoundException(`Produk OVK #${item.productId} tidak ditemukan.`);
+          }
+          const conv = Math.max(0.0001, Number(prod.subUnitsPerUnit ?? 1));
+          const ob = ovkBalMap.get(prod.id);
+          const fb = feedOvkMap.get(prod.id);
+          const sb = sbMap.get(prod.id);
+          const availSub = ob
+            ? round4(Number(ob.qtySubUnit))
+            : fb
+              ? round4(Number(fb.qtyKg) * conv)
+              : round4(Number(sb?.qty ?? 0) * conv);
+
+          if (qtySub > availSub + 0.0001) {
+            throw new BadRequestException(
+              `Stok ${prod.name} tidak mencukupi (tersedia ${availSub} ${prod.subUnit || prod.unit}, diminta ${qtySub}).`,
+            );
+          }
+
+          const unitCostSub =
+            item.unitCost && item.unitCost > 0
+              ? round4(item.unitCost)
+              : ob && Number(ob.movingAvgPerSub) > 0
+                ? round4(Number(ob.movingAvgPerSub))
+                : fb && Number(fb.movingAvgCostPerKg) > 0
+                  ? round4(Number(fb.movingAvgCostPerKg) / conv)
+                  : round4(Number(prod.avgCost || prod.purchasePrice || 0) / conv);
+          const lineCost =
+            item.totalCost && item.totalCost > 0 ? round2(item.totalCost) : round2(qtySub * unitCostSub);
+
+          resolvedOvkItems.push({
+            productId: prod.id,
+            customItemName: prod.name,
+            ovkCategory: item.ovkCategory ?? prod.ovkCategory ?? "VITAMIN",
+            qtySubUnit: qtySub,
+            subUnit: item.subUnit?.trim() || prod.subUnit || prod.unit || "gram",
+            unitCost: unitCostSub,
+            totalCost: lineCost,
+            isNonMaster: false,
+            notes: item.notes?.trim() || null,
+          });
+        } else {
+          const customName = item.customItemName?.trim();
+          if (!customName) {
+            throw new BadRequestException("Nama obat/vitamin non-master wajib diisi.");
+          }
+          const subUnit = item.subUnit?.trim() || "gram";
+          const lineCost =
+            item.totalCost && item.totalCost > 0
+              ? round2(item.totalCost)
+              : round2(qtySub * Number(item.unitCost ?? 0));
+          const unitCostSub = qtySub > 0 ? round4(lineCost / qtySub) : round4(Number(item.unitCost ?? 0));
+
+          let savedProductId: number | null = null;
+          if (item.saveToMaster) {
+            const sku = `OVK-CUSTOM-${Date.now().toString().slice(-6)}`;
+            const ovkCat = await this.prisma.main.productCategory.findFirst({
+              where: { name: { contains: "OVK" } },
+            });
+            const createdProd = await this.prisma.main.product.create({
+              data: {
+                sku,
+                name: customName,
+                categoryId: ovkCat?.id ?? null,
+                unit: subUnit,
+                subUnit,
+                subUnitsPerUnit: 1,
+                ovkCategory: item.ovkCategory ?? "VITAMIN",
+                poultryItemType: "OVK",
+                purchasePrice: unitCostSub,
+                status: "AKTIF",
+              },
+            });
+            savedProductId = createdProd.id;
+          }
+
+          resolvedOvkItems.push({
+            productId: savedProductId,
+            customItemName: customName,
+            ovkCategory: item.ovkCategory ?? "VITAMIN",
+            qtySubUnit: qtySub,
+            subUnit,
+            unitCost: unitCostSub,
+            totalCost: lineCost,
+            isNonMaster: true,
+            notes: item.notes?.trim() || null,
+          });
+        }
+      }
+
+      resolvedOvkCost = round2(resolvedOvkItems.reduce((s, i) => s + i.totalCost, 0));
+    } else if (dto.ovkProductId && (dto.ovkQty ?? 0) > 0) {
       const ovkQtyReq = round4(Number(dto.ovkQty));
       const ovkBal = await this.prisma.main.lpFeedBalance.findUnique({
         where: {
@@ -492,6 +649,19 @@ export class PoultryDailyLogsService {
         }
       }
 
+      // Sinkronkan rincian multi-jenis OVK / Vitamin / Vaksin / Desinfektan bila dikirim
+      if (dto.ovkItems !== undefined) {
+        await tx.lpDailyOvkItem.deleteMany({ where: { dailyLogId: log.id } });
+        if (resolvedOvkItems.length > 0) {
+          await tx.lpDailyOvkItem.createMany({
+            data: resolvedOvkItems.map((item) => ({
+              dailyLogId: log.id,
+              ...item,
+            })),
+          });
+        }
+      }
+
       if (popDelta !== 0) {
         await tx.lpBatch.update({
           where: { id: batch.id },
@@ -504,6 +674,13 @@ export class PoultryDailyLogsService {
         include: {
           feedItems: {
             include: { product: { select: { id: true, sku: true, name: true, unit: true } } },
+          },
+          ovkItems: {
+            include: {
+              product: {
+                select: { id: true, sku: true, name: true, unit: true, subUnit: true, ovkCategory: true },
+              },
+            },
           },
         },
       });

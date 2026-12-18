@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Eye, Package, Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
+import { AlertTriangle, Eye, Package, Plus, Receipt, ShoppingBag, Truck } from "lucide-react-native";
 import {
   Chip,
   EmptyState,
@@ -126,6 +126,12 @@ export function PoultrySalesScreen() {
   const [contractedB, setContractedB] = React.useState("1");
   const [priceB, setPriceB] = React.useState("24.000");
   const [poNotes, setPoNotes] = React.useState("");
+  const [ppnRate, setPpnRate] = React.useState("0");
+  const [contractedCracked, setContractedCracked] = React.useState("0");
+  const [crackedUnitMode, setCrackedUnitMode] = React.useState<"BUTIR" | "KG">("BUTIR");
+  const [priceCracked, setPriceCracked] = React.useState("1.000");
+  const [customerReceivables, setCustomerReceivables] = React.useState<any[]>([]);
+  const [creditWarning, setCreditWarning] = React.useState<any | null>(null);
 
   // Form Kirim Telur (Surat Jalan Parsial Multi-Grade)
   const [sjWarehouseId, setSjWarehouseId] = React.useState("");
@@ -133,6 +139,7 @@ export function PoultrySalesScreen() {
   const [sjUnit, setSjUnit] = React.useState<"IKAT" | "BUTIR">("IKAT");
   const [sjQtyA, setSjQtyA] = React.useState("10");
   const [sjQtyB, setSjQtyB] = React.useState("0");
+  const [sjQtyCracked, setSjQtyCracked] = React.useState("0");
   const [sjExtraProdId, setSjExtraProdId] = React.useState<string>("");
   const [sjExtraQty, setSjExtraQty] = React.useState("0");
   const [sjExtraPrice, setSjExtraPrice] = React.useState("30.000");
@@ -140,7 +147,7 @@ export function PoultrySalesScreen() {
 
   const loadAll = React.useCallback(async () => {
     try {
-      const [poRes, dnRes, custRes, whRes, invRes, unitRes, prodRes] = await Promise.all([
+      const [poRes, dnRes, custRes, whRes, invRes, unitRes, prodRes, recRes] = await Promise.all([
         poultryApi.listSalesOrders(),
         poultryApi.listDeliveryNotes(),
         api<any>("GET", "/customers?limit=100").catch(() => []),
@@ -148,10 +155,12 @@ export function PoultrySalesScreen() {
         poultryApi.getInventory().catch(() => null),
         poultryApi.getUnitSettings().catch(() => null),
         api<any>("GET", "/products?limit=200").catch(() => ({ items: [] })),
+        poultryApi.getCustomerReceivables().catch(() => []),
       ]);
       setOrders(Array.isArray(poRes) ? poRes : []);
       setDeliveries(Array.isArray(dnRes) ? dnRes : []);
       setInventory(invRes);
+      setCustomerReceivables(Array.isArray(recRes) ? recRes : []);
       if (unitRes) setUnitSettings(normalizeUnitSettings(unitRes));
       const cList = Array.isArray(custRes) ? custRes : custRes?.items ?? [];
       setCustomers(cList);
@@ -229,16 +238,41 @@ export function PoultrySalesScreen() {
     setPoStep(1);
   };
 
+  React.useEffect(() => {
+    const cid = sjPo?.customerId ?? (customerId ? Number(customerId) : null);
+    if (!cid) {
+      const t = setTimeout(() => setCreditWarning(null), 0);
+      return () => clearTimeout(t);
+    }
+    let alive = true;
+    poultryApi
+      .getCustomerCreditSummary(cid)
+      .then((res) => {
+        if (!alive) return;
+        setCreditWarning(res);
+        if (!sjPo && res?.paymentTermDays != null && res.paymentTermDays <= 7) {
+          setPaymentTermDays(String(res.paymentTermDays));
+        }
+      })
+      .catch(() => {
+        if (alive) setCreditWarning(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [customerId, sjPo]);
+
   const poAIkat = poUnit === "BUTIR" ? num(contractedA) / unitSettings.eggsPerIkat : num(contractedA);
   const poBIkat = poUnit === "BUTIR" ? num(contractedB) / unitSettings.eggsPerIkat : num(contractedB);
+  const poCrackedQty = num(contractedCracked);
 
   const handleCreatePo = async () => {
     if (!customerId) {
       toast("Pilih pembeli terlebih dahulu.", "warning");
       return;
     }
-    if (poAIkat + poBIkat <= 0) {
-      toast("Isi jumlah Grade A atau Grade B lebih dari 0.", "warning");
+    if (poAIkat + poBIkat + poCrackedQty <= 0) {
+      toast("Isi jumlah Grade A, Grade B, atau Telur Retak lebih dari 0.", "warning");
       return;
     }
     setSubmitting(true);
@@ -252,6 +286,14 @@ export function PoultrySalesScreen() {
         priceGradeAPerKg: numMoney(priceA),
         contractedGradeBIkat: Number(poBIkat.toFixed(4)),
         priceGradeBPerKg: numMoney(priceB),
+        ...(poCrackedQty > 0
+          ? {
+              contractedCrackedQty: poCrackedQty,
+              crackedUnitMode,
+              priceCrackedPerUnit: numMoney(priceCracked),
+            }
+          : {}),
+        ppnRate: num(ppnRate),
         notes: poNotes.trim() || undefined,
       });
       toast("Pesanan pembeli (PO) berhasil dibuat.");
@@ -268,6 +310,7 @@ export function PoultrySalesScreen() {
 
   const sjAIkatEff = sjUnit === "BUTIR" ? num(sjQtyA) / unitSettings.eggsPerIkat : num(sjQtyA);
   const sjBIkatEff = sjUnit === "BUTIR" ? num(sjQtyB) / unitSettings.eggsPerIkat : num(sjQtyB);
+  const sjCrackedEff = Math.max(0, num(sjQtyCracked));
   const sjExtraQtyNum = Math.max(0, num(sjExtraQty));
 
   const handleSjNext = () => {
@@ -275,8 +318,8 @@ export function PoultrySalesScreen() {
       toast("Pilih gudang tempat telur diambil.", "warning");
       return;
     }
-    if (sjAIkatEff <= 0 && sjBIkatEff <= 0 && (!sjExtraProdId || sjExtraQtyNum <= 0)) {
-      toast("Jumlah telur Grade A, Grade B, atau produk lain harus lebih dari 0.", "warning");
+    if (sjAIkatEff <= 0 && sjBIkatEff <= 0 && sjCrackedEff <= 0 && (!sjExtraProdId || sjExtraQtyNum <= 0)) {
+      toast("Jumlah telur Grade A, Grade B, Telur Retak, atau produk lain harus lebih dari 0.", "warning");
       return;
     }
     setSjStep(1);
@@ -286,9 +329,16 @@ export function PoultrySalesScreen() {
     if (!sjPo || !sjWarehouseId) return;
     setSubmitting(true);
     try {
-      const items: { gradeType: "GRADE_A" | "GRADE_B"; qtyIkat: number }[] = [];
+      const items: { gradeType: "GRADE_A" | "GRADE_B" | "CRACKED"; qtyIkat?: number; qtyButir?: number; qtyKg?: number }[] = [];
       if (sjAIkatEff > 0) items.push({ gradeType: "GRADE_A", qtyIkat: Number(sjAIkatEff.toFixed(4)) });
       if (sjBIkatEff > 0) items.push({ gradeType: "GRADE_B", qtyIkat: Number(sjBIkatEff.toFixed(4)) });
+      if (sjCrackedEff > 0) {
+        items.push(
+          (sjPo as any).crackedUnitMode === "KG"
+            ? { gradeType: "CRACKED", qtyKg: sjCrackedEff }
+            : { gradeType: "CRACKED", qtyButir: Math.round(sjCrackedEff) },
+        );
+      }
       const extraItems =
         sjExtraProdId && sjExtraQtyNum > 0
           ? [{ productId: Number(sjExtraProdId), qty: sjExtraQtyNum, pricePerUnit: numMoney(sjExtraPrice) }]
@@ -547,10 +597,20 @@ export function PoultrySalesScreen() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onPress={() => router.push("/invoices" as any)}
+                      onPress={() => router.push(`/invoices/${dn.invoiceOut!.id}` as any)}
                     >
                       <Receipt size={14} className="text-foreground" />
                       <Text>Lihat Faktur</Text>
+                    </Button>
+                  ) : null}
+                  {(dn as any).deliveryNoteId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => router.push(`/delivery-notes/${(dn as any).deliveryNoteId}` as any)}
+                    >
+                      <Truck size={14} className="text-foreground" />
+                      <Text>Lihat Surat Jalan</Text>
                     </Button>
                   ) : null}
                 </View>
@@ -566,6 +626,53 @@ export function PoultrySalesScreen() {
           </View>
         )}
       </Panel>
+
+      {/* Laporan Piutang per Customer */}
+      {canSeePrice && customerReceivables.length > 0 ? (
+        <Panel
+          title="Laporan Piutang per Pelanggan (AR)"
+          subtitle="Pantau sisa tagihan, faktur jatuh tempo, limit utang, dan TOP setiap pelanggan."
+        >
+          <View className="gap-2">
+            {customerReceivables.map((c) => (
+              <View
+                key={c.customerId}
+                className="rounded-xl border border-border/80 bg-background/60 p-3 flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+              >
+                <View className="flex-1 min-w-0">
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <Text className="text-sm font-bold text-foreground">{c.name}</Text>
+                    <StatusBadge
+                      status={
+                        c.overdueCount > 0
+                          ? "OVERDUE"
+                          : c.outstanding > 0
+                            ? "BELUM_LUNAS"
+                            : "LUNAS"
+                      }
+                    />
+                  </View>
+                  <Text className="text-xs text-muted-foreground mt-0.5">
+                    TOP {c.paymentTermDays} hr
+                    {c.creditLimit != null ? ` · Limit: ${rupiah(c.creditLimit)}` : ""}
+                    {` · Total Tagihan: ${rupiah(c.totalInvoiced)} · Dibayar: ${rupiah(c.totalPaid)}`}
+                  </Text>
+                </View>
+                <View className="items-start sm:items-end">
+                  <Text className="text-xs font-bold text-foreground">
+                    Sisa Piutang: {rupiah(c.outstanding)}
+                  </Text>
+                  {c.overdueAmount > 0 ? (
+                    <Text className="text-[11px] font-semibold text-destructive">
+                      Jatuh Tempo ({c.overdueCount} faktur): {rupiah(c.overdueAmount)}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            ))}
+          </View>
+        </Panel>
+      ) : null}
 
       {/* Dialog Wizard 2 Langkah: Buat Pesanan Pembeli (PO) */}
       <Dialog open={poOpen} onOpenChange={setPoOpen}>
@@ -727,6 +834,79 @@ export function PoultrySalesScreen() {
                     </View>
                   </View>
 
+                  {creditWarning?.hasUnpaid ? (
+                    <View className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 flex-row items-start gap-2">
+                      <AlertTriangle size={16} color="#D97706" />
+                      <View className="flex-1">
+                        <Text className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                          Peringatan Piutang Pelanggan ({creditWarning.customerName})
+                        </Text>
+                        <Text className="text-[11px] text-amber-700 dark:text-amber-400">
+                          Masih ada {creditWarning.unpaidCount} faktur belum lunas sebesar {rupiah(creditWarning.outstandingAmount)}
+                          {creditWarning.overdueCount > 0 ? ` (${creditWarning.overdueCount} faktur jatuh tempo: ${rupiah(creditWarning.overdueAmount)})` : ""}
+                          {creditWarning.exceedsCreditLimit ? " — MELEBIHI LIMIT UTANG!" : ""}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  <FormField label="Pilihan Pajak (PPN)">
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {[
+                        { label: "Bebas PPN (0%)", val: "0" },
+                        { label: "PPN 11%", val: "11" },
+                        { label: "PPN 12%", val: "12" },
+                      ].map((p) => (
+                        <Chip
+                          key={p.val}
+                          active={ppnRate === p.val}
+                          label={p.label}
+                          onPress={() => setPpnRate(p.val)}
+                        />
+                      ))}
+                    </View>
+                  </FormField>
+
+                  <View className="rounded-xl border border-border/80 bg-background/60 p-3 gap-2">
+                    <Text className="text-xs font-semibold text-foreground">
+                      Telur Retak / Pecah (Opsional)
+                    </Text>
+                    <View className="flex-row flex-wrap gap-1.5">
+                      <Chip
+                        active={crackedUnitMode === "BUTIR"}
+                        label="Satuan: BUTIR"
+                        onPress={() => setCrackedUnitMode("BUTIR")}
+                      />
+                      <Chip
+                        active={crackedUnitMode === "KG"}
+                        label="Satuan: KG"
+                        onPress={() => setCrackedUnitMode("KG")}
+                      />
+                    </View>
+                    <View className="flex-col sm:flex-row gap-2">
+                      <View className="flex-1">
+                        <FormField label={`Jumlah Retak (${crackedUnitMode})`}>
+                          <Input
+                            className="h-9 text-sm"
+                            value={contractedCracked}
+                            onChangeText={setContractedCracked}
+                            keyboardType="decimal-pad"
+                          />
+                        </FormField>
+                      </View>
+                      <View className="flex-1">
+                        <FormField label={`Harga / ${crackedUnitMode} (Rp)`}>
+                          <Input
+                            className="h-9 text-sm"
+                            value={priceCracked}
+                            onChangeText={(v) => setPriceCracked(formatThousands(v))}
+                            keyboardType="numeric"
+                          />
+                        </FormField>
+                      </View>
+                    </View>
+                  </View>
+
                   <FormField label="Catatan Pesanan (Opsional)">
                     <Input
                       className="h-10 text-sm"
@@ -787,6 +967,22 @@ export function PoultrySalesScreen() {
 
               {sjStep === 0 && sjPo ? (
                 <View className="gap-3">
+                  {creditWarning?.hasUnpaid ? (
+                    <View className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 flex-row items-start gap-2">
+                      <AlertTriangle size={16} color="#D97706" />
+                      <View className="flex-1">
+                        <Text className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                          Peringatan: Pelanggan masih punya utang belum lunas!
+                        </Text>
+                        <Text className="text-[11px] text-amber-700 dark:text-amber-400">
+                          {creditWarning.unpaidCount} faktur belum lunas ({rupiah(creditWarning.outstandingAmount)})
+                          {creditWarning.overdueCount > 0 ? ` · ${creditWarning.overdueCount} jatuh tempo` : ""}
+                          {creditWarning.exceedsCreditLimit ? " · Melebihi limit kredit" : ""}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+
                   <FormField label="Diambil dari Gudang Mana?" required>
                     <View className="gap-2">
                       {warehouses.map((w) => (
@@ -845,6 +1041,20 @@ export function PoultrySalesScreen() {
                       </FormField>
                     </View>
                   </View>
+
+                  {Number((sjPo as any).contractedCrackedQty ?? 0) > 0 ? (
+                    <FormField
+                      label={`Kirim Telur Retak (${(sjPo as any).crackedUnitMode || "BUTIR"})`}
+                      hint={`Sisa SO: ${Math.max(0, Number((sjPo as any).contractedCrackedQty ?? 0) - Number((sjPo as any).deliveredCrackedQty ?? 0))}`}
+                    >
+                      <Input
+                        className="h-10 text-sm font-semibold"
+                        value={sjQtyCracked}
+                        onChangeText={setSjQtyCracked}
+                        keyboardType="decimal-pad"
+                      />
+                    </FormField>
+                  ) : null}
 
                   {extraEggProducts.length > 0 ? (
                     <View className="rounded-xl border border-border/80 bg-muted/30 p-3 gap-2">

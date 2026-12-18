@@ -54,6 +54,9 @@ export function StockAddItemDialog({
   const [initialSerials, setInitialSerials] = React.useState("");
   const [poultryItemType, setPoultryItemType] = React.useState<string>("");
   const [weightPerUnitKg, setWeightPerUnitKg] = React.useState<string>("");
+  const [ovkCategory, setOvkCategory] = React.useState<string>("VITAMIN");
+  const [subUnit, setSubUnit] = React.useState<string>("ml");
+  const [subUnitsPerUnit, setSubUnitsPerUnit] = React.useState<string>("1000");
   const [saving, setSaving] = React.useState(false);
   const hasPoultry = isPackageEnabled("layer_poultry");
 
@@ -157,6 +160,13 @@ export function StockAddItemDialog({
               weightPerUnitKg: weightPerUnitKg.trim()
                 ? parseDecimalId(weightPerUnitKg) || null
                 : null,
+              ...(poultryItemType === "OVK"
+                ? {
+                    ovkCategory: ovkCategory || "VITAMIN",
+                    subUnit: subUnit.trim() || "gram",
+                    subUnitsPerUnit: parseDecimalId(subUnitsPerUnit) || 1,
+                  }
+                : {}),
             }
           : {}),
         ...(initialStock > 0
@@ -292,6 +302,7 @@ export function StockAddItemDialog({
                       { key: "OVK", label: "Vitamin / Obat (OVK)", unit: "botol", weight: "1" },
                       { key: "EGG_A", label: "Telur Grade A", unit: "ikat", weight: "15" },
                       { key: "EGG_B", label: "Telur Grade B", unit: "ikat", weight: "15" },
+                      { key: "EGG_CRACKED", label: "Telur Retak / Pecah", unit: "butir", weight: "0,06" },
                       { key: "EGG_OTHER", label: "Telur Khusus / Omega", unit: "ikat", weight: "15" },
                     ] as const
                   ).map((opt) => (
@@ -318,6 +329,57 @@ export function StockAddItemDialog({
                   placeholder="Contoh: 50 (untuk 50 Kg/sak), 1 (untuk 1 Liter/botol), 15 (untuk 15 Kg/ikat)"
                 />
               </FormField>
+              {poultryItemType === "OVK" ? (
+                <View className="gap-2 pt-1">
+                  <FormField label="Kategori OVK">
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {(["VITAMIN", "VAKSIN", "DESINFEKTAN"] as const).map((cat) => (
+                        <Button
+                          key={cat}
+                          size="sm"
+                          variant={ovkCategory === cat ? "default" : "outline"}
+                          onPress={() => {
+                            setOvkCategory(cat);
+                            if (cat === "VAKSIN") {
+                              setSubUnit("vial");
+                              setSubUnitsPerUnit("10");
+                            } else if (cat === "DESINFEKTAN") {
+                              setSubUnit("ml");
+                              setSubUnitsPerUnit("5000");
+                            } else {
+                              setSubUnit("ml");
+                              setSubUnitsPerUnit("1000");
+                            }
+                          }}
+                        >
+                          <Text className="text-xs">{cat}</Text>
+                        </Button>
+                      ))}
+                    </View>
+                  </FormField>
+                  <View className="flex-row gap-2">
+                    <View className="flex-1">
+                      <FormField label="Satuan Pakai Terkecil">
+                        <Input
+                          value={subUnit}
+                          onChangeText={setSubUnit}
+                          placeholder="gram / ml / vial"
+                        />
+                      </FormField>
+                    </View>
+                    <View className="flex-1">
+                      <FormField label={`Isi per 1 ${newItemUnit || "satuan"}`}>
+                        <Input
+                          value={subUnitsPerUnit}
+                          onChangeText={(v) => setSubUnitsPerUnit(formatDecimalId(v))}
+                          keyboardType="decimal-pad"
+                          placeholder="1000"
+                        />
+                      </FormField>
+                    </View>
+                  </View>
+                </View>
+              ) : null}
             </View>
           ) : null}
 

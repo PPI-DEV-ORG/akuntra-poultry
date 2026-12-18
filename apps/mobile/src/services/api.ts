@@ -1180,10 +1180,23 @@ export async function updateTemplateNotes(notes: Record<string, string>): Promis
 // ─── Layer Poultry (PSAK 69) ───
 
 export const poultryApi = {
-  // Master Kandang
+  // Master Kandang & Strain
   listCoops: () => api<any[]>("GET", "/poultry/coops"),
   createCoop: (body: { code: string; name: string; capacityBirds?: number; warehouseId?: number; notes?: string }) =>
     api<any>("POST", "/poultry/coops", body),
+  listStrains: () => api<any[]>("GET", "/poultry/strains"),
+  createStrain: (body: { code: string; name: string; standardHdpPct?: number; standardFeedGrPerBird?: number; notes?: string }) =>
+    api<any>("POST", "/poultry/strains", body),
+  updateStrain: (id: number, body: Record<string, any>) =>
+    api<any>("PATCH", `/poultry/strains/${id}`, body),
+  deleteStrain: (id: number) => api<any>("DELETE", `/poultry/strains/${id}`),
+  getFlockNumberSettings: () =>
+    api<{ prefix: string; digits: number; nextNumber: number }>("GET", "/poultry/flock-number-settings"),
+  updateFlockNumberSettings: (body: { prefix?: string; digits?: number; nextNumber?: number }) =>
+    api<{ prefix: string; digits: number; nextNumber: number }>("PATCH", "/poultry/flock-number-settings", body),
+  suggestBatchCode: () => api<{ batchCode: string; nextNumber: number }>("GET", "/poultry/suggest-batch-code"),
+  runAutoAmortization: (date?: string) =>
+    api<any>("POST", "/poultry/batches/auto-amortize", date ? { date } : {}),
 
   // Tahap 1: Batch Pullet, Jadwal, Deplesi (EVT-06) & Afkir (EVT-05)
   listBatches: () => api<any[]>("GET", "/poultry/batches"),
@@ -1240,8 +1253,13 @@ export const poultryApi = {
     return api<any[]>("GET", `/poultry/delivery-notes${qs ? `?${qs}` : ""}`);
   },
   createDeliveryNote: (body: Record<string, any>) => api<any>("POST", "/poultry/delivery-notes", body),
+  getCustomerReceivables: () => api<any[]>("GET", "/poultry/sales/customer-receivables"),
+  getCustomerCreditSummary: (customerId: number) =>
+    api<any>("GET", `/poultry/sales/customer-credit/${customerId}`),
 
   // Tahap 5: Analitik & Export Excel 1 Siklus
+  getOverviewAnalytics: (status: "ACTIVE" | "ALL" = "ACTIVE") =>
+    api<any>("GET", `/poultry/analytics/overview?status=${status}`),
   getBatchAnalytics: (id: number) => api<any>("GET", `/poultry/batches/${id}/analytics`),
   exportBatchExcel: async (id: number, batchCode: string): Promise<string> => {
     await hydrateTokens();

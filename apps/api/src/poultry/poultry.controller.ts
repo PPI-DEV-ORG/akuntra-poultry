@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -26,9 +27,12 @@ import {
   CreateLpDeliveryNoteDto,
   CreateLpDepletionEventDto,
   CreateLpSalesOrderDto,
+  CreateLpStrainDto,
   CreateLpWarehouseSortingDto,
   ManualAmortizeLpBatchDto,
+  UpdateFlockNumberSettingsDto,
   UpdateLpBatchScheduleDto,
+  UpdateLpStrainDto,
 } from "./dto.js";
 
 @Controller("poultry")
@@ -53,6 +57,65 @@ export class PoultryController {
   @Require("poultryBatches", "C")
   createCoop(@Body() dto: CreateLpCoopDto, @CurrentUser() user: RequestUser) {
     return this.batchesService.createCoop(dto, user);
+  }
+
+  // ─── Master Strain Ayam & Penomoran Flock ───
+  @Get("strains")
+  @Require("poultryBatches", "L")
+  listStrains() {
+    return this.batchesService.listStrains();
+  }
+
+  @Post("strains")
+  @Require("poultryBatches", "C")
+  createStrain(@Body() dto: CreateLpStrainDto, @CurrentUser() user: RequestUser) {
+    return this.batchesService.createStrain(dto, user);
+  }
+
+  @Patch("strains/:id")
+  @Require("poultryBatches", "U")
+  updateStrain(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: UpdateLpStrainDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.batchesService.updateStrain(id, dto, user);
+  }
+
+  @Delete("strains/:id")
+  @Require("poultryBatches", "U")
+  deleteStrain(@Param("id", ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    return this.batchesService.deleteStrain(id, user);
+  }
+
+  @Get("flock-number-settings")
+  @Require("poultryBatches", "L")
+  getFlockNumberSettings() {
+    return this.batchesService.getFlockNumberSettings();
+  }
+
+  @Patch("flock-number-settings")
+  @Require("poultryBatches", "U")
+  updateFlockNumberSettings(
+    @Body() dto: UpdateFlockNumberSettingsDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.batchesService.updateFlockNumberSettings(dto, user);
+  }
+
+  @Get("suggest-batch-code")
+  @Require("poultryBatches", "L")
+  suggestBatchCode() {
+    return this.batchesService.suggestBatchCode();
+  }
+
+  @Post("batches/auto-amortize")
+  @Require("poultryBatches", "U")
+  runAutoAmortization(
+    @Body() body: { date?: string },
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.batchesService.runAutoAmortization(body?.date, user);
   }
 
   // ─── Tahap 1: Setup Batch Pullet, Jadwal, Deplesi (EVT-06) & Afkir (EVT-05) ───
@@ -223,6 +286,18 @@ export class PoultryController {
     return this.salesService.createDeliveryNote(dto, user);
   }
 
+  @Get("sales/customer-receivables")
+  @Require("poultrySales", "L")
+  getCustomerReceivables() {
+    return this.salesService.getCustomerReceivables();
+  }
+
+  @Get("sales/customer-credit/:customerId")
+  @Require("poultrySales", "L")
+  getCustomerCreditSummary(@Param("customerId", ParseIntPipe) customerId: number) {
+    return this.salesService.getCustomerCreditSummary(customerId);
+  }
+
   @Get("unit-settings")
   @Require("poultryBatches", "L")
   getUnitSettings() {
@@ -238,7 +313,16 @@ export class PoultryController {
     return this.batchesService.updateUnitSettings(body, user);
   }
 
-  // ─── Tahap 5: Analitik 1 Siklus & Export Excel ───
+  // ─── Tahap 5: Analitik 1 Siklus & Gabungan Semua Flock ───
+  @Get("analytics/overview")
+  @Require("poultryAnalytics", "L")
+  getOverviewAnalytics(
+    @Query("status") status: "ACTIVE" | "ALL" | undefined,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.analyticsService.getOverviewAnalytics(user, status === "ALL" ? "ALL" : "ACTIVE");
+  }
+
   @Get("batches/:id/analytics")
   @Require("poultryAnalytics", "L")
   getBatchAnalytics(@Param("id", ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {

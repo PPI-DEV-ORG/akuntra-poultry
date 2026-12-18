@@ -12,6 +12,9 @@ export interface PoultryBatchTableSelectProps {
   batches: LpBatch[];
   selectedId: number | null;
   onSelect: (batch: LpBatch) => void;
+  includeAllOption?: boolean;
+  allOptionLabel?: string;
+  onSelectAll?: () => void;
   placeholder?: string;
   title?: string;
 }
@@ -23,6 +26,9 @@ export function PoultryBatchTableSelect({
   batches,
   selectedId,
   onSelect,
+  includeAllOption = false,
+  allOptionLabel = "Semua Flock (Gabungan)",
+  onSelectAll,
   placeholder = "Pilih kandang / batch...",
   title = "Pilih Kandang & Batch Ayam",
 }: PoultryBatchTableSelectProps) {
@@ -56,9 +62,12 @@ export function PoultryBatchTableSelect({
     [filtered, startIdx, endIdx],
   );
 
-  const triggerText = selected
-    ? `${selected.coopName} — ${selected.batchCode} (Umur ${selected.currentAgeWeeks ?? selected.weekIntake} Mgg)`
-    : placeholder;
+  const isAllSelected = includeAllOption && selectedId === 0;
+  const triggerText = isAllSelected
+    ? allOptionLabel
+    : selected
+      ? `${selected.coopName} — ${selected.batchCode} (Umur ${selected.currentAgeWeeks ?? selected.weekIntake} Mgg)`
+      : placeholder;
 
   return (
     <>
@@ -71,7 +80,7 @@ export function PoultryBatchTableSelect({
         className="bg-input border-border h-10 flex-row items-center justify-between rounded-lg border px-3 gap-2"
       >
         <Text
-          className={`text-sm flex-1 min-w-0 ${!selected ? "text-muted-foreground" : "text-foreground"}`}
+          className={`text-sm flex-1 min-w-0 ${!selected && !isAllSelected ? "text-muted-foreground" : "text-foreground font-medium"}`}
           numberOfLines={1}
         >
           {triggerText}
@@ -119,6 +128,54 @@ export function PoultryBatchTableSelect({
             </View>
 
             <ScrollView className="max-h-[460px]">
+              {includeAllOption &&
+              safePage === 1 &&
+              (!query.trim() ||
+                allOptionLabel.toLowerCase().includes(query.trim().toLowerCase()) ||
+                "semua".includes(query.trim().toLowerCase())) ? (
+                <Pressable
+                  onPress={() => {
+                    onSelectAll?.();
+                    setOpen(false);
+                  }}
+                  className={`flex-row items-center px-4 py-3 gap-3 sm:gap-4 border-b border-border/60 ${
+                    isAllSelected ? "bg-primary/10" : "active:bg-muted/40"
+                  }`}
+                >
+                  <View className="flex-[1.3] min-w-[95px] flex-row items-center gap-2">
+                    {isAllSelected ? <Check size={15} color="#01A481" /> : null}
+                    <Text
+                      className={`text-sm flex-1 min-w-0 ${
+                        isAllSelected ? "font-bold text-primary" : "font-semibold text-foreground"
+                      }`}
+                      numberOfLines={1}
+                    >
+                      {allOptionLabel}
+                    </Text>
+                  </View>
+                  <View className="flex-[1.2] min-w-[105px]">
+                    <Text className="text-sm font-semibold text-foreground">ALL FLOCK</Text>
+                    <Text className="text-xs text-muted-foreground mt-0.5">
+                      {batches.filter((b) => b.status === "ACTIVE").length} batch aktif
+                    </Text>
+                  </View>
+                  <View className="w-20 sm:w-24 items-center">
+                    <Text className="text-xs text-muted-foreground">—</Text>
+                  </View>
+                  <View className="w-24 sm:w-28 items-center">
+                    <StatusBadge status="ACTIVE" />
+                  </View>
+                  <View className="hidden sm:flex w-28 items-end">
+                    <Text className="text-sm font-semibold text-foreground">
+                      {batches
+                        .filter((b) => b.status === "ACTIVE")
+                        .reduce((s, b) => s + Number(b.livePopulation ?? 0), 0)
+                        .toLocaleString("id-ID")}{" "}
+                      ekor
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : null}
               {paged.length === 0 ? (
                 <View className="py-8 px-4 items-center">
                   <Text className="text-sm text-muted-foreground">

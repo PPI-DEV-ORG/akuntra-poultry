@@ -3,6 +3,8 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { PostingService } from "../accounting/posting.service.js";
@@ -32,12 +34,20 @@ import type {
   CreateLpBatchDto,
   CreateLpCoopDto,
   CreateLpDepletionEventDto,
+  CreateLpStrainDto,
   ManualAmortizeLpBatchDto,
+  UpdateFlockNumberSettingsDto,
   UpdateLpBatchScheduleDto,
+  UpdateLpStrainDto,
 } from "./dto.js";
 
+const DEFAULT_FLOCK_SETTINGS = { prefix: "FLOCK-", digits: 4, nextNumber: 1 };
+
 @Injectable()
-export class PoultryBatchesService {
+export class PoultryBatchesService implements OnModuleInit, OnModuleDestroy {
+  private amortTimer: ReturnType<typeof setInterval> | null = null;
+  private lastAutoAmortDate = "";
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly postingService: PostingService,
@@ -45,6 +55,162 @@ export class PoultryBatchesService {
     private readonly auditService: AuditService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  onModuleInit() {
+    // Cek berkala setiap 30 menit; jalankan auto-amortisasi harian bila WIB >= 23:55 atau catch-up hari sebelumnya
+    this.amortTimer = setInterval(() => {
+      void this.checkAndRunDailyAutoAmortization().catch(() => {});
+    }, 30 * 60 * 1000);
+  }
+
+  onModuleDestroy() {
+    if (this.amortTimer) {
+      clearInterval(this.amortTimer);
+      this.amortTimer = null;
+    }
+  }
+
+  private async checkAndRunDailyAutoAmortization() {
+    const now = new Date();
+    const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+    const todayIso = wib.toISOString().slice(0, 10);
+    const hh = wib.getUTCHours();
+    const mm = wib.getUTCMinutes();
+    if ((hh > 23 || (hh === 23 && mm >= 55)) && this.lastAutoAmortDate !== todayIso) {
+      await this.runAutoAmortization(todayIso);
+      this.lastAutoAmortDate = todayIso;
+    }
+  }
+
+  async listStrains() {
+    return this.prisma.main.lpStrain.findMany({
+      include: { _count: { select: { batches: true } } },
+      orderBy: [{ status: "asc" }, { name: "asc" }],
+    });
+  }
+
+  async createStrain(dto: CreateLpStrainDto, user: RequestUser) {
+    const code = dto.code.trim().toUpperCase();
+    const dup = await this.prisma.main.lpStrain.findUnique({ where: { code } });
+    if (dup) throw new ConflictException(`Kode strain "${code}" sudah terdaftar.`);
+    const created = await this.prisma.main.lpStrain.create({
+      data: {
+        code,
+        name: dto.name.trim(),
+        standardHdpPct: dto.standardHdpPct ?? null,
+        standardFeedGrPerBird: dto.standardFeedGrPerBird ?? null,
+        notes: dto.notes?.trim() || null,
+      },
+    });
+    await this.auditService.log({
+      actor: user,
+      action: "CREATE",
+      entityType: "lp-strain",
+      entityId: created.id,
+      detail: `Tambah strain ayam ${created.code} (${created.name})`,
+    });
+    return created;
+  }
+
+  async updateStrain(id: number, dto: UpdateLpStrainDto, user: RequestUser) {
+    const existing = await this.prisma.main.lpStrain.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Strain #${id} tidak ditemukan.`);
+    const nextCode = dto.code?.trim().toUpperCase();
+    if (nextCode && nextCode !== existing.code) {
+      const dup = await this.prisma.main.lpStrain.findUnique({ where: { code: nextCode } });
+      if (dup) throw new ConflictException(`Kode strain "${nextCode}" sudah digunakan.`);
+    }
+    const updated = await this.prisma.main.lpStrain.update({
+      where: { id },
+      data: {
+        ...(nextCode ? { code: nextCode } : {}),
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.standardHdpPct !== undefined ? { standardHdpPct: dto.standardHdpPct } : {}),
+        ...(dto.standardFeedGrPerBird !== undefined ? { standardFeedGrPerBird: dto.standardFeedGrPerBird } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+      },
+    });
+    await this.auditService.log({
+      actor: user,
+      action: "UPDATE",
+      entityType: "lp-strain",
+      entityId: updated.id,
+      detail: `Ubah strain ayam ${updated.code} (${updated.name})`,
+    });
+    return updated;
+  }
+
+  async deleteStrain(id: number, user: RequestUser) {
+    const existing = await this.prisma.main.lpStrain.findUnique({
+      where: { id },
+      include: { _count: { select: { batches: true } } },
+    });
+    if (!existing) throw new NotFoundException(`Strain #${id} tidak ditemukan.`);
+    if (existing._count.batches > 0) {
+      throw new BadRequestException("Strain sudah digunakan pada batch; nonaktifkan saja.");
+    }
+    await this.prisma.main.lpStrain.delete({ where: { id } });
+    await this.auditService.log({
+      actor: user,
+      action: "DELETE",
+      entityType: "lp-strain",
+      entityId: id,
+      detail: `Hapus strain ayam ${existing.code}`,
+    });
+    return { ok: true };
+  }
+
+  async getFlockNumberSettings() {
+    const row = await this.prisma.main.systemSetting?.findUnique({
+      where: { key: "poultry.flockNumberSettings" },
+    });
+    if (!row?.value) return { ...DEFAULT_FLOCK_SETTINGS };
+    try {
+      const parsed = JSON.parse(row.value);
+      return {
+        prefix: typeof parsed.prefix === "string" && parsed.prefix.trim() ? parsed.prefix.trim().toUpperCase() : "FLOCK-",
+        digits: Math.max(1, Math.min(8, Number(parsed.digits) || 4)),
+        nextNumber: Math.max(1, Number(parsed.nextNumber) || 1),
+      };
+    } catch {
+      return { ...DEFAULT_FLOCK_SETTINGS };
+    }
+  }
+
+  async updateFlockNumberSettings(dto: UpdateFlockNumberSettingsDto, user: RequestUser) {
+    const cur = await this.getFlockNumberSettings();
+    const next = {
+      prefix: dto.prefix?.trim() ? dto.prefix.trim().toUpperCase() : cur.prefix,
+      digits: dto.digits ? Math.max(1, Math.min(8, dto.digits)) : cur.digits,
+      nextNumber: dto.nextNumber ? Math.max(1, dto.nextNumber) : cur.nextNumber,
+    };
+    await this.prisma.main.systemSetting.upsert({
+      where: { key: "poultry.flockNumberSettings" },
+      create: { key: "poultry.flockNumberSettings", value: JSON.stringify(next), updatedById: user.id },
+      update: { value: JSON.stringify(next), updatedById: user.id },
+    });
+    await this.auditService.log({
+      actor: user,
+      action: "UPDATE",
+      entityType: "poultry-flock-number-settings",
+      entityId: 0,
+      detail: `Ubah format nomor flock: ${next.prefix}${String(next.nextNumber).padStart(next.digits, "0")}`,
+    });
+    return next;
+  }
+
+  async suggestBatchCode() {
+    const cfg = await this.getFlockNumberSettings();
+    let seq = cfg.nextNumber;
+    for (let i = 0; i < 100; i += 1) {
+      const candidate = `${cfg.prefix}${String(seq).padStart(cfg.digits, "0")}`;
+      const exists = await this.prisma.main.lpBatch.findUnique({ where: { batchCode: candidate } });
+      if (!exists) return { batchCode: candidate, nextNumber: seq };
+      seq += 1;
+    }
+    return { batchCode: `${cfg.prefix}${Date.now()}`, nextNumber: seq };
+  }
 
   async listCoops() {
     return this.prisma.main.lpCoop.findMany({
@@ -86,6 +252,7 @@ export class PoultryBatchesService {
     const rows = await this.prisma.main.lpBatch.findMany({
       include: {
         coop: { select: { id: true, code: true, name: true } },
+        strain: { select: { id: true, code: true, name: true } },
         warehouse: { select: { id: true, name: true } },
         feedProduct: { select: { id: true, sku: true, name: true, unit: true, weightPerUnitKg: true } },
         supplier: { select: { id: true, name: true } },
@@ -127,6 +294,7 @@ export class PoultryBatchesService {
       where: { id },
       include: {
         coop: { select: { id: true, code: true, name: true } },
+        strain: { select: { id: true, code: true, name: true } },
         warehouse: { select: { id: true, name: true } },
         feedProduct: { select: { id: true, sku: true, name: true, unit: true, weightPerUnitKg: true } },
         supplier: { select: { id: true, name: true } },
@@ -181,12 +349,20 @@ export class PoultryBatchesService {
    * Tahap 1: Setup Batch Pullet Masuk (W13) + Posting EVT-01 + Saldo Awal Pakan (opsional)
    */
   async createBatch(dto: CreateLpBatchDto, user: RequestUser) {
-    const batchCode = dto.batchCode.trim().toUpperCase();
+    const suggested = !dto.batchCode?.trim() ? await this.suggestBatchCode() : null;
+    const batchCode = (dto.batchCode?.trim() || suggested?.batchCode || `FLOCK-${Date.now()}`).toUpperCase();
     const weekIntake = dto.weekIntake ?? 13;
     const weekAdaptStart = dto.weekAdaptStart ?? 17;
-    const weekAdaptEnd = dto.weekAdaptEnd ?? 24;
-    const weekPeakStart = dto.weekPeakStart ?? 25;
+    const weekAdaptEnd = dto.weekAdaptEnd ?? 23;
+    const weekPeakStart = dto.weekPeakStart ?? 24;
     const weekPeakEnd = dto.weekPeakEnd ?? 110;
+
+    let resolvedStrainName = dto.strainType?.trim() || null;
+    if (dto.strainId) {
+      const strainRow = await this.prisma.main.lpStrain.findUnique({ where: { id: dto.strainId } });
+      if (!strainRow) throw new NotFoundException(`Strain #${dto.strainId} tidak ditemukan.`);
+      resolvedStrainName = strainRow.name;
+    }
 
     if (weekAdaptStart > weekAdaptEnd) {
       throw new BadRequestException("Minggu awal adaptasi tidak boleh lebih besar dari minggu akhir adaptasi.");
@@ -234,7 +410,8 @@ export class PoultryBatchesService {
       const batch = await tx.lpBatch.create({
         data: {
           batchCode,
-          strainType: dto.strainType?.trim() || null,
+          strainId: dto.strainId ?? null,
+          strainType: resolvedStrainName,
           coopName: dto.coopName.trim(),
           coopId: dto.coopId ?? null,
           warehouseId: dto.warehouseId,
@@ -327,6 +504,7 @@ export class PoultryBatchesService {
           }
         }
         const dueDate = parseBusinessDate(addCalendarDaysIso(dto.intakeDate, 30));
+        const pulletLabel = `Ayam Pullet Layer${resolvedStrainName ? ` (${resolvedStrainName})` : ""} — ${batchCode}`;
         await tx.invoiceIn.create({
           data: {
             number: `INV-LP-${batchCode}`,
@@ -340,6 +518,18 @@ export class PoultryBatchesService {
             status: acquisitionMode === "CASH" ? "PAID" : "UNPAID",
             category: "POULTRY_PULLET",
             debitAccount: accMap[POULTRY_MAPPING_KEYS.BIO_ASSET] ?? "1510",
+            items: [
+              {
+                productId: null,
+                item: pulletLabel,
+                name: pulletLabel,
+                qty: dto.initPopulation,
+                unit: "ekor",
+                price: dto.pulletUnitCost,
+                subtotal: params.totalPulletCost,
+                total: params.totalPulletCost,
+              },
+            ],
             notes: `Pembelian Pullet Batch ${batchCode} (${dto.initPopulation} ekor) — ${acquisitionMode === "CASH" ? "Lunas Tunai/Transfer" : "Hutang Supplier"}`,
           },
         });
@@ -881,6 +1071,24 @@ export class PoultryBatchesService {
         tx,
       );
 
+      if (tx.lpBatchAmortizationLog) {
+        await tx.lpBatchAmortizationLog.upsert({
+          where: { batchId_amortDate: { batchId: batch.id, amortDate } },
+          create: {
+            batchId: batch.id,
+            amortDate,
+            amount: appliedAmount,
+            source: "MANUAL",
+            journalEntryId: journal?.id ?? null,
+            createdById: user.id,
+          },
+          update: {
+            amount: { increment: appliedAmount },
+            journalEntryId: journal?.id ?? null,
+          },
+        });
+      }
+
       return {
         batchId: updatedBatch.id,
         appliedAmount,
@@ -899,6 +1107,98 @@ export class PoultryBatchesService {
     });
 
     return result;
+  }
+
+  /**
+   * Auto-amortisasi harian (dipanggil scheduler WIB 23:55 atau manual trigger idempoten).
+   * Hanya berjalan untuk batch ACTIVE dengan umur >= weekPeakStart dan belum memiliki log amortisasi pada tanggal tersebut.
+   */
+  async runAutoAmortization(targetDateIso?: string, actor?: RequestUser) {
+    const dateIso = targetDateIso || todayWibIso();
+    const amortDate = parseBusinessDate(dateIso);
+    const activeBatches = await this.prisma.main.lpBatch.findMany({
+      where: { status: "ACTIVE" },
+    });
+    const accMap = await this.mappingService.getAll();
+    const wipAmortAcc = accMap[POULTRY_MAPPING_KEYS.WIP_AMORT] ?? "5202";
+    const accumAmortAcc = accMap[POULTRY_MAPPING_KEYS.BIO_ACCUM_AMORT] ?? "1511";
+
+    const processed: Array<{ batchCode: string; appliedAmount: number }> = [];
+    for (const batch of activeBatches) {
+      const { ageWeeks } = calcCyclePhaseAndAgeWeeks({
+        intakeDateIso: toIsoDate(batch.intakeDate),
+        targetDateIso: dateIso,
+        weekIntake: batch.weekIntake,
+        weekAdaptStart: batch.weekAdaptStart,
+        weekAdaptEnd: batch.weekAdaptEnd,
+        weekPeakStart: batch.weekPeakStart,
+        weekPeakEnd: batch.weekPeakEnd,
+      });
+      if (ageWeeks < batch.weekPeakStart || ageWeeks > batch.weekPeakEnd) continue;
+
+      const existingLog = await this.prisma.main.lpBatchAmortizationLog.findUnique({
+        where: { batchId_amortDate: { batchId: batch.id, amortDate } },
+      });
+      if (existingLog) continue;
+
+      const netAccumAmort = round2(
+        Number(batch.accumulatedAmort) - Number(batch.writtenOffAccumAmort),
+      );
+      const maxDepreciable = round2(
+        Math.max(0, Number(batch.depreciableBase) - Number(batch.writtenOffAssetCost)),
+      );
+      const remaining = round2(Math.max(0, maxDepreciable - netAccumAmort));
+      const appliedAmount = round2(Math.min(Number(batch.dailyAmortAmount), remaining));
+      if (appliedAmount <= 0) continue;
+
+      await this.prisma.main.$transaction(async (tx) => {
+        const nextAccum = round2(Number(batch.accumulatedAmort) + appliedAmount);
+        await tx.lpBatch.update({
+          where: { id: batch.id },
+          data: { accumulatedAmort: nextAccum },
+        });
+        const journal = await this.postingService.post(
+          {
+            date: amortDate,
+            source: "POULTRY_AUTO_AMORT",
+            sourceType: "LpBatch",
+            sourceId: batch.id,
+            event: "evt-02-auto",
+            refNo: `${batch.batchCode}/AUTO-AMORT/${dateIso}`,
+            memo: `Auto-amortisasi harian ${batch.batchCode} (${dateIso}, W${ageWeeks})`,
+            createdById: actor?.id ?? batch.createdById ?? null,
+            lines: [
+              {
+                accountCode: wipAmortAcc,
+                debit: round(appliedAmount),
+                credit: 0,
+                memo: `Beban penyusutan harian ayam ${batch.batchCode}`,
+              },
+              {
+                accountCode: accumAmortAcc,
+                debit: 0,
+                credit: round(appliedAmount),
+                memo: `Akum. amortisasi harian ayam ${batch.batchCode}`,
+              },
+            ],
+          },
+          tx,
+        );
+        await tx.lpBatchAmortizationLog.create({
+          data: {
+            batchId: batch.id,
+            amortDate,
+            amount: appliedAmount,
+            source: "AUTO_CRON",
+            journalEntryId: journal?.id ?? null,
+            createdById: actor?.id ?? null,
+          },
+        });
+      });
+      processed.push({ batchCode: batch.batchCode, appliedAmount });
+    }
+
+    return { date: dateIso, count: processed.length, processed };
   }
 
   async getUnitSettings() {

@@ -1,3 +1,13 @@
+export interface LpStrain {
+  id: number;
+  code: string;
+  name: string;
+  standardHdpPct?: number | null;
+  standardFeedGrPerBird?: number | null;
+  status: string;
+  notes?: string | null;
+}
+
 export interface LpCoop {
   id: number;
   code: string;
@@ -70,6 +80,27 @@ export interface LpDailyFeedItem {
   notes?: string | null;
 }
 
+export interface LpDailyOvkItem {
+  id?: number;
+  productId?: number | null;
+  customItemName?: string | null;
+  ovkCategory: "VITAMIN" | "VAKSIN" | "DESINFEKTAN" | string;
+  qtySubUnit: number;
+  subUnit: string;
+  unitCost?: number;
+  totalCost?: number;
+  isNonMaster?: boolean;
+  notes?: string | null;
+  product?: {
+    id: number;
+    sku: string;
+    name: string;
+    unit: string;
+    subUnit?: string | null;
+    ovkCategory?: string | null;
+  } | null;
+}
+
 export interface LpDailyFarmLog {
   id: number;
   batchId: number;
@@ -101,6 +132,7 @@ export interface LpDailyFarmLog {
   ovkNotes?: string | null;
   careChecklist?: CareChecklistItem[] | null;
   feedItems?: LpDailyFeedItem[];
+  ovkItems?: LpDailyOvkItem[];
   notes?: string | null;
   status: "DRAFT" | "SUBMITTED" | "SORTED_LOCKED";
   sorting?: LpWarehouseSorting | null;

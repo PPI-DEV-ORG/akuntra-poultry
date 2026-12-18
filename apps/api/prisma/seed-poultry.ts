@@ -85,6 +85,7 @@ async function main() {
     { code: "1142", name: "Persediaan OVK & Vitamin", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: false, isSystem: true, parentCode: "1140" },
     { code: "1143", name: "Persediaan Telur — Grade A", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: false, isSystem: true, parentCode: "1140" },
     { code: "1144", name: "Persediaan Telur — Grade B", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: false, isSystem: true, parentCode: "1140" },
+    { code: "1145", name: "Persediaan Telur — Retak", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: false, isSystem: true, parentCode: "1140" },
 
     // Persediaan Umum & Prepaid
     { code: "1200", name: "Persediaan Barang Umum", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: false, isSystem: true, parentCode: null },
@@ -294,7 +295,31 @@ async function main() {
       status: "AKTIF",
     },
   });
-  console.log("Seed Poultry OK: Gudang Utama Farm & KANDANG-A");
+
+  const defaultStrains = [
+    { code: "ISA-BROWN", name: "ISA Brown", standardHdpPct: 92, standardFeedGrPerBird: 115 },
+    { code: "LOHMANN-BROWN", name: "Lohmann Brown", standardHdpPct: 91, standardFeedGrPerBird: 116 },
+    { code: "HY-LINE-BROWN", name: "Hy-Line Brown", standardHdpPct: 93, standardFeedGrPerBird: 114 },
+    { code: "NOVOGEN-BROWN", name: "Novogen Brown", standardHdpPct: 91, standardFeedGrPerBird: 115 },
+  ];
+  for (const st of defaultStrains) {
+    await prisma.lpStrain.upsert({
+      where: { code: st.code },
+      update: {
+        name: st.name,
+        standardHdpPct: st.standardHdpPct,
+        standardFeedGrPerBird: st.standardFeedGrPerBird,
+      },
+      create: {
+        code: st.code,
+        name: st.name,
+        standardHdpPct: st.standardHdpPct,
+        standardFeedGrPerBird: st.standardFeedGrPerBird,
+        status: "AKTIF",
+      },
+    });
+  }
+  console.log("Seed Poultry OK: Gudang Utama Farm, KANDANG-A & 4 Strain Ayam");
 
   // ─── 5. Master Customer (Off-Taker) & Supplier ───
   let custSamba = await prisma.customer.findFirst({ where: { name: "PT Samba" } });
@@ -306,6 +331,8 @@ async function main() {
         pic: "Budi Santoso",
         phone: "081200001122",
         city: "Jakarta",
+        creditLimit: 50000000,
+        paymentTermDays: 7,
         notes: "Off-taker utama telur Grade A & B (kontrak 10 hari, tempo maks 7 hari)",
         status: "AKTIF",
       },
@@ -342,7 +369,19 @@ async function main() {
     catMap.set(c.name, saved.id);
   }
 
-  const poultryProducts = [
+  const poultryProducts: Array<{
+    sku: string;
+    name: string;
+    brand: string;
+    categoryName: string;
+    unit: string;
+    purchasePrice: number;
+    poultryItemType: string;
+    weightPerUnitKg: number;
+    ovkCategory?: string | null;
+    subUnit?: string | null;
+    subUnitsPerUnit?: number | null;
+  }> = [
     {
       sku: "PAKAN-LAYER-50KG",
       name: "Pakan Ayam Layer Komplit (50 Kg/Sak)",
@@ -355,13 +394,42 @@ async function main() {
     },
     {
       sku: "OVK-VIT-LAYER",
-      name: "Vitamin & Premix Layer OVK",
+      name: "Vitamin & Premix Layer OVK (1 Liter / Botol)",
       brand: "Vaksindo",
       categoryName: "OVK & Vitamin",
       unit: "botol",
       purchasePrice: 75000,
       poultryItemType: "OVK",
       weightPerUnitKg: 1,
+      ovkCategory: "VITAMIN",
+      subUnit: "ml",
+      subUnitsPerUnit: 1000,
+    },
+    {
+      sku: "OVK-VAKSIN-ND",
+      name: "Vaksin ND-IB Layer (10 Vial / Box)",
+      brand: "Vaksindo",
+      categoryName: "OVK & Vitamin",
+      unit: "box",
+      purchasePrice: 150000,
+      poultryItemType: "OVK",
+      weightPerUnitKg: 0.5,
+      ovkCategory: "VAKSIN",
+      subUnit: "vial",
+      subUnitsPerUnit: 10,
+    },
+    {
+      sku: "OVK-DESINF-5L",
+      name: "Desinfektan Kandang Layer (5 Liter / Jerigen)",
+      brand: "Medion",
+      categoryName: "OVK & Vitamin",
+      unit: "jerigen",
+      purchasePrice: 185000,
+      poultryItemType: "OVK",
+      weightPerUnitKg: 5,
+      ovkCategory: "DESINFEKTAN",
+      subUnit: "ml",
+      subUnitsPerUnit: 5000,
     },
     {
       sku: "TELUR-GRADE-A",
@@ -383,6 +451,16 @@ async function main() {
       poultryItemType: "EGG_B",
       weightPerUnitKg: 15,
     },
+    {
+      sku: "TELUR-RETAK",
+      name: "Telur Ayam Layer Retak / Pecah (Butir)",
+      brand: "Farm Layer",
+      categoryName: "Telur Layer",
+      unit: "butir",
+      purchasePrice: 0,
+      poultryItemType: "EGG_CRACKED",
+      weightPerUnitKg: 0.06,
+    },
   ];
 
   for (const p of poultryProducts) {
@@ -397,6 +475,9 @@ async function main() {
         purchasePrice: p.purchasePrice,
         poultryItemType: p.poultryItemType,
         weightPerUnitKg: p.weightPerUnitKg,
+        ovkCategory: p.ovkCategory ?? null,
+        subUnit: p.subUnit ?? null,
+        subUnitsPerUnit: p.subUnitsPerUnit ?? null,
       },
       create: {
         sku: p.sku,
@@ -409,6 +490,9 @@ async function main() {
         purchasePrice: p.purchasePrice,
         poultryItemType: p.poultryItemType,
         weightPerUnitKg: p.weightPerUnitKg,
+        ovkCategory: p.ovkCategory ?? null,
+        subUnit: p.subUnit ?? null,
+        subUnitsPerUnit: p.subUnitsPerUnit ?? null,
         status: "AKTIF",
       },
     });

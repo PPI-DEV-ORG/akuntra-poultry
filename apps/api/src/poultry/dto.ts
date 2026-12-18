@@ -41,10 +41,92 @@ export class CreateLpCoopDto {
   notes?: string;
 }
 
+export class CreateLpStrainDto {
+  @IsString({ message: "Kode strain wajib berupa teks." })
+  @IsNotEmpty({ message: "Kode strain wajib diisi." })
+  code!: string;
+
+  @IsString({ message: "Nama strain wajib berupa teks." })
+  @IsNotEmpty({ message: "Nama strain wajib diisi." })
+  name!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  standardHdpPct?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  standardFeedGrPerBird?: number;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class UpdateLpStrainDto {
+  @IsOptional()
+  @IsString()
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  standardHdpPct?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  standardFeedGrPerBird?: number;
+
+  @IsOptional()
+  @IsIn(["AKTIF", "NONAKTIF"])
+  status?: "AKTIF" | "NONAKTIF";
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class UpdateFlockNumberSettingsDto {
+  @IsOptional()
+  @IsString()
+  prefix?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  digits?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  nextNumber?: number;
+}
+
 export class CreateLpBatchDto {
+  @IsOptional()
   @IsString({ message: "Kode batch wajib berupa teks." })
-  @IsNotEmpty({ message: "Kode batch wajib diisi." })
-  batchCode!: string;
+  batchCode?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  strainId?: number;
 
   @IsOptional()
   @IsString()
@@ -316,6 +398,54 @@ export class DailyFeedItemInputDto {
   notes?: string;
 }
 
+export class DailyOvkItemInputDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  productId?: number;
+
+  @IsOptional()
+  @IsString()
+  customItemName?: string;
+
+  @IsOptional()
+  @IsIn(["VITAMIN", "VAKSIN", "DESINFEKTAN"])
+  ovkCategory?: "VITAMIN" | "VAKSIN" | "DESINFEKTAN";
+
+  @Type(() => Number)
+  @IsNumber({}, { message: "Jumlah OVK/Vitamin harus berupa angka." })
+  @Min(0.0001, { message: "Jumlah OVK/Vitamin harus lebih dari 0." })
+  qtySubUnit!: number;
+
+  @IsOptional()
+  @IsString()
+  subUnit?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  unitCost?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  totalCost?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isNonMaster?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  saveToMaster?: boolean;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
 export class CareChecklistItemDto {
   @IsString()
   @IsNotEmpty()
@@ -453,6 +583,16 @@ export class CreateLpDailyLogDto {
   ovkQty?: number;
 
   @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => DailyOvkItemInputDto)
+  ovkItems?: DailyOvkItemInputDto[];
+
+  @IsOptional()
+  @IsIn(["ALL", "FEED_CARE", "HARVEST"])
+  entryScope?: "ALL" | "FEED_CARE" | "HARVEST";
+
+  @IsOptional()
   @IsString()
   ovkNotes?: string;
 
@@ -494,6 +634,24 @@ export class CreateLpWarehouseSortingDto {
   @IsNumber({}, { message: "Jumlah Ikat Grade B harus berupa angka." })
   @Min(0, { message: "Jumlah Ikat Grade B tidak boleh negatif." })
   gradeBIkat!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  crackedEggsCount?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  crackedWeightKg?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.1)
+  manualAvgGramPerEgg?: number;
 
   @IsOptional()
   @IsBoolean()
@@ -562,18 +720,54 @@ export class CreateLpSalesOrderDto {
   priceGradeBPerKg?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  contractedCrackedQty?: number;
+
+  @IsOptional()
+  @IsIn(["BUTIR", "KG"])
+  crackedUnitMode?: "BUTIR" | "KG";
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  priceCrackedPerUnit?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  ppnRate?: number;
+
+  @IsOptional()
   @IsString()
   notes?: string;
 }
 
 export class LpDeliveryGradeItemDto {
-  @IsIn(["GRADE_A", "GRADE_B"])
-  gradeType!: "GRADE_A" | "GRADE_B";
+  @IsIn(["GRADE_A", "GRADE_B", "CRACKED"])
+  gradeType!: "GRADE_A" | "GRADE_B" | "CRACKED";
 
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0.01)
-  qtyIkat!: number;
+  @Min(0)
+  qtyIkat?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  qtyButir?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  qtyKg?: number;
 }
 
 export class LpDeliveryExtraItemDto {
@@ -609,8 +803,8 @@ export class CreateLpDeliveryNoteDto {
   sjDate!: string;
 
   @IsOptional()
-  @IsIn(["GRADE_A", "GRADE_B"], { message: "Grade telur harus GRADE_A atau GRADE_B." })
-  gradeType?: "GRADE_A" | "GRADE_B";
+  @IsIn(["GRADE_A", "GRADE_B", "CRACKED"], { message: "Grade telur harus GRADE_A, GRADE_B, atau CRACKED." })
+  gradeType?: "GRADE_A" | "GRADE_B" | "CRACKED";
 
   @IsOptional()
   @Type(() => Number)

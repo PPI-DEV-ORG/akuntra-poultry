@@ -88,6 +88,8 @@ export function PoultrySortingScreen() {
   const [estEggsPerIkat, setEstEggsPerIkat] = React.useState("240");
   const [gradeAIkat, setGradeAIkat] = React.useState("0");
   const [gradeBIkat, setGradeBIkat] = React.useState("0");
+  const [crackedEggsCount, setCrackedEggsCount] = React.useState("0");
+  const [manualAvgGramPerEgg, setManualAvgGramPerEgg] = React.useState("");
   const [closeWithoutEggs, setCloseWithoutEggs] = React.useState(false);
   const [notes, setNotes] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -172,6 +174,10 @@ export function PoultrySortingScreen() {
         kgPerIkat: kgFactor,
         gradeAIkat: aIkat,
         gradeBIkat: bIkat,
+        crackedEggsCount: Math.max(0, Math.round(num(crackedEggsCount))),
+        ...(num(manualAvgGramPerEgg) > 0
+          ? { manualAvgGramPerEgg: num(manualAvgGramPerEgg) }
+          : {}),
         closeWithoutEggs,
         notes: notes.trim() || undefined,
       });
@@ -183,6 +189,8 @@ export function PoultrySortingScreen() {
       setStep(0);
       setGradeAIkat("0");
       setGradeBIkat("0");
+      setCrackedEggsCount("0");
+      setManualAvgGramPerEgg("");
       setNotes("");
       setCloseWithoutEggs(false);
       void loadAll();
@@ -338,7 +346,7 @@ export function PoultrySortingScreen() {
                           />
                         </FormField>
                       </View>
-                      <View className="flex-1">
+                      <View className="flex-1 min-w-[120px]">
                         <FormField label="Telur Grade B (Ikat)">
                           <Input
                             accessibilityLabel="Telur Grade B (Ikat)"
@@ -346,6 +354,29 @@ export function PoultrySortingScreen() {
                             value={gradeBIkat}
                             onChangeText={setGradeBIkat}
                             keyboardType="decimal-pad"
+                          />
+                        </FormField>
+                      </View>
+                      <View className="flex-1 min-w-[120px]">
+                        <FormField label="Telur Retak (Butir)">
+                          <Input
+                            accessibilityLabel="Telur Retak (Butir)"
+                            className="h-10 text-sm font-semibold"
+                            value={crackedEggsCount}
+                            onChangeText={setCrackedEggsCount}
+                            keyboardType="numeric"
+                            placeholder={String(selectedLog?.totalBrokenEggs ?? 0)}
+                          />
+                        </FormField>
+                      </View>
+                      <View className="w-full sm:w-32">
+                        <FormField label="Berat Rata2 Manual (gr/btr)">
+                          <Input
+                            className="h-10 text-sm"
+                            value={manualAvgGramPerEgg}
+                            onChangeText={setManualAvgGramPerEgg}
+                            keyboardType="decimal-pad"
+                            placeholder="Otomatis"
                           />
                         </FormField>
                       </View>

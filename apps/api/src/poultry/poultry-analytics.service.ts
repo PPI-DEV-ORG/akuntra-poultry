@@ -56,6 +56,300 @@ export class PoultryAnalyticsService {
     };
   }
 
+  async getOverviewAnalytics(user: RequestUser, statusFilter: "ACTIVE" | "ALL" = "ACTIVE") {
+    const canSeePrice = canSeeModulePrice(user.role, "poultryAnalytics");
+    const batches = await this.prisma.main.lpBatch.findMany({
+      where: statusFilter === "ACTIVE" ? { status: "ACTIVE" } : {},
+      include: {
+        coop: { select: { id: true, code: true, name: true } },
+        warehouse: { select: { id: true, name: true } },
+        dailyLogs: { orderBy: { logDate: "asc" } },
+        sortings: { orderBy: { sortingDate: "asc" } },
+        depletionEvents: true,
+        disposal: true,
+      },
+      orderBy: [{ status: "asc" }, { intakeDate: "desc" }],
+    });
+
+    const [eggBalances, feedBalances, deliveries] = await Promise.all([
+      this.prisma.main.lpEggInventoryBalance.findMany(),
+      this.prisma.main.lpFeedBalance.findMany({
+        include: { product: { select: { poultryItemType: true } } },
+      }),
+      this.prisma.main.lpDeliveryNote.findMany({
+        select: {
+          gradeType: true,
+          totalInvoiceAmount: true,
+          cogsAmount: true,
+          arStatus: true,
+        },
+      }),
+    ]);
+
+    const allLogs = batches.flatMap((b) => b.dailyLogs);
+    const allSortings = batches.flatMap((b) => b.sortings);
+    const initPopulation = batches.reduce((s, b) => s + b.initPopulation, 0);
+    const livePopulation = batches.reduce((s, b) => s + b.livePopulation, 0);
+    const totalMortality = allLogs.reduce((s, l) => s + l.mortalityCount, 0);
+    const totalCull = allLogs.reduce((s, l) => s + l.cullCount, 0);
+    const totalDepletionBirds = batches.reduce(
+      (s, b) => s + b.depletionEvents.reduce((ds, e) => ds + e.affectedBirds, 0),
+      0,
+    );
+    const totalGoodEggs = allLogs.reduce((s, l) => s + l.totalGoodEggs, 0);
+    const totalBrokenEggs = allLogs.reduce((s, l) => s + l.totalBrokenEggs, 0);
+    const totalFeedKg = round4(allLogs.reduce((s, l) => s + Number(l.totalFeedKg), 0));
+    const totalEggWeightKg = round4(allSortings.reduce((s, x) => s + Number(x.totalWeightKg), 0));
+    const totalGradeAKg = round4(allSortings.reduce((s, x) => s + Number(x.gradeAKg), 0));
+    const totalGradeBKg = round4(allSortings.reduce((s, x) => s + Number(x.gradeBKg), 0));
+
+    const prodLogs = allLogs.filter((l) => l.totalGoodEggs > 0 && l.livePopulationEnd > 0);
+    const avgHdpPct =
+      prodLogs.length > 0
+        ? round2(
+            prodLogs.reduce((s, l) => s + (l.totalGoodEggs / l.livePopulationEnd) * 100, 0) /
+              prodLogs.length,
+          )
+        : 0;
+    const feedLogs = allLogs.filter((l) => Number(l.totalFeedKg) > 0 && l.livePopulationEnd > 0);
+    const avgFeedGramPerBird =
+      feedLogs.length > 0
+        ? round2(
+            feedLogs.reduce((s, l) => s + (Number(l.totalFeedKg) * 1000) / l.livePopulationEnd, 0) /
+              feedLogs.length,
+          )
+        : 0;
+    const avgFcr = totalEggWeightKg > 0 ? round4(totalFeedKg / totalEggWeightKg) : 0;
+    const avgGramPerEgg =
+      totalGoodEggs > 0 && totalEggWeightKg > 0
+        ? round2((totalEggWeightKg * 1000) / totalGoodEggs)
+        : 0;
+    const survivalRatePct = initPopulation > 0 ? round2((livePopulation / initPopulation) * 100) : 0;
+
+    const totalFeedStockKg = round4(
+      feedBalances
+        .filter((f) => f.product?.poultryItemType !== "OVK")
+        .reduce((s, f) => s + Number(f.qtyKg), 0),
+    );
+    const totalDailyAmort = round2(batches.reduce((s, b) => s + Number(b.dailyAmortAmount), 0));
+    const netOriginalCost = round(
+      batches.reduce((s, b) => s + Number(b.totalPulletCost) - Number(b.writtenOffAssetCost), 0),
+    );
+    const netAccumAmort = round(
+      batches.reduce((s, b) => s + Number(b.accumulatedAmort) - Number(b.writtenOffAccumAmort), 0),
+    );
+    const remainingBookValue = round(Math.max(0, netOriginalCost - netAccumAmort));
+
+    const totalEggSalesRevenue = round(
+      deliveries.reduce((s, d) => s + Number(d.totalInvoiceAmount), 0),
+    );
+    const totalEggCogs = round(deliveries.reduce((s, d) => s + Number(d.cogsAmount), 0));
+    const arOutstanding = round(
+      deliveries
+        .filter((d) => d.arStatus !== "PAID")
+        .reduce((s, d) => s + Number(d.totalInvoiceAmount), 0),
+    );
+    const totalFeedCost = round(allSortings.reduce((s, x) => s + Number(x.feedCostTotal), 0));
+    const totalAmortCost = round(allSortings.reduce((s, x) => s + Number(x.amortCostApplied), 0));
+    const totalOvkCost = round(allSortings.reduce((s, x) => s + Number(x.ovkCostApplied), 0));
+    const totalProductionCost = round(totalFeedCost + totalAmortCost + totalOvkCost);
+    const grossEggProfit = round(totalEggSalesRevenue - totalEggCogs);
+
+    const weekMap = new Map<
+      number,
+      {
+        week: number;
+        phase: string;
+        daysLogged: number;
+        endPopulation: number;
+        mortality: number;
+        goodEggs: number;
+        brokenEggs: number;
+        feedKg: number;
+        eggWeightKg: number;
+        feedCost: number;
+        amortCost: number;
+        ovkCost: number;
+        totalProdCost: number;
+      }
+    >();
+    const sortByLogId = new Map(allSortings.map((s) => [s.dailyLogId, s]));
+    for (const log of allLogs) {
+      const sort = sortByLogId.get(log.id);
+      const cur = weekMap.get(log.ageWeeks) ?? {
+        week: log.ageWeeks,
+        phase: log.cyclePhase,
+        daysLogged: 0,
+        endPopulation: 0,
+        mortality: 0,
+        goodEggs: 0,
+        brokenEggs: 0,
+        feedKg: 0,
+        eggWeightKg: 0,
+        feedCost: 0,
+        amortCost: 0,
+        ovkCost: 0,
+        totalProdCost: 0,
+      };
+      cur.daysLogged += 1;
+      cur.endPopulation += log.livePopulationEnd;
+      cur.mortality += log.mortalityCount;
+      cur.goodEggs += log.totalGoodEggs;
+      cur.brokenEggs += log.totalBrokenEggs;
+      cur.feedKg = round4(cur.feedKg + Number(log.totalFeedKg));
+      cur.eggWeightKg = round4(cur.eggWeightKg + Number(sort?.totalWeightKg ?? 0));
+      cur.feedCost = round2(cur.feedCost + Number(sort?.feedCostTotal ?? 0));
+      cur.amortCost = round2(cur.amortCost + Number(sort?.amortCostApplied ?? 0));
+      cur.ovkCost = round2(cur.ovkCost + Number(sort?.ovkCostApplied ?? log.ovkCost ?? 0));
+      cur.totalProdCost = round2(cur.totalProdCost + Number(sort?.totalProdCost ?? 0));
+      weekMap.set(log.ageWeeks, cur);
+    }
+
+    const weeklyRollup = Array.from(weekMap.values())
+      .sort((a, b) => a.week - b.week)
+      .map((w) => ({
+        ...w,
+        avgHdpPct:
+          w.endPopulation > 0 && w.daysLogged > 0
+            ? round2((w.goodEggs / w.endPopulation) * 100)
+            : 0,
+        fcr: w.eggWeightKg > 0 ? round4(w.feedKg / w.eggWeightKg) : 0,
+        gramPerEgg:
+          w.goodEggs > 0 && w.eggWeightKg > 0 ? round2((w.eggWeightKg * 1000) / w.goodEggs) : 0,
+        ...(canSeePrice
+          ? {
+              hppPerKg: w.eggWeightKg > 0 ? round2(w.totalProdCost / w.eggWeightKg) : 0,
+            }
+          : {}),
+      }));
+
+    const today = todayWibIso();
+    const avgAgeWeeks =
+      batches.length > 0
+        ? Math.round(
+            batches.reduce((s, b) => {
+              const { ageWeeks } = calcCyclePhaseAndAgeWeeks({
+                intakeDateIso: toIsoDate(b.intakeDate),
+                targetDateIso: today,
+                weekIntake: b.weekIntake,
+                weekAdaptStart: b.weekAdaptStart,
+                weekAdaptEnd: b.weekAdaptEnd,
+                weekPeakStart: b.weekPeakStart,
+                weekPeakEnd: b.weekPeakEnd,
+              });
+              return s + ageWeeks;
+            }, 0) / batches.length,
+          )
+        : 0;
+
+    const batchesWithHpp = batches
+      .map((b) => (b.sortings.length ? b.sortings[b.sortings.length - 1] : null))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s && Number(s.lockedHppPerKg) > 0));
+    const avgHppPerKg =
+      batchesWithHpp.length > 0
+        ? round2(batchesWithHpp.reduce((s, x) => s + Number(x.lockedHppPerKg), 0) / batchesWithHpp.length)
+        : 0;
+    const avgHppPerIkat =
+      batchesWithHpp.length > 0
+        ? round2(batchesWithHpp.reduce((s, x) => s + Number(x.lockedHppPerIkat), 0) / batchesWithHpp.length)
+        : 0;
+    const avgHppPerEgg =
+      batchesWithHpp.length > 0
+        ? round2(batchesWithHpp.reduce((s, x) => s + Number(x.lockedHppPerEgg), 0) / batchesWithHpp.length)
+        : 0;
+
+    return {
+      isOverview: true,
+      batchCount: batches.length,
+      batch: {
+        id: 0,
+        batchCode: `SEMUA FLOCK (${batches.length})`,
+        strainType: "Gabungan",
+        coopName: `${batches.length} Kandang`,
+        warehouseId: 0,
+        warehouseName: "Semua Gudang",
+        intakeDate: todayWibIso(),
+        status: statusFilter,
+        initPopulation,
+        livePopulation,
+        weekIntake: 13,
+        weekAdaptStart: 17,
+        weekAdaptEnd: 23,
+        weekPeakStart: 24,
+        weekPeakEnd: 110,
+        productiveDays: 602,
+      },
+      kpi: {
+        currentAgeWeeks: avgAgeWeeks,
+        currentCyclePhase: "RATA-RATA",
+        survivalRatePct,
+        totalMortality,
+        totalCull,
+        totalDepletionBirds,
+        totalGoodEggs,
+        totalBrokenEggs,
+        totalFeedKg,
+        totalEggWeightKg,
+        totalGradeAKg,
+        totalGradeBKg,
+        avgHdpPct,
+        avgFeedGramPerBird,
+        avgFcr,
+        avgGramPerEgg,
+        totalFeedStockKg,
+        daysOfFeedLeft: null,
+        eggStockGradeAKg: round4(
+          eggBalances.filter((e) => e.gradeType === "GRADE_A").reduce((s, e) => s + Number(e.qtyKg), 0),
+        ),
+        eggStockGradeBKg: round4(
+          eggBalances.filter((e) => e.gradeType === "GRADE_B").reduce((s, e) => s + Number(e.qtyKg), 0),
+        ),
+        ...(canSeePrice
+          ? {
+              dailyAmortAmount: totalDailyAmort,
+              netOriginalCost,
+              netAccumAmort,
+              remainingBookValue,
+              latestHppPerKg: avgHppPerKg,
+              latestHppPerIkat: avgHppPerIkat,
+              latestHppPerEgg: avgHppPerEgg,
+              arOutstanding,
+            }
+          : {}),
+      },
+      weeklyRollup,
+      phaseSummary: [],
+      profitAndLoss: canSeePrice
+        ? {
+            totalEggSalesRevenue,
+            totalEggCogs,
+            growingPeriodCost: 0,
+            grossEggProfit,
+            totalFeedCost,
+            totalAmortCost,
+            totalOvkCost,
+            totalProductionCost,
+            mortalityWriteOffLoss: 0,
+            partialCullGainLoss: 0,
+            finalAfkirRevenue: 0,
+            finalAfkirGainLoss: 0,
+            netCycleProfit: grossEggProfit,
+          }
+        : null,
+      batchBreakdown: batches.map((b) => ({
+        id: b.id,
+        batchCode: b.batchCode,
+        coopName: b.coopName,
+        strainType: b.strainType,
+        status: b.status,
+        livePopulation: b.livePopulation,
+        initPopulation: b.initPopulation,
+        totalGoodEggs: b.dailyLogs.reduce((s, l) => s + l.totalGoodEggs, 0),
+        totalFeedKg: round4(b.dailyLogs.reduce((s, l) => s + Number(l.totalFeedKg), 0)),
+      })),
+    };
+  }
+
   async getBatchAnalytics(batchId: number, user: RequestUser) {
     const batch = await this.prisma.main.lpBatch.findUnique({
       where: { id: batchId },

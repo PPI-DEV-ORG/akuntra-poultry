@@ -69,7 +69,7 @@ export class PoultrySortingService {
    */
   async getInventory(warehouseId: number | undefined, user: RequestUser) {
     const whFilter = warehouseId ? { warehouseId } : {};
-    const [eggBalances, feedBalances, recentLogs, brokenAgg] = await Promise.all([
+    const [eggBalances, feedBalances, ovkBalances, recentLogs, brokenAgg] = await Promise.all([
       this.prisma.main.lpEggInventoryBalance.findMany({
         where: whFilter,
         include: { warehouse: { select: { id: true, name: true } } },
@@ -87,6 +87,28 @@ export class PoultrySortingService {
               unit: true,
               poultryItemType: true,
               weightPerUnitKg: true,
+              ovkCategory: true,
+              subUnit: true,
+              subUnitsPerUnit: true,
+            },
+          },
+        },
+        orderBy: [{ warehouseId: "asc" }, { productId: "asc" }],
+      }),
+      this.prisma.main.lpOvkBalance.findMany({
+        where: whFilter,
+        include: {
+          warehouse: { select: { id: true, name: true } },
+          product: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              unit: true,
+              ovkCategory: true,
+              subUnit: true,
+              subUnitsPerUnit: true,
+              purchasePrice: true,
             },
           },
         },
@@ -129,6 +151,13 @@ export class PoultrySortingService {
           estUnitsRemaining: round2(Number(f.qtyKg) / wPerUnit),
         };
       }),
+      ovks: ovkBalances.map((o) => {
+        const conv = Math.max(1, Number(o.product?.subUnitsPerUnit ?? 1));
+        return {
+          ...o,
+          estWholeUnitsRemaining: round2(Number(o.qtySubUnit) / conv),
+        };
+      }),
       summary: {
         totalFeedStockKg,
         avgDailyFeedKg,
@@ -151,6 +180,7 @@ export class PoultrySortingService {
       include: {
         batch: true,
         feedItems: { include: { product: { select: { id: true, name: true } } } },
+        ovkItems: { include: { product: true } },
         sorting: true,
       },
     });
@@ -331,8 +361,108 @@ export class PoultrySortingService {
           });
 
       let ovkCostApplied = round2(Number(dailyLog.ovkCost));
+      let ovkCashCost = 0;
       const ovkQtyUsed = round4(Number(dailyLog.ovkQty ?? 0));
-      if (!dto.ovkFromCash && dailyLog.ovkProductId && ovkQtyUsed > 0) {
+
+      if (dailyLog.ovkItems && dailyLog.ovkItems.length > 0) {
+        let sumInvOvk = 0;
+        let sumCashOvk = 0;
+        for (const ovkItem of dailyLog.ovkItems) {
+          const itemCost = round2(Number(ovkItem.totalCost ?? 0));
+          if (ovkItem.isNonMaster || !ovkItem.productId) {
+            sumCashOvk = round2(sumCashOvk + itemCost);
+            continue;
+          }
+          const prod = ovkItem.product;
+          const conv = Math.max(0.0001, Number(prod?.subUnitsPerUnit ?? 1));
+          const reqSub = round4(Number(ovkItem.qtySubUnit ?? 0));
+          const ob = await tx.lpOvkBalance.findUnique({
+            where: { warehouseId_productId: { warehouseId, productId: ovkItem.productId } },
+          });
+          const fb = !ob
+            ? await tx.lpFeedBalance.findUnique({
+                where: { warehouseId_productId: { warehouseId, productId: ovkItem.productId } },
+              })
+            : null;
+          const sb = await tx.stockBalance.findUnique({
+            where: { productId_warehouseId: { productId: ovkItem.productId, warehouseId } },
+          });
+
+          const availSub = ob
+            ? round4(Number(ob.qtySubUnit))
+            : fb
+              ? round4(Number(fb.qtyKg) * conv)
+              : round4(Number(sb?.qty ?? 0) * conv);
+
+          const nextSub = round4(Math.max(0, availSub - reqSub));
+          const unitCostSub =
+            ob && Number(ob.movingAvgPerSub) > 0
+              ? round4(Number(ob.movingAvgPerSub))
+              : fb && Number(fb.movingAvgCostPerKg) > 0
+                ? round4(Number(fb.movingAvgCostPerKg) / conv)
+                : round4(Number(ovkItem.unitCost || 0));
+          const lineVal = itemCost > 0 ? itemCost : round2(reqSub * unitCostSub);
+
+          if (ob) {
+            await tx.lpOvkBalance.update({
+              where: { id: ob.id },
+              data: {
+                qtySubUnit: nextSub,
+                totalValue: round2(Math.max(0, Number(ob.totalValue) - lineVal)),
+              },
+            });
+          } else {
+            await tx.lpOvkBalance.create({
+              data: {
+                warehouseId,
+                productId: ovkItem.productId,
+                qtySubUnit: nextSub,
+                movingAvgPerSub: unitCostSub,
+                totalValue: round2(nextSub * unitCostSub),
+              },
+            });
+          }
+
+          if (fb) {
+            const nextKg = round4(Math.max(0, Number(fb.qtyKg) - reqSub / conv));
+            await tx.lpFeedBalance.update({
+              where: { id: fb.id },
+              data: {
+                qtyKg: nextKg,
+                totalValue: round2(Math.max(0, Number(fb.totalValue) - lineVal)),
+              },
+            });
+          }
+
+          const nextWholeUnits = Math.max(0, Math.floor(nextSub / conv));
+          await tx.stockBalance.upsert({
+            where: { productId_warehouseId: { productId: ovkItem.productId, warehouseId } },
+            create: { productId: ovkItem.productId, warehouseId, qty: nextWholeUnits },
+            update: { qty: nextWholeUnits },
+          });
+
+          if (tx.stockMovement) {
+            await tx.stockMovement.create({
+              data: {
+                date: sortingDate,
+                productId: ovkItem.productId,
+                type: "OUT",
+                category: "BARANG_TERPAKAI",
+                qty: Math.max(1, Math.round(reqSub / conv)),
+                fromWarehouseId: warehouseId,
+                unitCost: unitCostSub,
+                totalCost: lineVal,
+                notes: `Pemakaian ${ovkItem.ovkCategory} (${reqSub} ${ovkItem.subUnit}) ${batch.batchCode} (${sortingDateIso})`,
+                actorId: user.id,
+              },
+            });
+          }
+
+          sumInvOvk = round2(sumInvOvk + lineVal);
+        }
+        ovkCostApplied = round2(sumInvOvk + sumCashOvk);
+        ovkCashCost = sumCashOvk;
+      } else if (!dto.ovkFromCash && dailyLog.ovkProductId && ovkQtyUsed > 0) {
         const ovkBal = await tx.lpFeedBalance.findUnique({
           where: {
             warehouseId_productId: { warehouseId, productId: dailyLog.ovkProductId },
@@ -401,6 +531,13 @@ export class PoultrySortingService {
         ovkCostApplied,
       });
 
+      const crackedEggsCount = dto.crackedEggsCount ?? dailyLog.totalBrokenEggs ?? 0;
+      const crackedWeightKg = round4(Number(dto.crackedWeightKg ?? 0));
+      const effectiveAvgGram =
+        dto.manualAvgGramPerEgg && dto.manualAvgGramPerEgg > 0
+          ? round2(dto.manualAvgGramPerEgg)
+          : hpp.avgGramPerEgg;
+
       const sorting = await tx.lpWarehouseSorting.create({
         data: {
           dailyLogId: dailyLog.id,
@@ -412,8 +549,11 @@ export class PoultrySortingService {
           gradeBIkat: dto.closeWithoutEggs ? 0 : round4(dto.gradeBIkat),
           gradeAKg: hpp.gradeAKg,
           gradeBKg: hpp.gradeBKg,
+          crackedEggsCount,
+          crackedWeightKg,
           totalWeightKg: hpp.totalWeightKg,
-          avgGramPerEgg: hpp.avgGramPerEgg,
+          avgGramPerEgg: effectiveAvgGram,
+          manualAvgGramPerEgg: dto.manualAvgGramPerEgg ?? null,
           dailyFcr: hpp.dailyFcr,
           feedUnitCostKg: effectiveFeedUnitCostKg,
           feedCostTotal: hpp.feedCostTotal,
@@ -430,7 +570,26 @@ export class PoultrySortingService {
         },
       });
 
-      // 4. Update akumulasi amortisasi pada Batch & kunci status Daily Log
+      const isGrowerPrePeak = dailyLog.ageWeeks < batch.weekPeakStart;
+
+      // 4. Update akumulasi amortisasi / kapitalisasi grower pada Batch & kunci status Daily Log
+      if (isGrowerPrePeak && (hpp.feedCostTotal > 0 || hpp.ovkCostApplied > 0)) {
+        const capDelta = round2(hpp.feedCostTotal + hpp.ovkCostApplied);
+        const nextPulletCost = round2(Number(batch.totalPulletCost) + capDelta);
+        const nextDepBase = round2(Number(batch.depreciableBase) + capDelta);
+        const nextDailyAmort =
+          batch.productiveDays > 0 ? round2(nextDepBase / batch.productiveDays) : Number(batch.dailyAmortAmount);
+        await tx.lpBatch.update({
+          where: { id: batch.id },
+          data: {
+            capitalizedGrowerCost: round2(Number(batch.capitalizedGrowerCost) + capDelta),
+            totalPulletCost: nextPulletCost,
+            depreciableBase: nextDepBase,
+            dailyAmortAmount: nextDailyAmort,
+          },
+        });
+      }
+
       if (hpp.amortCostApplied > 0) {
         await tx.lpBatch.update({
           where: { id: batch.id },
@@ -438,6 +597,19 @@ export class PoultrySortingService {
             accumulatedAmort: round2(Number(batch.accumulatedAmort) + hpp.amortCostApplied),
           },
         });
+        if (tx.lpBatchAmortizationLog) {
+          await tx.lpBatchAmortizationLog.upsert({
+            where: { batchId_amortDate: { batchId: batch.id, amortDate: dailyLog.logDate } },
+            create: {
+              batchId: batch.id,
+              amortDate: dailyLog.logDate,
+              amount: hpp.amortCostApplied,
+              source: "SORTING",
+              createdById: user.id,
+            },
+            update: {},
+          });
+        }
       }
 
       await tx.lpDailyFarmLog.update({
@@ -445,16 +617,18 @@ export class PoultrySortingService {
         data: { status: "SORTED_LOCKED" },
       });
 
-      // 5. Posting EVT-02 (Biaya Produksi Harian ke 3 akun WIP: 5201/5202/5203)
+      // 5. Posting EVT-02 (Kapitalisasi 1510 pra-W24 atau WIP 5201/5202/5203 fase produktif)
       const evt02Lines = PoultryPostingRules.buildDailyProductionCostLines(
         {
           batchCode: batch.batchCode,
           logDateIso: sortingDateIso,
           feedCostTotal: hpp.feedCostTotal,
-          amortCostApplied: hpp.amortCostApplied,
+          amortCostApplied: isGrowerPrePeak ? 0 : hpp.amortCostApplied,
           ovkCostApplied: hpp.ovkCostApplied,
+          ovkCashCost: dto.ovkFromCash ? hpp.ovkCostApplied : ovkCashCost,
           ovkFromCash: dto.ovkFromCash,
           cashAccountCode: dto.cashAccountCode,
+          capitalizeToBioAsset: isGrowerPrePeak,
         },
         accMap,
       );
@@ -480,7 +654,7 @@ export class PoultrySortingService {
 
       // 6. Jika ada telur (> 0 Kg): Tambah stok telur Grade A & B + Posting EVT-03 (clearing 5201/5202/5203 -> 1143/1144)
       let sortingJournalId: number | null = null;
-      if (hpp.totalWeightKg > 0 && hpp.totalProdCost > 0) {
+      if (!isGrowerPrePeak && hpp.totalWeightKg > 0 && hpp.totalProdCost > 0) {
         const evt03Lines = PoultryPostingRules.buildWarehouseSortingLines(
           {
             batchCode: batch.batchCode,
@@ -570,6 +744,59 @@ export class PoultrySortingService {
 
         await addEggGrade("GRADE_A", round4(dto.gradeAIkat), hpp.gradeAKg, gradeAVal);
         await addEggGrade("GRADE_B", round4(dto.gradeBIkat), hpp.gradeBKg, gradeBVal);
+
+        if (crackedEggsCount > 0) {
+          const estCrackedKg = crackedWeightKg > 0 ? crackedWeightKg : round4(crackedEggsCount * 0.06);
+          const curCracked = await tx.lpEggInventoryBalance.findUnique({
+            where: { warehouseId_gradeType: { warehouseId, gradeType: "CRACKED" } },
+          });
+          const nextCrackedButir = round4(Number(curCracked?.qtyIkat ?? 0) + crackedEggsCount);
+          const nextCrackedKg = round4(Number(curCracked?.qtyKg ?? 0) + estCrackedKg);
+          await tx.lpEggInventoryBalance.upsert({
+            where: { warehouseId_gradeType: { warehouseId, gradeType: "CRACKED" } },
+            create: {
+              warehouseId,
+              gradeType: "CRACKED",
+              qtyKg: nextCrackedKg,
+              qtyIkat: nextCrackedButir,
+              movingAvgHppPerKg: 0,
+              totalValue: 0,
+            },
+            update: {
+              qtyKg: nextCrackedKg,
+              qtyIkat: nextCrackedButir,
+            },
+          });
+          if (tx.product && tx.stockBalance) {
+            const crackedProd = await tx.product.findFirst({
+              where: { OR: [{ poultryItemType: "EGG_CRACKED" }, { sku: "TELUR-RETAK" }] },
+              select: { id: true },
+            });
+            if (crackedProd) {
+              await tx.stockBalance.upsert({
+                where: { productId_warehouseId: { productId: crackedProd.id, warehouseId } },
+                create: { productId: crackedProd.id, warehouseId, qty: Math.max(0, Math.round(nextCrackedButir)) },
+                update: { qty: Math.max(0, Math.round(nextCrackedButir)) },
+              });
+            }
+          }
+          await tx.lpEggStockMovement.create({
+            data: {
+              warehouseId,
+              gradeType: "CRACKED",
+              movementDate: sortingDate,
+              type: "SORTING_IN",
+              qtyKg: estCrackedKg,
+              qtyIkat: crackedEggsCount,
+              unitHppPerKg: 0,
+              totalValue: 0,
+              refType: "LpWarehouseSorting",
+              refId: sorting.id,
+              notes: `Telur Retak Sortir ${batch.batchCode} (${crackedEggsCount} butir)`,
+              createdById: user.id,
+            },
+          });
+        }
 
         if (evt03Lines.length >= 2) {
           const sortJournal = await this.postingService.post(

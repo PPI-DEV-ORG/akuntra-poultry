@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Edit2,
   Egg,
   Eye,
   Package,
@@ -17,6 +18,7 @@ import {
   Scale,
   Search,
   ShoppingBag,
+  Trash2,
 } from "lucide-react-native";
 import {
   Chip,
@@ -68,7 +70,7 @@ import {
   todayWibIsoClient,
   type PoultryUnitSettings,
 } from "./poultry-utils";
-import type { LpBatch, LpCoop, LpInventorySnapshot } from "./types";
+import type { LpBatch, LpCoop, LpInventorySnapshot, LpStrain } from "./types";
 
 const SETUP_STEPS: WizardStepDef[] = [
   {
@@ -155,6 +157,14 @@ export function PoultryDashboardScreen() {
   );
   const [supplierId, setSupplierId] = React.useState("");
   const [coopOpen, setCoopOpen] = React.useState(false);
+  const [strainOpen, setStrainOpen] = React.useState(false);
+  const [strains, setStrains] = React.useState<LpStrain[]>([]);
+  const [editingStrainId, setEditingStrainId] = React.useState<number | null>(null);
+  const [newStrainCode, setNewStrainCode] = React.useState("");
+  const [newStrainName, setNewStrainName] = React.useState("");
+  const [flockPrefix, setFlockPrefix] = React.useState("FLOCK-");
+  const [flockDigits, setFlockDigits] = React.useState("4");
+  const [flockNextNumber, setFlockNextNumber] = React.useState("1");
   const [coaOpen, setCoaOpen] = React.useState(false);
   const [scheduleBatch, setScheduleBatch] = React.useState<LpBatch | null>(null);
   const [depletionBatch, setDepletionBatch] = React.useState<LpBatch | null>(null);
@@ -164,6 +174,7 @@ export function PoultryDashboardScreen() {
 
   // Form Setup Batch W13
   const [batchCode, setBatchCode] = React.useState("");
+  const [strainId, setStrainId] = React.useState<number | null>(null);
   const [strainType, setStrainType] = React.useState("ISA Brown");
   const [coopName, setCoopName] = React.useState("Kandang Layer A");
   const [warehouseId, setWarehouseId] = React.useState("");
@@ -175,8 +186,8 @@ export function PoultryDashboardScreen() {
   const [estSalvagePrice, setEstSalvagePrice] = React.useState("35.000");
   const [dailyAmortOverride, setDailyAmortOverride] = React.useState("");
   const [weekAdaptStart, setWeekAdaptStart] = React.useState("17");
-  const [weekAdaptEnd, setWeekAdaptEnd] = React.useState("24");
-  const [weekPeakStart, setWeekPeakStart] = React.useState("25");
+  const [weekAdaptEnd, setWeekAdaptEnd] = React.useState("23");
+  const [weekPeakStart, setWeekPeakStart] = React.useState("24");
   const [weekPeakEnd, setWeekPeakEnd] = React.useState("110");
   const [acquisitionMode, setAcquisitionMode] = React.useState<"PAYABLE" | "CASH" | "OPENING_EQUITY">("PAYABLE");
   const [openingFeedKg, setOpeningFeedKg] = React.useState("0");
@@ -210,7 +221,7 @@ export function PoultryDashboardScreen() {
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, cRes, invRes, whRes, prodRes, supRes, unitRes] = await Promise.all([
+      const [bRes, cRes, invRes, whRes, prodRes, supRes, unitRes, stRes, fnRes] = await Promise.all([
         poultryApi.listBatches(),
         poultryApi.listCoops(),
         poultryApi.getInventory().catch(() => null),
@@ -218,8 +229,21 @@ export function PoultryDashboardScreen() {
         api<any>("GET", "/products?limit=200").catch(() => ({ items: [] })),
         api<any>("GET", "/suppliers?limit=100").catch(() => ({ items: [] })),
         poultryApi.getUnitSettings().catch(() => null),
+        poultryApi.listStrains().catch(() => []),
+        poultryApi.getFlockNumberSettings().catch(() => null),
       ]);
       if (unitRes) setUnitSettings(normalizeUnitSettings(unitRes));
+      const sList = Array.isArray(stRes) ? stRes : [];
+      setStrains(sList);
+      if (!strainId && sList.length > 0) {
+        setStrainId(sList[0].id);
+        setStrainType(sList[0].name);
+      }
+      if (fnRes) {
+        setFlockPrefix(fnRes.prefix || "FLOCK-");
+        setFlockDigits(String(fnRes.digits || 4));
+        setFlockNextNumber(String(fnRes.nextNumber || 1));
+      }
       setBatches(Array.isArray(bRes) ? bRes : []);
       setCoops(Array.isArray(cRes) ? cRes : []);
       setInventory(invRes);
@@ -337,6 +361,7 @@ export function PoultryDashboardScreen() {
     try {
       await poultryApi.createBatch({
         batchCode: batchCode.trim().toUpperCase(),
+        ...(strainId ? { strainId } : {}),
         strainType: strainType.trim() || undefined,
         coopName: coopName.trim(),
         warehouseId: Number(warehouseId),
@@ -520,10 +545,15 @@ export function PoultryDashboardScreen() {
         action={
           <>
             {canCreateBatch ? (
-              <Button size="sm" variant="outline" onPress={() => setCoopOpen(true)}>
-                <Plus size={14} />
-                <Text>Tambah Kandang</Text>
-              </Button>
+              <>
+                <Button size="sm" variant="outline" onPress={() => setCoopOpen(true)}>
+                  <Plus size={14} />
+                  <Text>Tambah Kandang</Text>
+                </Button>
+                <Button size="sm" variant="outline" onPress={() => setStrainOpen(true)}>
+                  <Text>Master Strain & Flock</Text>
+                </Button>
+              </>
             ) : null}
             {canEditAccounting ? (
               <Button size="sm" variant="outline" onPress={() => setCoaOpen(true)}>
@@ -894,22 +924,35 @@ export function PoultryDashboardScreen() {
                     />
                   </FormField>
 
-                  <FormField label="Jenis / Strain Ayam">
+                  <FormField label="Jenis / Strain Ayam (dari Master Strain)">
                     <View className="flex-row flex-wrap gap-2 mb-2">
-                      {["ISA Brown", "Lohmann Brown", "Hy-Line Brown"].map((st) => (
+                      {(strains.length > 0
+                        ? strains.filter((s) => s.status === "AKTIF")
+                        : [
+                            { id: 0, name: "ISA Brown" },
+                            { id: 0, name: "Lohmann Brown" },
+                            { id: 0, name: "Hy-Line Brown" },
+                          ]
+                      ).map((st) => (
                         <Chip
-                          key={st}
-                          active={strainType === st}
-                          label={st}
-                          onPress={() => setStrainType(st)}
+                          key={st.id || st.name}
+                          active={strainId ? strainId === st.id : strainType === st.name}
+                          label={st.name}
+                          onPress={() => {
+                            setStrainId(st.id || null);
+                            setStrainType(st.name);
+                          }}
                         />
                       ))}
                     </View>
                     <Input
                       className="h-10 text-sm"
-                      placeholder="Tulis jenis ayam"
+                      placeholder="Atau ketik jenis ayam"
                       value={strainType}
-                      onChangeText={setStrainType}
+                      onChangeText={(v) => {
+                        setStrainId(null);
+                        setStrainType(v);
+                      }}
                     />
                   </FormField>
 
@@ -1605,6 +1648,195 @@ export function PoultryDashboardScreen() {
           ) : null}
           <DialogFooter>
             <Button size="sm" variant="outline" onPress={() => setDetailBatch(null)}>
+              <Text>Tutup</Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Master Strain Ayam & Pengaturan Nomor Flock */}
+      <Dialog open={strainOpen} onOpenChange={setStrainOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Master Strain Ayam & Penomoran Flock</DialogTitle>
+            <DialogDescription>
+              Kelola daftar strain ayam layer dan format nomor urut batch/flock otomatis.
+            </DialogDescription>
+          </DialogHeader>
+          <ScrollView className="max-h-[68vh]">
+            <View className="gap-4 py-2">
+              <View className="rounded-xl border border-border/80 bg-muted/20 p-3 gap-2">
+                <Text className="text-xs font-bold uppercase text-foreground">
+                  Format Nomor Flock / Batch Otomatis
+                </Text>
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <FormField label="Prefix">
+                      <Input value={flockPrefix} onChangeText={setFlockPrefix} placeholder="FLOCK-" />
+                    </FormField>
+                  </View>
+                  <View className="w-20">
+                    <FormField label="Digit">
+                      <Input
+                        value={flockDigits}
+                        onChangeText={setFlockDigits}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="w-24">
+                    <FormField label="No. Urut">
+                      <Input
+                        value={flockNextNumber}
+                        onChangeText={setFlockNextNumber}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                </View>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onPress={async () => {
+                    try {
+                      await poultryApi.updateFlockNumberSettings({
+                        prefix: flockPrefix,
+                        digits: Math.max(1, Math.round(num(flockDigits))),
+                        nextNumber: Math.max(1, Math.round(num(flockNextNumber))),
+                      });
+                      toast("Format nomor flock berhasil disimpan.");
+                    } catch (e: any) {
+                      toast(e?.message || "Gagal menyimpan format nomor flock.", "danger");
+                    }
+                  }}
+                >
+                  <Text>Simpan Format Nomor Flock</Text>
+                </Button>
+              </View>
+
+              <View className="rounded-xl border border-border/80 bg-muted/20 p-3 gap-2">
+                <Text className="text-xs font-bold uppercase text-foreground">
+                  Daftar Strain Ayam ({strains.length})
+                </Text>
+                <View className="flex-row gap-2">
+                  <View className="w-28">
+                    <FormField label="Kode Strain">
+                      <Input
+                        value={newStrainCode}
+                        onChangeText={setNewStrainCode}
+                        placeholder="ISA-BR"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1">
+                    <FormField label="Nama Strain">
+                      <Input
+                        value={newStrainName}
+                        onChangeText={setNewStrainName}
+                        placeholder="ISA Brown"
+                      />
+                    </FormField>
+                  </View>
+                </View>
+                <View className="flex-row gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    onPress={async () => {
+                      if (!newStrainCode.trim() || !newStrainName.trim()) {
+                        toast("Kode dan nama strain wajib diisi.", "warning");
+                        return;
+                      }
+                      try {
+                        if (editingStrainId) {
+                          await poultryApi.updateStrain(editingStrainId, {
+                            code: newStrainCode.trim(),
+                            name: newStrainName.trim(),
+                          });
+                          toast("Strain ayam diperbarui.");
+                        } else {
+                          await poultryApi.createStrain({
+                            code: newStrainCode.trim(),
+                            name: newStrainName.trim(),
+                          });
+                          toast("Strain ayam baru ditambahkan.");
+                        }
+                        setEditingStrainId(null);
+                        setNewStrainCode("");
+                        setNewStrainName("");
+                        void loadAll();
+                      } catch (e: any) {
+                        toast(e?.message || "Gagal menyimpan strain.", "danger");
+                      }
+                    }}
+                  >
+                    <Text>{editingStrainId ? "Simpan Perubahan" : "Tambah Strain"}</Text>
+                  </Button>
+                  {editingStrainId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => {
+                        setEditingStrainId(null);
+                        setNewStrainCode("");
+                        setNewStrainName("");
+                      }}
+                    >
+                      <Text>Batal</Text>
+                    </Button>
+                  ) : null}
+                </View>
+                <View className="gap-1.5 mt-1">
+                  {strains.map((s) => (
+                    <View
+                      key={s.id}
+                      className="flex-row items-center justify-between gap-2 rounded-lg border border-border/60 bg-card px-3 py-2"
+                    >
+                      <Text className="flex-1 min-w-0 text-xs font-semibold text-foreground">
+                        {s.code} — {s.name}
+                      </Text>
+                      <View className="flex-row items-center gap-1.5">
+                        <StatusBadge status={s.status} />
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => {
+                            setEditingStrainId(s.id);
+                            setNewStrainCode(s.code);
+                            setNewStrainName(s.name);
+                          }}
+                        >
+                          <Edit2 size={13} color="#01A481" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={async () => {
+                            try {
+                              await poultryApi.deleteStrain(s.id);
+                              if (editingStrainId === s.id) {
+                                setEditingStrainId(null);
+                                setNewStrainCode("");
+                                setNewStrainName("");
+                              }
+                              toast(`Strain ${s.name} dihapus.`);
+                              void loadAll();
+                            } catch (e: any) {
+                              toast(e?.message || "Gagal menghapus strain.", "danger");
+                            }
+                          }}
+                        >
+                          <Trash2 size={13} color="#DC2626" />
+                        </Button>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
+          </ScrollView>
+          <DialogFooter>
+            <Button size="sm" variant="outline" onPress={() => setStrainOpen(false)}>
               <Text>Tutup</Text>
             </Button>
           </DialogFooter>

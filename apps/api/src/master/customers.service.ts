@@ -62,6 +62,8 @@ export class CustomersService {
         phone: true,
         email: true,
         city: true,
+        creditLimit: true,
+        paymentTermDays: true,
         contacts: {
           where: { status: "AKTIF" },
           orderBy: CONTACT_ORDER,
@@ -178,6 +180,8 @@ export class CustomersService {
             email,
             address: dto.address?.trim() || null,
             city: dto.city?.trim() || null,
+            creditLimit: dto.creditLimit ?? null,
+            paymentTermDays: dto.paymentTermDays ?? 7,
             notes: dto.notes?.trim() || null,
             status: dto.status ?? "AKTIF",
             contacts:
@@ -223,6 +227,8 @@ export class CustomersService {
           email,
           address: dto.address?.trim() || null,
           city: dto.city?.trim() || null,
+          creditLimit: dto.creditLimit ?? null,
+          paymentTermDays: dto.paymentTermDays ?? 7,
           notes: dto.notes?.trim() || null,
           status: dto.status ?? "AKTIF",
           contacts: {
