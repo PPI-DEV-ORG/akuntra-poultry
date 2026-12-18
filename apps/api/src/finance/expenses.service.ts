@@ -1,5 +1,5 @@
 import { can } from "../rbac/permissions.js";
-import { PETTY_CASH_SOURCE, pettyCashAvailable } from "./petty-cash-wallet.js";
+import { PETTY_CASH_SOURCE, pettyCashFreeWallet } from "./petty-cash-wallet.js";
 import { buildPettyCashSpendLines, pettyCashUsage } from "../accounting/cash-advance.rules.js";
 import { projectIdForSurvey } from "../accounting/project-cost.rules.js";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
@@ -201,10 +201,15 @@ export class ExpensesService {
     const date = dto.date ? new Date(dto.date) : new Date();
     const isPettyCash = dto.fundingSource === PETTY_CASH_SOURCE;
     if (isPettyCash) {
-      const available = await pettyCashAvailable(this.prisma.main, user.id);
-      if (Number(amount) > available) {
+      const { freeAvailable, lockedInAdvances } = await pettyCashFreeWallet(this.prisma.main, user.id);
+      if (Number(amount) > freeAvailable) {
+        if (lockedInAdvances > 0) {
+          throw new BadRequestException(
+            `Saldo dompet petty cash bebas hanya Rp${freeAvailable.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} masih terikat di petty cash tugas — catat biaya langsung ke dokumen petty cash tugas tersebut agar masuk laporannya.`,
+          );
+        }
         throw new BadRequestException(
-          `Saldo petty cash Anda tidak cukup (tersedia Rp${available.toLocaleString("id-ID")}). Minta Finance mengisi saldo terlebih dahulu.`,
+          `Saldo petty cash Anda tidak cukup (tersedia Rp${freeAvailable.toLocaleString("id-ID")}). Minta Finance mengisi saldo terlebih dahulu.`,
         );
       }
     }
@@ -227,6 +232,7 @@ export class ExpensesService {
         paymentMethod: dto.paymentMethod,
         approvedAmount: dto.approvedAmount,
         paidAmount: dto.paidAmount,
+        adminFee: !isPettyCash && dto.adminFee && dto.adminFee > 0 ? Math.round(dto.adminFee) : null,
         receiptFileIds: dto.receiptFileIds,
         costCenterId,
         receiptFileId: dto.receiptFileId,
@@ -303,11 +309,16 @@ export class ExpensesService {
     const nextSource = dto.fundingSource !== undefined ? dto.fundingSource : row.fundingSource;
     if (nextSource === PETTY_CASH_SOURCE && row.status === "DILAPORKAN") {
       const nextAmount = Number(dto.amount ?? row.amount);
-      // saldo tersedia sudah dikurangi nilai lama pengeluaran ini (bila sebelumnya juga petty cash)
-      const available =
-        (await pettyCashAvailable(this.prisma.main, row.reporterId)) + (row.fundingSource === PETTY_CASH_SOURCE ? Number(row.amount) : 0);
-      if (nextAmount > available) {
-        throw new BadRequestException(`Saldo petty cash tidak cukup (tersedia Rp${available.toLocaleString("id-ID")})`);
+      // saldo dompet bebas sudah dikurangi nilai lama pengeluaran ini (bila sebelumnya juga petty cash)
+      const { freeAvailable, lockedInAdvances } = await pettyCashFreeWallet(this.prisma.main, row.reporterId);
+      const effectiveFree = freeAvailable + (row.fundingSource === PETTY_CASH_SOURCE ? Number(row.amount) : 0);
+      if (nextAmount > effectiveFree) {
+        if (lockedInAdvances > 0) {
+          throw new BadRequestException(
+            `Saldo dompet petty cash bebas hanya Rp${effectiveFree.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} terikat di petty cash tugas — catat ke dokumen tugas tersebut.`,
+          );
+        }
+        throw new BadRequestException(`Saldo petty cash tidak cukup (tersedia Rp${effectiveFree.toLocaleString("id-ID")})`);
       }
     }
 
@@ -357,6 +368,12 @@ export class ExpensesService {
           paidAccountCode: nextPaidAccountCode,
           approvedAmount: dto.approvedAmount !== undefined ? dto.approvedAmount : row.approvedAmount,
           paidAmount: dto.paidAmount !== undefined ? dto.paidAmount : row.paidAmount,
+          adminFee:
+            dto.adminFee !== undefined
+              ? nextSource !== PETTY_CASH_SOURCE && dto.adminFee > 0
+                ? Math.round(dto.adminFee)
+                : null
+              : row.adminFee,
           receiptFileIds: dto.receiptFileIds !== undefined ? dto.receiptFileIds : row.receiptFileIds,
           costCenterId: dto.costCenterId !== undefined ? dto.costCenterId : row.costCenterId,
           receiptFileId: dto.receiptFileId !== undefined ? dto.receiptFileId : row.receiptFileId,
@@ -517,6 +534,13 @@ export class ExpensesService {
                 paidAt: row.paidAt ?? new Date(),
                 paidById: user.id,
                 paidAmount: row.amount,
+                adminFee: isPettyCash
+                  ? null
+                  : dto.adminFee !== undefined
+                    ? dto.adminFee > 0
+                      ? Math.round(dto.adminFee)
+                      : null
+                    : row.adminFee,
                 reimbursementStatus: row.fundingSource === "TALANGAN_PRIBADI" ? "DIBAYAR" : undefined,
                 paidAccountCode: isPettyCash ? null : resolvedPaidAccount,
               }
@@ -656,6 +680,7 @@ export class ExpensesService {
       date: Date;
       paidAt?: Date | null;
       amount: unknown;
+      adminFee?: unknown;
       description?: string | null;
       status: string;
       fundingSource?: string | null;
@@ -767,6 +792,7 @@ export class ExpensesService {
           id: exp.id,
           number: `${expCode}/PAY`,
           amount: Number(exp.amount),
+          adminFee: Number(exp.adminFee || 0),
           paidAccountCode: payAccount,
           projectId: exp.projectId,
           partyId: exp.reporterId,

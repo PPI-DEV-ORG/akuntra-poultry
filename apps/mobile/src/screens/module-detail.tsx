@@ -130,6 +130,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
   const [approveExpenseOpen, setApproveExpenseOpen] = React.useState(false);
   const [rejectExpenseOpen, setRejectExpenseOpen] = React.useState(false);
   const [expenseTransferNote, setExpenseTransferNote] = React.useState("");
+  const [expenseAdminFee, setExpenseAdminFee] = React.useState("");
   const [expenseFundSource, setExpenseFundSource] = React.useState<string>(() => {
     return kasBankOptions[0]?.code || "1000.02";
   });
@@ -1849,6 +1850,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
                 : kasBankOptions.find((o) => o.code === "1000.02" || /bank|mandiri/i.test(o.rawName))) ||
               kasBankOptions[0];
             setExpenseFundSource(defaultAcc?.code || "1000.02");
+            setExpenseAdminFee(row?.adminFee ? String(Math.round(Number(row.adminFee))).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "");
           }
           setApproveExpenseOpen(open);
         }}
@@ -1898,6 +1900,21 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
               />
             </FormField>
 
+            <FormField
+              label="Biaya Admin Bank (Rp, opsional)"
+              hint="Jika ada biaya transfer/admin bank, otomatis dicatat ke COA Biaya Adm Bank (7200.01)"
+            >
+              <Input
+                value={expenseAdminFee}
+                onChangeText={(v) => {
+                  const digits = v.replace(/\D/g, "");
+                  setExpenseAdminFee(digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "");
+                }}
+                keyboardType="numeric"
+                placeholder="0"
+              />
+            </FormField>
+
             <FormField label="Bukti Transfer Reimbursement (Opsional)">
               <FileUploader
                 label="Upload Bukti Transfer Bank / E-Wallet (JPG, PNG, PDF)"
@@ -1930,10 +1947,12 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
                   const isCash = selectedAcc?.code === "1000.01" || /kas/i.test(selectedAcc?.rawName || "");
                   const paymentMethodLabel = isCash ? "Kas Kecil" : "Transfer Bank";
 
+                  const adminFeeVal = Number(expenseAdminFee.replace(/\D/g, "")) || 0;
                   await setStatus("expenses", id, targetStatus, expenseTransferNote.trim() || undefined, {
                     paidFileId,
                     paymentMethod: paymentMethodLabel,
                     paidAccountCode: selectedAcc?.code || expenseFundSource,
+                    ...(adminFeeVal > 0 ? { adminFee: adminFeeVal } : {}),
                   });
                   const path = PATHS[moduleKey];
                   if (path) {
@@ -1943,6 +1962,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
                   toast(paidFileId ? "Reimbursement berhasil dibayar & bukti transfer dilampirkan" : "Reimbursement berhasil dibayar");
                   setApproveExpenseOpen(false);
                   setExpenseTransferNote("");
+                  setExpenseAdminFee("");
                 } catch (e: any) {
                   toast(e?.message || "Gagal menyetujui pengeluaran", "danger");
                 } finally {

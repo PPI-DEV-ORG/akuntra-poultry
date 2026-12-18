@@ -27,7 +27,9 @@ export type PettyWallet = {
   pendingReport: number;
   pendingSpend: number;
   activeCount: number;
+  lockedInAdvances?: number;
   available: number;
+  freeAvailable?: number;
 };
 
 export type WalletEntry = {
@@ -59,6 +61,7 @@ export function SpendPettyCashDialog({
   open,
   onOpenChange,
   available,
+  freeAvailable,
   activeAdvances,
   defaultProject,
   onSaved,
@@ -66,6 +69,7 @@ export function SpendPettyCashDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   available: number;
+  freeAvailable?: number;
   activeAdvances?: ActiveAdvanceOption[];
   defaultProject?: { id: string; name: string } | null;
   onSaved?: () => void;
@@ -75,6 +79,7 @@ export function SpendPettyCashDialog({
       {open ? (
         <SpendInner
           available={available}
+          freeAvailable={freeAvailable}
           activeAdvances={activeAdvances}
           defaultProject={defaultProject}
           onClose={() => onOpenChange(false)}
@@ -87,12 +92,14 @@ export function SpendPettyCashDialog({
 
 function SpendInner({
   available,
+  freeAvailable,
   activeAdvances = [],
   defaultProject,
   onClose,
   onSaved,
 }: {
   available: number;
+  freeAvailable?: number;
   activeAdvances?: ActiveAdvanceOption[];
   defaultProject?: { id: string; name: string } | null;
   onClose: () => void;
@@ -113,16 +120,20 @@ function SpendInner({
     (s, a) => s + Math.max(0, (a.disbursedAmount ?? 0) - a.reportedTotal),
     0,
   );
-  const freeWalletAvailable = Math.max(0, available - activeLeftoverSum);
+  const freeWalletAvailable =
+    freeAvailable != null ? Math.max(0, freeAvailable) : Math.max(0, available - activeLeftoverSum);
   const selectedRemaining = selectedAdvance
     ? Math.max(0, (selectedAdvance.disbursedAmount ?? 0) - selectedAdvance.reportedTotal)
-    : available;
+    : freeWalletAvailable;
   const amt = parseRp(amount);
-  const over = !selectedAdvance && amt > available;
+  const over = !selectedAdvance && amt > freeWalletAvailable;
 
   async function save() {
     if (!desc.trim() || amt <= 0) return toast("Isi keperluan dan nominal", "danger");
-    if (over) return toast(`Saldo petty cash tersedia hanya ${rupiah(available)}`, "danger");
+    if (!selectedAdvance && activeAdvances.length > 0 && freeWalletAvailable <= 0) {
+      return toast("Pilih dokumen petty cash tugas sumber biaya", "danger");
+    }
+    if (over) return toast(`Saldo dompet petty cash bebas hanya ${rupiah(freeWalletAvailable)}`, "danger");
     if (files.length === 0) return toast("Foto nota / struk wajib dilampirkan", "danger");
     setSaving(true);
     try {
@@ -312,6 +323,7 @@ function TopUpInner({
     initialEmployee ? { id: String(initialEmployee.id), name: initialEmployee.name } : null,
   );
   const [amount, setAmount] = React.useState("");
+  const [adminFee, setAdminFee] = React.useState("");
   const [account, setAccount] = React.useState("");
   const [date, setDate] = React.useState(today());
   const [desc, setDesc] = React.useState("");
@@ -321,6 +333,7 @@ function TopUpInner({
 
   async function save() {
     const amt = parseRp(amount);
+    const fee = isTopUp ? parseRp(adminFee) : 0;
     if (!employee) return toast("Pilih karyawan", "danger");
     if (amt <= 0) return toast("Isi nominal", "danger");
     if (!account) return toast(isTopUp ? "Pilih akun kas / bank sumber dana" : "Pilih akun kas / bank tujuan", "danger");
@@ -330,6 +343,7 @@ function TopUpInner({
       await api("POST", `/cash-advances/${isTopUp ? "topup" : "withdraw"}`, {
         employeeId: Number(employee.id),
         amount: amt,
+        ...(fee > 0 ? { adminFee: fee } : {}),
         accountCode: account,
         date,
         description: desc.trim() || undefined,
@@ -384,6 +398,11 @@ function TopUpInner({
         <FormField label={isTopUp ? "Dari akun kas / bank" : "Masuk ke akun kas / bank"} required>
           <AccountSelect value={account} onChange={setAccount} accounts={accounts} />
         </FormField>
+        {isTopUp ? (
+          <FormField label="Biaya admin transfer (Rp, opsional)" hint="Masuk COA Biaya Adm Bank (7200.01), tidak menambah saldo karyawan">
+            <Input value={adminFee} onChangeText={(v) => setAdminFee(formatThousands(v))} keyboardType="numeric" placeholder="0" />
+          </FormField>
+        ) : null}
         <FormField label="Keterangan (opsional)">
           <Input value={desc} onChangeText={setDesc} placeholder={isTopUp ? "Contoh: Petty cash bulanan November" : "Contoh: Sisa petty cash dikembalikan"} />
         </FormField>

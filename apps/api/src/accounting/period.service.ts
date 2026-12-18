@@ -96,7 +96,7 @@ export class PeriodService {
     const lines = await (this.prisma.main as any).journalLine.findMany({
       where: {
         entry: {
-          status: "POSTED",
+          status: { in: ["POSTED", "REVERSED"] },
           date: { lte: endDate },
         },
       },
@@ -120,7 +120,7 @@ export class PeriodService {
       where: {
         accountCode: invCode,
         entry: {
-          status: "POSTED",
+          status: { in: ["POSTED", "REVERSED"] },
           date: { lte: endDate },
         },
       },
@@ -189,7 +189,7 @@ export class PeriodService {
       where: {
         accountCode: grniCode,
         entry: {
-          status: "POSTED",
+          status: { in: ["POSTED", "REVERSED"] },
           date: { lte: endDate },
         },
       },
@@ -297,7 +297,7 @@ export class PeriodService {
         where: {
           entry: {
             date: { gte: startOfYear, lte: endOfYear },
-            status: "POSTED",
+            status: { in: ["POSTED", "REVERSED"] },
           },
           account: {
             category: {
@@ -341,7 +341,7 @@ export class PeriodService {
             accountCode: { in: [pph25Code, pph23CustCode] },
             entry: {
               date: { gte: startOfYear, lte: endOfYear },
-              status: "POSTED",
+              status: { in: ["POSTED", "REVERSED"] },
             },
           },
         });
@@ -397,7 +397,7 @@ export class PeriodService {
           accountCode: dividendCode,
           entry: {
             date: { gte: startOfYear, lte: endOfYear },
-            status: "POSTED",
+            status: { in: ["POSTED", "REVERSED"] },
           },
         },
       });
