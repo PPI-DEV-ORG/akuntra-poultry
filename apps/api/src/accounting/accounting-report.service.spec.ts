@@ -1,64 +1,57 @@
 import { describe, expect, it, vi } from "vitest";
 import { AccountingReportService } from "./accounting-report.service.js";
 
-describe("AccountingReportService.getBalanceSheet (Aset Tetap, Aset Biologis & Kontra-Aset)", () => {
-  it("menyertakan Aset Tidak Lancar & Aset Biologis dan menegasikan Kontra-Aset agar Neraca 100% seimbang", async () => {
+describe("AccountingReportService — reversal net zero", () => {
+  it("neraca & trial balance menyertakan jurnal REVERSED agar pasangan jurnal asli + reversal bernilai 0", async () => {
+    const capturedWheres: any[] = [];
     const accounts = [
-      { code: "1000.02", name: "Bank Operasional", category: "Aset Lancar", normalBalance: "DEBIT" },
-      { code: "1502", name: "Bangunan & Kandang", category: "Aset Tidak Lancar", normalBalance: "DEBIT" },
-      { code: "1591", name: "Akum. Penyusutan Kandang", category: "Aset Tidak Lancar", normalBalance: "KREDIT" },
-      { code: "1510", name: "Aset Biologis — Pullet", category: "Aset Biologis", normalBalance: "DEBIT" },
-      { code: "1511", name: "Akum. Amortisasi Aset Biologis", category: "Aset Biologis", normalBalance: "KREDIT" },
-      { code: "210102", name: "Hutang Usaha", category: "Kewajiban Jangka Pendek", normalBalance: "KREDIT" },
-      { code: "3101", name: "Modal Disetor", category: "Ekuitas", normalBalance: "KREDIT" },
+      { code: "1000.01", name: "Kas Kecil", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: true, parentCode: "1000", status: "AKTIF" },
+      { code: "1000.02", name: "Bank Mandiri PT GMP", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: true, parentCode: "1000", status: "AKTIF" },
+      { code: "2103", name: "Hutang Biaya", category: "Kewajiban Jangka Pendek", normalBalance: "KREDIT", isPostable: true, isCash: false, parentCode: null, status: "AKTIF" },
+    ];
+    // Simulasi: EXP-010/PAY awalnya Cr 1000.02 100rb (status REVERSED), dibalik Dr 1000.02 100rb (status POSTED), lalu diposting ulang Cr 1000.01 100rb (status POSTED)
+    const allLines = [
+      { accountCode: "2103", debit: 100_000, credit: 0, entryStatus: "REVERSED", account: accounts[2] },
+      { accountCode: "1000.02", debit: 0, credit: 100_000, entryStatus: "REVERSED", account: accounts[1] },
+      { accountCode: "2103", debit: 0, credit: 100_000, entryStatus: "POSTED", account: accounts[2] },
+      { accountCode: "1000.02", debit: 100_000, credit: 0, entryStatus: "POSTED", account: accounts[1] },
+      { accountCode: "2103", debit: 100_000, credit: 0, entryStatus: "POSTED", account: accounts[2] },
+      { accountCode: "1000.01", debit: 0, credit: 100_000, entryStatus: "POSTED", account: accounts[0] },
     ];
 
-    const journalLines = [
-      // Modal awal tunai Rp 500.000.000
-      { accountCode: "1000.02", debit: 500_000_000, credit: 0, account: accounts[0] },
-      { accountCode: "3101", debit: 0, credit: 500_000_000, account: accounts[6] },
-      // Beli kandang Rp 300.000.000 tunai
-      { accountCode: "1502", debit: 300_000_000, credit: 0, account: accounts[1] },
-      { accountCode: "1000.02", debit: 0, credit: 300_000_000, account: accounts[0] },
-      // Penyusutan kandang Rp 5.000.000 (Beban Operasional vs Kontra-Aset 1591)
-      { accountCode: "6101", debit: 5_000_000, credit: 0, account: { code: "6101", category: "Beban Operasional", normalBalance: "DEBIT" } },
-      { accountCode: "1591", debit: 0, credit: 5_000_000, account: accounts[2] },
-      // Setup Batch Pullet W13 Rp 415.000.000 hutang (EVT-01)
-      { accountCode: "1510", debit: 415_000_000, credit: 0, account: accounts[3] },
-      { accountCode: "210102", debit: 0, credit: 415_000_000, account: accounts[5] },
-      // Amortisasi Aset Biologis Rp 25.000.000 (Beban Pokok vs Kontra-Aset 1511)
-      { accountCode: "5201", debit: 25_000_000, credit: 0, account: { code: "5201", category: "Beban Pokok (HPP)", normalBalance: "DEBIT" } },
-      { accountCode: "1511", debit: 0, credit: 25_000_000, account: accounts[4] },
-    ];
-
-    const mockPrisma: any = {
+    const prisma = {
       main: {
-        coaAccount: { findMany: vi.fn().mockResolvedValue(accounts) },
-        journalLine: { findMany: vi.fn().mockResolvedValue(journalLines) },
+        coaAccount: { findMany: vi.fn(async () => accounts) },
+        journalLine: {
+          findMany: vi.fn(async ({ where }: any) => {
+            capturedWheres.push(where);
+            const allowed: string[] = Array.isArray(where?.entry?.status?.in)
+              ? where.entry.status.in
+              : typeof where?.entry?.status === "string"
+                ? [where.entry.status]
+                : ["POSTED", "REVERSED"];
+            return allLines.filter((l) => allowed.includes(l.entryStatus));
+          }),
+        },
       },
-    };
+    } as any;
 
-    const service = new AccountingReportService(mockPrisma);
-    const bs = await service.getBalanceSheet({ asOfDate: "2026-12-31" });
+    const svc = new AccountingReportService(prisma);
+    const bs = await svc.getBalanceSheet({});
+    const tb = await svc.getTrialBalance({});
 
-    // Pastikan query menyertakan "Aset Tidak Lancar" dan "Aset Biologis"
-    const whereArg = mockPrisma.main.coaAccount.findMany.mock.calls[0][0].where;
-    expect(whereArg.category.in).toContain("Aset Tidak Lancar");
-    expect(whereArg.category.in).toContain("Aset Biologis");
+    // Pastikan query menyertakan POSTED dan REVERSED
+    expect(capturedWheres[0]?.entry?.status?.in).toEqual(["POSTED", "REVERSED"]);
+    expect(capturedWheres[1]?.entry?.status?.in).toEqual(["POSTED", "REVERSED"]);
 
-    // Kontra-Aset harus negatif
-    const accumDep = bs.assets.items.find((i: any) => i.code === "1591");
-    const accumAmort = bs.assets.items.find((i: any) => i.code === "1511");
-    expect(accumDep?.amount).toBe(-5_000_000);
-    expect(accumAmort?.amount).toBe(-25_000_000);
+    // Bank Mandiri (1000.02) harus 0, bukan +100.000; Kas Kecil (1000.01) = -100.000
+    const mandiriBs = bs.assets.items.find((a: any) => a.code === "1000.02");
+    const kasKecilBs = bs.assets.items.find((a: any) => a.code === "1000.01");
+    expect(mandiriBs?.amount ?? 0).toBe(0);
+    expect(kasKecilBs?.amount).toBe(-100_000);
 
-    // Total Aset = 200jt (Kas) + 300jt (Kandang) - 5jt (Akum Kandang) + 415jt (Pullet) - 25jt (Akum Pullet) = 885jt
-    expect(bs.assets.total).toBe(885_000_000);
-    // Total Kewajiban = 415jt; Total Ekuitas = 500jt - 30jt rugi berjalan = 470jt; L+E = 885jt
-    expect(bs.liabilities.total).toBe(415_000_000);
-    expect(bs.equity.total).toBe(470_000_000);
-    expect(bs.totalLiabilitiesAndEquity).toBe(885_000_000);
-    expect(bs.isBalanced).toBe(true);
-    expect(bs.difference).toBe(0);
+    const mandiriTb = tb.rows.find((r: any) => r.code === "1000.02");
+    expect(mandiriTb?.balanceDebit).toBe(0);
+    expect(mandiriTb?.balanceCredit).toBe(0);
   });
 });

@@ -60,7 +60,8 @@ export class AccountingReportService {
   }) {
     const where: any = {
       entry: {
-        status: "POSTED",
+        // Sertakan REVERSED agar jurnal asli dan jurnal pembaliknya (POSTED) saling meniadakan (net 0)
+        status: { in: ["POSTED", "REVERSED"] },
       },
     };
 
@@ -193,7 +194,7 @@ export class AccountingReportService {
     const lines = await (this.prisma.main as any).journalLine.findMany({
       where: {
         entry: {
-          status: "POSTED",
+          status: { in: ["POSTED", "REVERSED"] },
           ...(asOf ? { date: { lte: asOf } } : {}),
         },
       },
@@ -282,7 +283,7 @@ export class AccountingReportService {
       (this.prisma.main as any).journalLine.findMany({
         where: {
           entry: {
-            status: "POSTED",
+            status: { in: ["POSTED", "REVERSED"] },
             ...(dateFilter ? { date: dateFilter } : {}),
           },
           account: {
@@ -307,7 +308,7 @@ export class AccountingReportService {
         where: {
           accountCode: { in: ["2100", "2102"] },
           entry: {
-            status: "POSTED",
+            status: { in: ["POSTED", "REVERSED"] },
             ...(dateFilter ? { date: dateFilter } : {}),
           },
         },
@@ -476,7 +477,7 @@ export class AccountingReportService {
     const lines = await (this.prisma.main as any).journalLine.findMany({
       where: {
         entry: {
-          status: "POSTED",
+          status: { in: ["POSTED", "REVERSED"] },
           ...(asOf ? { date: { lte: asOf } } : {}),
         },
       },
@@ -585,7 +586,7 @@ export class AccountingReportService {
         where: {
           accountCode: { in: Array.from(cashCodes) },
           entry: {
-            status: "POSTED",
+            status: { in: ["POSTED", "REVERSED"] },
             ...(dateFilter ? { date: dateFilter } : {}),
           },
         },
@@ -806,7 +807,7 @@ export class AccountingReportService {
     const lines = await (this.prisma.main as any).journalLine.findMany({
       where: {
         accountCode: "1200",
-        entry: { status: "POSTED" },
+        entry: { status: { in: ["POSTED", "REVERSED"] } },
       },
       select: { debit: true, credit: true },
     });

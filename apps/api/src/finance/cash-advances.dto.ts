@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from "class-validator";
 
 export const CASH_ADVANCE_PURPOSES = ["SURVEY", "PENGIRIMAN", "PROJECT", "LAINNYA"] as const;
 export const CASH_ADVANCE_STATUSES = ["DIAJUKAN", "DISETUJUI", "DITOLAK", "DICAIRKAN", "DILAPORKAN", "SELESAI", "DIBATALKAN"] as const;
@@ -84,6 +84,10 @@ export class DisburseCashAdvanceDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1)
   amount?: number;
 
+  /** Biaya admin transfer bank (opsional, masuk COA Biaya Adm Bank). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0)
+  adminFee?: number;
+
   @IsOptional() @IsIn(["TRANSFER", "TUNAI"])
   method?: "TRANSFER" | "TUNAI";
 
@@ -120,6 +124,10 @@ export class CashAdvanceItemDto {
 export class SubmitReportDto {
   @IsOptional() @IsString() @MaxLength(2000)
   note?: string;
+
+  /** Izinkan kirim laporan tanpa nota (seluruh dana dikembalikan). */
+  @IsOptional() @IsBoolean()
+  allowEmpty?: boolean;
 }
 
 export class RevisionItemDto {
@@ -165,6 +173,10 @@ export class SettleCashAdvanceDto {
   @IsOptional() @IsString()
   reimburseAccountCode?: string;
 
+  /** Biaya admin transfer kekurangan ke karyawan (opsional, masuk COA Biaya Adm Bank). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0)
+  adminFee?: number;
+
   /** Keputusan per nota. Nota yang tidak disebut dianggap sah penuh. */
   @IsOptional() @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => SettleItemReviewDto)
   items?: SettleItemReviewDto[];
@@ -192,6 +204,10 @@ export class TopUpPettyCashDto {
 
   @Type(() => Number) @IsNumber() @Min(1)
   amount!: number;
+
+  /** Biaya admin transfer bank saat isi saldo (opsional, masuk COA Biaya Adm Bank). */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0)
+  adminFee?: number;
 
   /** Akun kas / bank sumber dana. */
   @IsString()

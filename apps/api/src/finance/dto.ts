@@ -1,5 +1,7 @@
 import { Transform, Type } from "class-transformer";
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -8,6 +10,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   MinLength,
   ValidateIf,
@@ -470,6 +473,9 @@ export class ExpenseDto {
   @IsOptional() @IsNumber()
   paidAmount?: number;
 
+  @IsOptional() @IsNumber() @Min(0)
+  adminFee?: number;
+
   @IsOptional() @IsString()
   receiptFileIds?: string;
 
@@ -510,4 +516,31 @@ export class ExpenseStatusDto {
 
   @IsOptional() @IsString()
   paidAccountCode?: string;
+
+  @IsOptional() @IsNumber() @Min(0)
+  adminFee?: number;
+}
+
+export class BulkPayReimbursementDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: "Pilih minimal 1 pengeluaran reimbursement" })
+  @ArrayMaxSize(100, { message: "Maksimal 100 pengeluaran dalam satu pembayaran" })
+  @Type(() => Number)
+  @IsInt({ each: true })
+  expenseIds!: number[];
+
+  @IsString()
+  paidAccountCode!: string;
+
+  @IsOptional() @IsString()
+  paymentMethod?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  paidFileId?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0)
+  adminFee?: number;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  note?: string;
 }

@@ -1162,10 +1162,10 @@ export default function NewDeliveryNoteScreen() {
             {/* Box Scanner Langsung */}
             {!isStockLocked ? (
             <View className="p-3 rounded-xl border border-primary/40 bg-primary/5 gap-2">
-              <View className="flex-row items-center justify-between flex-wrap gap-2">
-                <View className="flex-row items-center gap-1.5">
-                  <ScanLine size={16} color={colors.primary} />
-                  <Text className="text-xs font-bold text-primary">
+              <View className="gap-1">
+                <View className="flex-row items-start gap-1.5">
+                  <ScanLine size={16} color={colors.primary} style={{ marginTop: 1, flexShrink: 0 }} />
+                  <Text className="flex-1 text-xs font-bold text-primary">
                     Scan Barcode / SN Langsung (Barang Otomatis Terpilih)
                   </Text>
                 </View>
@@ -1174,8 +1174,8 @@ export default function NewDeliveryNoteScreen() {
                 </Text>
               </View>
 
-              <View className="flex-row items-center gap-2">
-                <View className="flex-1 bg-background border border-border focus:border-primary rounded-lg flex-row items-center px-3 h-10">
+              <View className="gap-2">
+                <View className="w-full bg-background border border-border focus:border-primary rounded-lg flex-row items-center px-3 h-10">
                   <ScanLine size={16} color={colors.muted} style={{ marginRight: 6 }} />
                   <TextInput
                     ref={scanInputRef}
@@ -1198,7 +1198,7 @@ export default function NewDeliveryNoteScreen() {
                 </View>
                 <Button
                   size="sm"
-                  className="h-10 px-4 bg-primary"
+                  className="h-10 w-full px-4 bg-primary"
                   disabled={!scanInput.trim()}
                   onPress={() => handleQuickScan(scanInput)}
                 >

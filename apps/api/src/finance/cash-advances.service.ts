@@ -17,7 +17,7 @@ import {
   splitSettlement,
 } from "../accounting/cash-advance.rules.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
-import { PETTY_CASH_SOURCE, pettyCashAvailable, pettyCashWallets } from "./petty-cash-wallet.js";
+import { PETTY_CASH_SOURCE, pettyCashFreeWallet, pettyCashWallets } from "./petty-cash-wallet.js";
 import {
   ApproveCashAdvanceDto,
   CashAdvanceItemDto,
@@ -99,9 +99,11 @@ export class CashAdvancesService {
       amount: n(row.amount),
       approvedAmount: row.approvedAmount == null ? null : n(row.approvedAmount),
       disbursedAmount: row.disbursedAmount == null ? null : disbursed,
+      disburseAdminFee: n(row.disburseAdminFee),
       spentAmount: settled ? n(row.spentAmount) : spent,
       returnedAmount: n(row.returnedAmount),
       reimbursedAmount: n(row.reimbursedAmount),
+      reimburseAdminFee: n(row.reimburseAdminFee),
       items: row.items.map((it) => ({
         ...it,
         amount: n(it.amount),
@@ -133,18 +135,54 @@ export class CashAdvancesService {
       throw new ForbiddenException("Hanya Finance yang boleh melihat petty cash karyawan lain");
     }
     if (!employeeId && this.isFinance(user)) {
-      const all = await this.walletBalances();
+      const [all, pendingExpenses] = await Promise.all([
+        this.walletBalances(),
+        this.prisma.main.expense.findMany({
+          where: {
+            fundingSource: PETTY_CASH_SOURCE,
+            cashAdvanceId: null,
+            status: { in: ["DILAPORKAN", "DISETUJUI"] },
+          },
+          select: {
+            id: true,
+            date: true,
+            amount: true,
+            description: true,
+            status: true,
+            reporter: { select: { id: true, name: true } },
+            category: { select: { id: true, name: true } },
+            project: { select: { id: true, name: true } },
+            receiptFileId: true,
+            receiptFileIds: true,
+          },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+        }),
+      ]);
       const mine = all.find((w) => w.employee.id === user.id);
       return {
         mine: mine ?? null,
         employees: all
           .filter((w) => w.balance !== 0 || w.activeCount > 0 || w.pendingSpend > 0)
           .sort((a, b) => b.balance - a.balance),
+        pendingExpenses: pendingExpenses.map((e) => ({
+          id: e.id,
+          number: `EXP-${String(e.id).padStart(3, "0")}`,
+          date: e.date,
+          amount: n(e.amount),
+          description: e.description,
+          status: e.status,
+          reporter: e.reporter,
+          category: e.category,
+          project: e.project,
+          receiptFileId: e.receiptFileId,
+          receiptFileIds: e.receiptFileIds,
+        })),
       };
     }
     const id = employeeId ?? user.id;
     const [w] = await this.walletBalances([id]);
-    return { mine: w ?? null, employees: [] };
+    return { mine: w ?? null, employees: [], pendingExpenses: [] };
   }
 
   /** Mutasi saldo petty cash satu karyawan: isi saldo, petty cash tugas, pemakaian, dan pengembalian. */
@@ -187,7 +225,7 @@ export class CashAdvancesService {
         kind: a.purpose === "ISI_SALDO" ? "ISI" : "TUGAS",
         title: a.description || (a.purpose === "ISI_SALDO" ? "Isi saldo petty cash" : "Petty cash"),
         amount: n(a.disbursedAmount),
-        status: a.purpose === "ISI_SALDO" ? "Masuk" : a.status === "SELESAI" ? "Selesai" : "Berjalan",
+        status: a.purpose === "ISI_SALDO" ? "Masuk" : a.status === "SELESAI" ? "Selesai" : a.status === "DILAPORKAN" ? "Menunggu verifikasi" : "Berjalan",
         ref: a.number,
       });
       if (a.purpose !== "ISI_SALDO" && a.status === "SELESAI") {
@@ -243,6 +281,7 @@ export class CashAdvancesService {
     const employee = await this.prisma.main.user.findUnique({ where: { id: dto.employeeId }, select: { id: true, name: true } });
     if (!employee) throw new BadRequestException("Karyawan tidak ditemukan");
     const amount = Math.round(dto.amount);
+    const adminFee = Math.max(0, Math.round(dto.adminFee ?? 0));
     const date = dateOnly(dto.date);
     const number = await this.docnum.next("uangJalan");
     const mappings = await this.mapping.getAll();
@@ -263,6 +302,7 @@ export class CashAdvancesService {
           approvedById: user.id,
           approvedAt: now,
           disbursedAmount: amount,
+          disburseAdminFee: adminFee > 0 ? adminFee : null,
           disbursedAt: date,
           disburseAccountCode: dto.accountCode,
           disburseMethod: dto.method ?? "TRANSFER",
@@ -286,7 +326,7 @@ export class CashAdvancesService {
           refNo: number,
           createdById: user.id,
           lines: buildCashAdvanceDisburseLines(
-            { number, employeeId: employee.id, employeeName: employee.name, usage: dto.description?.trim() || null, amount, cashAccountCode: dto.accountCode },
+            { number, employeeId: employee.id, employeeName: employee.name, usage: dto.description?.trim() || null, amount, adminFee, cashAccountCode: dto.accountCode },
             mappings,
           ),
         },
@@ -322,9 +362,14 @@ export class CashAdvancesService {
     const employee = await this.prisma.main.user.findUnique({ where: { id: dto.employeeId }, select: { id: true, name: true } });
     if (!employee) throw new BadRequestException("Karyawan tidak ditemukan");
     const amount = Math.round(dto.amount);
-    const available = await pettyCashAvailable(this.prisma.main, employee.id);
-    if (amount > available) {
-      throw new BadRequestException(`Saldo petty cash ${employee.name} yang tersedia hanya Rp${available.toLocaleString("id-ID")}`);
+    const { freeAvailable, lockedInAdvances } = await pettyCashFreeWallet(this.prisma.main, employee.id);
+    if (amount > freeAvailable) {
+      if (lockedInAdvances > 0) {
+        throw new BadRequestException(
+          `Saldo dompet bebas ${employee.name} hanya Rp${freeAvailable.toLocaleString("id-ID")} (Rp${lockedInAdvances.toLocaleString("id-ID")} masih terikat di petty cash tugas berjalan — kembalikan lewat verifikasi laporan tugasnya).`,
+        );
+      }
+      throw new BadRequestException(`Saldo petty cash ${employee.name} yang tersedia hanya Rp${freeAvailable.toLocaleString("id-ID")}`);
     }
     const date = dateOnly(dto.date);
     const number = await this.docnum.next("uangJalan");
@@ -560,6 +605,7 @@ export class CashAdvancesService {
     if (row.status !== "DISETUJUI") throw new BadRequestException("Petty cash harus disetujui dulu sebelum dicairkan");
     const amount = dto.amount ?? n(row.approvedAmount ?? row.amount);
     if (!(amount > 0)) throw new BadRequestException("Nominal pencairan harus lebih dari 0");
+    const adminFee = Math.max(0, Math.round(dto.adminFee ?? 0));
     const account = await this.prisma.main.coaAccount.findUnique({ where: { code: dto.accountCode }, select: { code: true, isCash: true, isPostable: true, status: true } });
     if (!account || !account.isPostable || account.status !== "AKTIF") throw new BadRequestException("Akun kas/bank sumber dana tidak valid");
     if (!account.isCash) throw new BadRequestException("Sumber dana harus akun Kas / Bank");
@@ -577,6 +623,7 @@ export class CashAdvancesService {
         data: {
           status: "DICAIRKAN",
           disbursedAmount: amount,
+          disburseAdminFee: adminFee > 0 ? adminFee : null,
           disbursedAt: date,
           disburseAccountCode: dto.accountCode,
           disburseMethod: dto.method ?? "TRANSFER",
@@ -598,7 +645,7 @@ export class CashAdvancesService {
           projectId: row.projectId,
           createdById: user.id,
           lines: buildCashAdvanceDisburseLines(
-            { number: row.number, employeeId, employeeName: employee.name, projectId: row.projectId, usage: pettyCashUsage(row), amount, cashAccountCode: dto.accountCode },
+            { number: row.number, employeeId, employeeName: employee.name, projectId: row.projectId, usage: pettyCashUsage(row), amount, adminFee, cashAccountCode: dto.accountCode },
             mappings,
           ),
         },
@@ -712,6 +759,9 @@ export class CashAdvancesService {
     const row = await this.load(id);
     this.assertHolder(row, user);
     if (row.status !== "DICAIRKAN" && row.status !== "DILAPORKAN") throw new BadRequestException("Petty cash belum dicairkan / sudah diverifikasi");
+    if (row.items.length === 0 && !dto.allowEmpty) {
+      throw new BadRequestException("Belum ada nota biaya yang dicatat. Tambahkan nota dulu sebelum melapor ke Finance.");
+    }
     const missingReceipt = row.items.filter((it) => !Array.isArray(it.receiptFileIds) || it.receiptFileIds.length === 0);
     if (row.items.length > 0 && missingReceipt.length === row.items.length) {
       throw new BadRequestException("Lampirkan minimal satu foto nota / bukti biaya");
@@ -786,6 +836,7 @@ export class CashAdvancesService {
 
     if (split.returned > 0 && !dto.returnAccountCode) throw new BadRequestException("Pilih akun kas/bank tujuan pengembalian sisa petty cash");
     if (split.reimbursed > 0 && !dto.reimburseAccountCode) throw new BadRequestException("Pilih akun kas/bank untuk membayar kekurangan biaya ke karyawan");
+    const reimburseAdminFee = split.reimbursed > 0 ? Math.max(0, Math.round(dto.adminFee ?? 0)) : 0;
 
     const mappings = await this.mapping.getAll();
     const settledAt = new Date();
@@ -804,6 +855,7 @@ export class CashAdvancesService {
           returnAccountCode: split.returned > 0 ? dto.returnAccountCode : null,
           returnFileId: split.returned > 0 ? dto.returnFileId ?? null : null,
           reimbursedAmount: split.reimbursed,
+          reimburseAdminFee: reimburseAdminFee > 0 ? reimburseAdminFee : null,
         },
       });
       if (claimed.count === 0) throw new BadRequestException("Petty cash sudah diverifikasi");
@@ -844,6 +896,7 @@ export class CashAdvancesService {
                   })),
                 coveredByAdvance: split.coveredByAdvance,
                 reimbursed: split.reimbursed,
+                reimburseAdminFee,
                 reimburseAccountCode: dto.reimburseAccountCode,
               },
               mappings,
@@ -1000,6 +1053,7 @@ export class CashAdvancesService {
           returnAccountCode: null,
           returnFileId: null,
           reimbursedAmount: null,
+          reimburseAdminFee: null,
         },
       });
       if (claimed.count === 0) throw new BadRequestException("Verifikasi sudah dibatalkan");

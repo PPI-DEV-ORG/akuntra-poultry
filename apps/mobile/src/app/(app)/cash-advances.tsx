@@ -1,7 +1,7 @@
 import * as React from "react";
 import { View, Pressable, ScrollView } from "react-native";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
-import { ChevronRight, ClipboardCheck, Plus, Receipt, Wallet } from "lucide-react-native";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Check, ChevronRight, ClipboardCheck, Plus, Receipt, Wallet } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { EmptyState, PageHeader, Panel } from "@/components/akuntra/basics";
@@ -41,12 +41,27 @@ const FILTERS: { key: "ALL" | CashAdvanceStatus | "AKTIF"; label: string; financ
 /** Isi / tarik saldo tercatat di mutasi, bukan di daftar pengajuan. */
 const isWalletDoc = (r: CashAdvance) => r.purpose === "ISI_SALDO" || r.purpose === "TARIK_SALDO";
 
+type PendingPettyExpense = {
+  id: number;
+  number: string;
+  date: string;
+  amount: number;
+  description: string;
+  status: string;
+  reporter: { id: number; name: string };
+  category: { id: number; name: string } | null;
+  project: { id: number; name: string } | null;
+};
+
 export default function CashAdvancesScreen() {
-  const { user } = useApp();
+  const { user, toast } = useApp();
+  const router = useRouter();
   const isFinance = useIsFinance();
   const params = useLocalSearchParams<{ id?: string }>();
   const [rows, setRows] = React.useState<CashAdvance[]>([]);
   const [employees, setEmployees] = React.useState<PettyWallet[]>([]);
+  const [pendingExpenses, setPendingExpenses] = React.useState<PendingPettyExpense[]>([]);
+  const [verifyingExpId, setVerifyingExpId] = React.useState<number | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [version, setVersion] = React.useState(0);
   const [filter, setFilter] = React.useState<(typeof FILTERS)[number]["key"]>("AKTIF");
@@ -65,10 +80,11 @@ export default function CashAdvancesScreen() {
     try {
       const [list, w] = await Promise.all([
         api<{ items: CashAdvance[] }>("GET", `/cash-advances${mineOnly ? "?mine=1" : ""}`),
-        api<{ mine: PettyWallet | null; employees: PettyWallet[] }>("GET", "/cash-advances/wallet"),
+        api<{ mine: PettyWallet | null; employees: PettyWallet[]; pendingExpenses?: PendingPettyExpense[] }>("GET", "/cash-advances/wallet"),
       ]);
       setRows((list.items ?? []).filter((r) => !isWalletDoc(r)));
       setEmployees(w?.employees ?? []);
+      setPendingExpenses(w?.pendingExpenses ?? []);
     } catch {
       /* toast ditangani api */
     } finally {
@@ -97,10 +113,25 @@ export default function CashAdvancesScreen() {
 
   const w = mine.wallet;
   const pending = (w?.pendingSpend ?? 0) + (w?.pendingReport ?? 0);
-  // Dokumen petty cash tugas milik saya yang sedang berjalan (DICAIRKAN) agar "Catat Pemakaian" langsung terhubung ke dokumennya
-  const myActiveAdvances = rows.filter((r) => r.employeeId === Number(user?.id) && r.status === "DICAIRKAN");
-  // Antrean Finance: laporan karyawan yang menunggu verifikasi (survey / pengiriman / proyek / lainnya)
+  // Dokumen petty cash tugas milik saya yang masih berjalan (DICAIRKAN / DILAPORKAN) agar "Catat Pemakaian" langsung terhubung ke dokumennya
+  const myActiveAdvances = rows.filter((r) => r.employeeId === Number(user?.id) && ["DICAIRKAN", "DILAPORKAN"].includes(r.status));
+  // Antrean Finance: laporan karyawan yang menunggu verifikasi (dokumen tugas + pemakaian saldo dompet petty cash)
   const toVerify = isFinance ? rows.filter((r) => r.status === "DILAPORKAN") : [];
+  const toVerifyExpenses = isFinance ? pendingExpenses : [];
+  const totalVerifyCount = toVerify.length + toVerifyExpenses.length;
+
+  async function verifyPettyExpense(exp: PendingPettyExpense) {
+    setVerifyingExpId(exp.id);
+    try {
+      await api("PATCH", `/expenses/${exp.id}/status`, { status: "DIBAYAR" });
+      toast(`Pemakaian ${exp.number} (${rupiah(exp.amount)}) diverifikasi`);
+      await load();
+    } catch (e: any) {
+      toast(e?.message ?? "Gagal memverifikasi pemakaian petty cash", "danger");
+    } finally {
+      setVerifyingExpId(null);
+    }
+  }
 
   return (
     <View className="flex-1">
@@ -119,15 +150,15 @@ export default function CashAdvancesScreen() {
       />
       <ScrollView contentContainerClassName="p-4 gap-4" showsVerticalScrollIndicator={false}>
         {/* ── Antrean verifikasi (Finance): satu ketukan langsung ke mode pemeriksaan ── */}
-        {toVerify.length > 0 ? (
+        {totalVerifyCount > 0 ? (
           <View className="rounded-2xl border border-warning/50 bg-warning/5 p-4 gap-2">
             <View className="flex-row items-center gap-2">
               <ClipboardCheck size={16} color={colors.warning} />
-              <Text className="text-sm font-semibold text-foreground">Laporan menunggu verifikasi ({toVerify.length})</Text>
+              <Text className="text-sm font-semibold text-foreground">Laporan menunggu verifikasi ({totalVerifyCount})</Text>
             </View>
             {toVerify.map((r) => (
               <Pressable
-                key={r.id}
+                key={`ca-${r.id}`}
                 onPress={() => setDetailId(r.id)}
                 className="flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 active:opacity-75"
               >
@@ -144,6 +175,42 @@ export default function CashAdvancesScreen() {
                   <ChevronRight size={14} color="#fff" />
                 </View>
               </Pressable>
+            ))}
+            {toVerifyExpenses.map((e) => (
+              <View
+                key={`exp-${e.id}`}
+                className="flex-row flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5"
+              >
+                <Pressable onPress={() => router.push(`/expenses/${e.id}` as any)} className="flex-1 min-w-[180px]">
+                  <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
+                    {e.reporter.name} · Pemakaian Saldo Petty Cash
+                  </Text>
+                  <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                    {e.number} · {e.description || e.category?.name || "Pengeluaran"}{e.project?.name ? ` · ${e.project.name}` : ""} · {rupiah(e.amount)}
+                  </Text>
+                </Pressable>
+                <View className="flex-row items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8"
+                    onPress={() => router.push(`/expenses/${e.id}` as any)}
+                  >
+                    <Text className="text-xs">Detail</Text>
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="h-8"
+                    disabled={verifyingExpId === e.id}
+                    onPress={() => void verifyPettyExpense(e)}
+                  >
+                    <Check size={13} color="#fff" />
+                    <Text className="text-xs font-semibold text-white">
+                      {verifyingExpId === e.id ? "..." : "Setujui"}
+                    </Text>
+                  </Button>
+                </View>
+              </View>
             ))}
           </View>
         ) : null}
@@ -309,6 +376,7 @@ export default function CashAdvancesScreen() {
         open={spendOpen}
         onOpenChange={setSpendOpen}
         available={w?.available ?? 0}
+        freeAvailable={w?.freeAvailable}
         activeAdvances={myActiveAdvances}
         onSaved={() => void load()}
       />

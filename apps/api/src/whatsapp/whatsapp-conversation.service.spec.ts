@@ -222,4 +222,21 @@ describe("WhatsappConversationService wizard", () => {
     );
     expect(pdfs.length).toBe(1);
   });
+
+  it("menolak nominal out-of-range atau teks campur angka agar tidak crash DECIMAL(18,2)", async () => {
+    const { send } = createHarness();
+    await send("halo");
+    await send("1"); // Catat Pengeluaran
+    await send("1"); // Dana Perusahaan
+    await send("1"); // Bensin
+
+    const tooBig = await send("999999999999999999");
+    expect(tooBig).toContain("Nominal tidak valid");
+
+    const mixed = await send("50.000 tgl 18/12/2026 rek 1234567890");
+    expect(mixed).toContain("Nominal tidak valid");
+
+    const validCents = await send("Rp 50.000,00");
+    expect(validCents).toContain("Untuk apa pengeluaran");
+  });
 });
