@@ -134,6 +134,9 @@ export class DeliveryService implements OnModuleInit {
 
   async create(dto: DeliveryCreateDto, user: RequestUser) {
     const links = this.takeLinks(dto);
+    if (!links.clientPoId) {
+      throw new BadRequestException("Sales Order (SO) wajib dipilih saat membuat surat jalan");
+    }
     dto = { ...dto, locations: links.locations ?? dto.locations, reportText: links.reportText ?? dto.reportText };
     const locations = dto.locations?.length ? dto.locations : [{ destination: "-", reason: "Dinas luar" }];
     const withGoods = dto.withGoods === true || dto.withGoods === "true";

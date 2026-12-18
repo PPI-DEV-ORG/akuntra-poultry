@@ -1,9 +1,7 @@
 import * as React from "react";
-import { View, Pressable } from "react-native";
-import { useRouter } from "expo-router";
-import { Check, CheckCircle2, Clock, FileText, Package, Truck, Receipt } from "lucide-react-native";
+import { View } from "react-native";
+import { Check, CheckCircle2, Clock} from "lucide-react-native";
 import { Text } from "@/components/ui/text";
-import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/akuntra/basics";
 import { useApp } from "@/store/app-store";
 import { colors } from "@/tokens";
@@ -12,7 +10,6 @@ import { evaluateSales, SALES_STEPS } from "@/lib/sales-flow";
 
 /** Rantai penjualan: Penawaran → Sales Order → Surat Jalan + Faktur → Pembayaran. */
 export function SalesChainPanel({ moduleKey, row }: { moduleKey: string; row: Row }) {
-  const router = useRouter();
   const { data, isPackageEnabled } = useApp();
   const hasDownstream = isPackageEnabled("finance") || isPackageEnabled("supply_chain");
   const flow = React.useMemo(
@@ -36,7 +33,7 @@ export function SalesChainPanel({ moduleKey, row }: { moduleKey: string; row: Ro
   }, [flow]);
 
   const allCompleted = steps.every((s) => s.done);
-
+ 
   if (!hasDownstream) return null;
 
   return (
@@ -127,9 +124,11 @@ export function SalesChainPanel({ moduleKey, row }: { moduleKey: string; row: Ro
                 {steps.find((s) => s.current)?.label || "Diproses"}
               </Text>
             </View>
-            <Text className="text-[11px] text-muted-foreground">
-              Dokumen terkait dicari otomatis dari penawaran, Sales Order, dan proyek yang sama.
-            </Text>
+            <View className="flex-row items-center gap-2 flex-wrap">
+              <Text className="text-[11px] text-muted-foreground">
+                Dokumen terkait dicari otomatis dari penawaran, Sales Order, dan proyek yang sama.
+              </Text>
+            </View>
           </View>
         )}
       </Panel>

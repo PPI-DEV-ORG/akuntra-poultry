@@ -5,13 +5,34 @@ import {
   sumItemGross,
 } from "@/modules/quotation/lib";
 
+function getWibNow(): Date {
+  // Geser ke WIB (UTC+7) lalu baca komponen UTC agar konsisten di semua zona waktu perangkat
+  return new Date(Date.now() + 7 * 60 * 60 * 1000);
+}
+
+function getYearMonth(dateIso?: string): { year: number; month: string } {
+  if (dateIso && /^\d{4}-\d{2}/.test(dateIso.trim())) {
+    const [y, m] = dateIso.trim().slice(0, 7).split("-");
+    const year = Number(y);
+    const monthNum = Number(m);
+    if (year >= 2000 && monthNum >= 1 && monthNum <= 12) {
+      return { year, month: String(monthNum).padStart(2, "0") };
+    }
+  }
+  const wib = getWibNow();
+  return {
+    year: wib.getUTCFullYear(),
+    month: String(wib.getUTCMonth() + 1).padStart(2, "0"),
+  };
+}
+
 export function getTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return getWibNow().toISOString().slice(0, 10);
 }
 
 export function getDefaultDueDateIso(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 30);
+  const d = getWibNow();
+  d.setUTCDate(d.getUTCDate() + 30);
   return d.toISOString().slice(0, 10);
 }
 
@@ -21,9 +42,9 @@ export function generateInvoiceNumber(
   existingInvoices: Row[],
   totalInvoiceCount: number,
   allInvoices?: Row[],
+  dateIso?: string,
 ): string {
-  const year = new Date().getFullYear();
-  const month = String(new Date().getMonth() + 1).padStart(2, "0");
+  const { year, month } = getYearMonth(dateIso);
 
   let maxSeq = 0;
   const prefix = `INV/${year}/${month}/`;
@@ -37,19 +58,12 @@ export function generateInvoiceNumber(
       }
     }
   }
-  const count = Math.max(maxSeq + 1, totalInvoiceCount + 1);
+  const count = maxSeq > 0 ? maxSeq + 1 : allInvoices ? 1 : totalInvoiceCount + 1;
   const baseSeq = String(count).padStart(3, "0");
 
   if (isLanjut) {
     const nextTermNum = existingInvoices.length + 1;
-    const lastInv = existingInvoices[existingInvoices.length - 1];
-    if (lastInv?.nomor && lastInv.nomor.includes("/")) {
-      const parts = lastInv.nomor.split("/");
-      if (!isNaN(Number(parts[parts.length - 1]))) {
-        parts[parts.length - 1] = String(nextTermNum);
-        return parts.join("/");
-      }
-    }
+    // Selalu gunakan tahun & bulan berjalan (bukan menyalin bulan invoice DP/Termin lama)
     return `INV/${year}/${month}/${baseSeq}/${nextTermNum}`;
   }
 
@@ -65,9 +79,9 @@ export function generateInvoiceInNumber(
   totalInvoiceInCount: number,
   allInvoiceIn?: Row[],
   continuationType?: "termin" | "pelunasan",
+  dateIso?: string,
 ): string {
-  const year = new Date().getFullYear();
-  const month = String(new Date().getMonth() + 1).padStart(2, "0");
+  const { year, month } = getYearMonth(dateIso);
   const prefix = `INV-IN/${year}/${month}/`;
 
   let maxSeq = 0;
@@ -81,15 +95,12 @@ export function generateInvoiceInNumber(
       }
     }
   }
-  const count = Math.max(maxSeq + 1, totalInvoiceInCount + 1);
+  const count = maxSeq > 0 ? maxSeq + 1 : allInvoiceIn ? 1 : totalInvoiceInCount + 1;
   const baseSeq = String(count).padStart(3, "0");
 
   if (existingInvoices.length > 0) {
     const nextTermNum = existingInvoices.length + 1;
-    const lastInv = existingInvoices[existingInvoices.length - 1];
-    const lastNum = String(lastInv?.nomor || lastInv?.number || "");
-    const matchPrefix = lastNum.match(/^(INV-IN\/\d{4}\/\d{2}\/\d+)/i)?.[1];
-    const base = matchPrefix || `INV-IN/${year}/${month}/${baseSeq}`;
+    const base = `INV-IN/${year}/${month}/${baseSeq}`;
     if (continuationType === "pelunasan") {
       return `${base}/PELUNASAN`;
     }
