@@ -1382,7 +1382,7 @@ export function SerialItemPickerModal({
                                       key={snRow.id}
                                       disabled={!avail.selectable}
                                       onPress={() => toggleSerial(idNum)}
-                                      className={`flex-row items-center justify-between px-3 py-2.5 border-b border-border ${
+                                      className={`flex-row items-start gap-2.5 px-3 py-2.5 border-b border-border ${
                                         checked
                                           ? "bg-primary/10"
                                           : !avail.selectable
@@ -1390,28 +1390,26 @@ export function SerialItemPickerModal({
                                           : ""
                                       }`}
                                     >
-                                      <View className="flex-row items-center gap-2.5 flex-1">
-                                        <View
-                                          className={`w-4 h-4 rounded items-center justify-center border ${
-                                            checked
-                                              ? "bg-primary border-primary"
-                                              : "border-border"
-                                          }`}
-                                        >
-                                          {checked && <Check size={11} color="#ffffff" />}
-                                        </View>
-                                        <View className="flex-1">
-                                          <View className="flex-row items-center gap-2">
-                                            <Text className="text-xs font-mono font-bold text-foreground">
-                                              {snRow.sn}
-                                            </Text>
-                                            <Text className="text-[10px] text-muted-foreground">
-                                              #{idx + 1} · {snRow.gudang || "Gudang Utama"}
-                                            </Text>
-                                          </View>
+                                      <View
+                                        className={`w-4 h-4 mt-0.5 rounded items-center justify-center border shrink-0 ${
+                                          checked
+                                            ? "bg-primary border-primary"
+                                            : "border-border"
+                                        }`}
+                                      >
+                                        {checked && <Check size={11} color="#ffffff" />}
+                                      </View>
+                                      <View className="flex-1 min-w-0 gap-1">
+                                        <Text className="text-xs font-mono font-bold text-foreground">
+                                          {snRow.sn}
+                                        </Text>
+                                        <View className="flex-row flex-wrap items-center justify-between gap-1.5">
+                                          <Text className="text-[11px] text-muted-foreground flex-1 min-w-[120px]">
+                                            #{idx + 1} · {snRow.gudang || "Gudang Utama"}
+                                          </Text>
+                                          <StatusBadge status={avail.badge} />
                                         </View>
                                       </View>
-                                      <StatusBadge status={avail.badge} />
                                     </Pressable>
                                   );
                                 })
