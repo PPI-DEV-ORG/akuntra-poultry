@@ -95,22 +95,23 @@ export function ProductSelect({
     return Array.from(set);
   }, [products]);
 
-  // Stock calculation helper
+  // Stock calculation helper — selaras dengan halaman Gudang (stock.tsx):
+  // utamakan stockSummary (agregasi DB lintas gudang, tidak terpotong limit pagination serials).
   const getProductAvailableStock = React.useCallback(
     (p: Row): number => {
+      const sum = stockSummary
+        .filter((s: any) => String(s.productId) === String(p.id))
+        .reduce((acc: number, cur: any) => acc + Number(cur.saldo ?? cur.qty ?? cur.stok ?? 0), 0);
+      if (sum > 0) return sum;
       if (p.berSN || (p as any).hasSerial) {
         return serials.filter(
           (s: any) =>
             (String(s.productId) === String(p.id) ||
               (p.nama && s.produk === p.nama) ||
               (p.name && s.produk === p.name)) &&
-            (s.rawStatus === "DI_GUDANG" || s.status === "Di gudang")
+            (s.rawStatus === "DI_GUDANG" || s.status === "Di gudang" || s.status === "Tersedia")
         ).length;
       }
-      const sum = stockSummary
-        .filter((s: any) => String(s.productId) === String(p.id))
-        .reduce((acc: number, cur: any) => acc + Number(cur.saldo ?? cur.qty ?? cur.stok ?? 0), 0);
-      if (sum > 0) return sum;
       return Number(p.stok ?? p.stock ?? (p as any).tersedia ?? 0);
     },
     [serials, stockSummary]

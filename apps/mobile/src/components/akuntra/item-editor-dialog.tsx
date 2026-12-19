@@ -295,16 +295,17 @@ function ItemEditorInner({
     );
   }, [availableSerials, snQuery]);
 
-  // Stock summary calculation
+  // Stock summary calculation — utamakan stockSummary (selaras halaman Gudang) agar tidak terpotong limit serials
   const productStock = React.useMemo(() => {
     if (!selectedProductObj) return null;
-    if (selectedProductObj.berSN || selectedProductObj.hasSerial) {
-      return availableSerials.length;
-    }
     const sum = (data.stockSummary ?? [])
       .filter((s: any) => String(s.productId) === String(selectedProductObj.id))
       .reduce((acc: number, cur: any) => acc + Number(cur.saldo ?? cur.qty ?? cur.stok ?? 0), 0);
-    return sum;
+    if (sum > 0) return sum;
+    if (selectedProductObj.berSN || selectedProductObj.hasSerial) {
+      return availableSerials.length;
+    }
+    return 0;
   }, [selectedProductObj, availableSerials, data.stockSummary]);
 
   // When a master product is picked
