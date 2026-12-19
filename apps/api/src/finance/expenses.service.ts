@@ -530,11 +530,23 @@ export class ExpensesService {
         savedList.push(saved);
       }
 
-      // Selesaikan approval yang masih MENUNGGU agar tidak menggantung di halaman Persetujuan
-      await tx.approval.updateMany({
+      // Selesaikan approval & step-nya yang masih MENUNGGU agar tidak menggantung di halaman Persetujuan
+      const pendingApprovals = await tx.approval.findMany({
         where: { kind: "PENGELUARAN", entityId: { in: ids }, status: "MENUNGGU" },
-        data: { status: "DISETUJUI", decidedById: user.id, decidedAt: paidAt, note: dto.note?.trim() || "Disetujui & dibayar sekaligus" },
+        select: { id: true },
       });
+      if (pendingApprovals.length > 0) {
+        const approvalIds = pendingApprovals.map((a) => a.id);
+        const approvalNote = (dto.note?.trim() || "Disetujui & dibayar sekaligus").slice(0, 191);
+        await tx.approvalStep.updateMany({
+          where: { approvalId: { in: approvalIds }, status: "MENUNGGU" },
+          data: { status: "DISETUJUI", decidedById: user.id, decidedAt: paidAt, reason: approvalNote },
+        });
+        await tx.approval.updateMany({
+          where: { id: { in: approvalIds } },
+          data: { status: "DISETUJUI", reason: approvalNote },
+        });
+      }
 
       return savedList;
     });
