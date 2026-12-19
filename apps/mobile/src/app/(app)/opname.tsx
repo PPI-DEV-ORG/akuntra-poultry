@@ -340,12 +340,12 @@ export default function StockOpnameScreen() {
                     className="border-border/60 flex-col sm:flex-row sm:items-center sm:justify-between border-b py-3 last:border-b-0 hover:bg-panel/40 px-2 rounded-lg transition-colors gap-2"
                   >
                     <View className="flex-1 min-w-0">
-                      <View className="flex-row items-center gap-2">
-                        <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>
+                      <View className="flex-row items-center gap-2 min-w-0">
+                        <Text className="text-sm font-semibold text-foreground flex-shrink" numberOfLines={1}>
                           {String(p.nama)}
                         </Text>
                         {merk ? (
-                          <View className="bg-panel border-border/60 rounded px-1.5 py-0.5 border">
+                          <View className="bg-panel border-border/60 rounded px-1.5 py-0.5 border shrink-0">
                             <Text className="text-[10px] font-medium text-muted-foreground">{merk}</Text>
                           </View>
                         ) : null}

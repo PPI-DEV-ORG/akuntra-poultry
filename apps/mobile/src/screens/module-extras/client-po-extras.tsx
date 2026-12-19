@@ -840,7 +840,7 @@ export function ClientPoExtras({
               <Text className="text-xs font-bold text-foreground">
                 2. Sales Order (SO) — Dokumen Konfirmasi Pesanan
               </Text>
-              <View className="flex-row items-center gap-1.5">
+              <View className="flex-row flex-wrap items-center gap-1.5">
                 <StatusBadge
                   status={
                     hasSoFile
