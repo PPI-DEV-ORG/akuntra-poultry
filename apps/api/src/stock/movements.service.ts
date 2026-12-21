@@ -647,6 +647,8 @@ export class MovementsService {
         })
         .catch(() => {});
     }
+    this.notifications?.dataChange("stock", "update", product.id);
+    this.notifications?.dataChange("movements", "create", movement.id);
 
     return {
       productId: product.id,

@@ -195,7 +195,8 @@ export default function StockOpnameScreen() {
           reason: reason.trim(),
         });
       }
-      toast("Hasil opname diajukan untuk persetujuan Procurement / Finance");
+      void Promise.all([refreshModule("opname"), refreshModule("stock")]).catch(() => {});
+      toast("Opname diajukan — stok baru berubah setelah disetujui Procurement / Finance", "info");
       router.replace("/stock");
     } catch (e: any) {
       toast(e?.message ?? "Gagal mengajukan opname", "danger");

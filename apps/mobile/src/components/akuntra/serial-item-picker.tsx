@@ -1819,7 +1819,9 @@ export function BatchSerialRegisterModal({
           ...(canPrice && nonSnCostNum > 0 ? { unitCost: nonSnCostNum } : {}),
           ...(nonSnNote.trim() ? { note: nonSnNote.trim() } : {}),
         });
-        await reload();
+        // Refresh stockSummary secara spesifik agar cepat & tidak tertahan reload semua modul di PC lambat
+        await refreshModule("stock");
+        void refreshModule("movements");
         const unitLabel = res?.unit || selectedProduct?.satuan || "unit";
         toast(
           res?.journalId
@@ -1851,7 +1853,8 @@ export function BatchSerialRegisterModal({
         warehouseId: wid,
         serials: parsedSnList,
       });
-      await reload();
+      await Promise.all([refreshModule("stock"), refreshModule("serials")]);
+      void refreshModule("movements");
       toast(
         `Berhasil menambahkan ${res?.addedCount ?? res?.createdCount ?? parsedSnList.length} unit SN untuk ${selectedProduct?.nama || "produk"}.`,
       );
