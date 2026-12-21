@@ -143,7 +143,7 @@ export function ProjectExtras({ row, section }: { row: Row; section?: "boq" | "d
 
   const normalizedRole = String(user?.role || "").toLowerCase().replace(/[\s-]/g, "_");
   const isSales = normalizedRole === "sales";
-  const canViewBoqPricing = ["super_admin", "superadmin", "bos", "finance", "admin"].includes(normalizedRole) || hasUserPermission(user, "projects", "P");
+  const canViewBoqPricing = hasUserPermission(user, "projects", "P");
   // PM / tim lapangan: lihat isi pekerjaan & biaya, tanpa harga jual, nilai kontrak & laba-rugi
   const canViewFinancials = canViewBoqPricing;
   const canManageInvoice =
@@ -1400,26 +1400,28 @@ export function ProjectExtras({ row, section }: { row: Row; section?: "boq" | "d
               />
             </View>
 
-            <View className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <View className="gap-1">
-                <Text className="text-xs text-muted-foreground font-medium">Harga Modal / Beli (Rp)</Text>
-                <Input
-                  value={customBoqCostPrice}
-                  onChangeText={(v) => setCustomBoqCostPrice(formatDecimalId(v))}
-                  keyboardType="numeric"
-                  placeholder="Contoh: 15.000"
-                />
+            {canViewBoqPricing ? (
+              <View className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <View className="gap-1">
+                  <Text className="text-xs text-muted-foreground font-medium">Harga Modal / Beli (Rp)</Text>
+                  <Input
+                    value={customBoqCostPrice}
+                    onChangeText={(v) => setCustomBoqCostPrice(formatDecimalId(v))}
+                    keyboardType="numeric"
+                    placeholder="Contoh: 15.000"
+                  />
+                </View>
+                <View className="gap-1">
+                  <Text className="text-xs text-muted-foreground font-medium">Harga Jual ke Klien (Rp)</Text>
+                  <Input
+                    value={customBoqPrice}
+                    onChangeText={(v) => setCustomBoqPrice(formatDecimalId(v))}
+                    keyboardType="numeric"
+                    placeholder="Contoh: 25.000"
+                  />
+                </View>
               </View>
-              <View className="gap-1">
-                <Text className="text-xs text-muted-foreground font-medium">Harga Jual ke Klien (Rp)</Text>
-                <Input
-                  value={customBoqPrice}
-                  onChangeText={(v) => setCustomBoqPrice(formatDecimalId(v))}
-                  keyboardType="numeric"
-                  placeholder="Contoh: 25.000"
-                />
-              </View>
-            </View>
+            ) : null}
 
             <View className="flex-row gap-2">
               <View className="flex-1 gap-1">
@@ -1490,26 +1492,28 @@ export function ProjectExtras({ row, section }: { row: Row; section?: "boq" | "d
               />
             </View>
 
-            <View className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <View className="gap-1">
-                <Text className="text-xs text-muted-foreground font-medium">Harga Modal / Beli (Rp)</Text>
-                <Input
-                  value={editReqCostPrice}
-                  onChangeText={(v) => setEditReqCostPrice(formatDecimalId(v))}
-                  keyboardType="numeric"
-                  placeholder="0"
-                />
+            {canViewBoqPricing ? (
+              <View className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <View className="gap-1">
+                  <Text className="text-xs text-muted-foreground font-medium">Harga Modal / Beli (Rp)</Text>
+                  <Input
+                    value={editReqCostPrice}
+                    onChangeText={(v) => setEditReqCostPrice(formatDecimalId(v))}
+                    keyboardType="numeric"
+                    placeholder="0"
+                  />
+                </View>
+                <View className="gap-1">
+                  <Text className="text-xs text-muted-foreground font-medium">Harga Jual ke Klien (Rp)</Text>
+                  <Input
+                    value={editReqPrice}
+                    onChangeText={(v) => setEditReqPrice(formatDecimalId(v))}
+                    keyboardType="numeric"
+                    placeholder="0"
+                  />
+                </View>
               </View>
-              <View className="gap-1">
-                <Text className="text-xs text-muted-foreground font-medium">Harga Jual ke Klien (Rp)</Text>
-                <Input
-                  value={editReqPrice}
-                  onChangeText={(v) => setEditReqPrice(formatDecimalId(v))}
-                  keyboardType="numeric"
-                  placeholder="0"
-                />
-              </View>
-            </View>
+            ) : null}
 
             <View className="flex-row gap-2">
               <View className="flex-1 gap-1">
@@ -1581,15 +1585,17 @@ export function ProjectExtras({ row, section }: { row: Row; section?: "boq" | "d
             </View>
 
             <View className="flex-row gap-2">
-              <View className="flex-1 gap-1">
-                <Text className="text-xs text-muted-foreground font-medium">Harga / Biaya Jasa (Rp)</Text>
-                <Input
-                  value={editServicePrice}
-                  onChangeText={(v) => setEditServicePrice(formatDecimalId(v))}
-                  keyboardType="numeric"
-                  placeholder="0"
-                />
-              </View>
+              {canViewBoqPricing ? (
+                <View className="flex-1 gap-1">
+                  <Text className="text-xs text-muted-foreground font-medium">Harga / Biaya Jasa (Rp)</Text>
+                  <Input
+                    value={editServicePrice}
+                    onChangeText={(v) => setEditServicePrice(formatDecimalId(v))}
+                    keyboardType="numeric"
+                    placeholder="0"
+                  />
+                </View>
+              ) : null}
               <View className="w-24 gap-1">
                 <Text className="text-xs text-muted-foreground font-medium">Satuan</Text>
                 <Input
