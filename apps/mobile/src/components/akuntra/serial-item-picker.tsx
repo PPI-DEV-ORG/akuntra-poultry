@@ -36,6 +36,7 @@ import {
 } from "@/components/akuntra/serial-checker";
 import { StatusBadge } from "@/components/akuntra/status-badge";
 import { useApp } from "@/store/app-store";
+import { useProductSerials } from "@/lib/use-product-serials";
 import { api } from "@/services/api";
 import { colors } from "@/tokens";
 import { formatThousands, formatDecimalId, parseDecimalId, rupiah } from "@/lib/format";
@@ -197,6 +198,14 @@ export function SerialItemPickerModal({
     [products, selectedProductId],
   );
 
+  const { serials: remoteProductSerials } = useProductSerials({
+    productId: selectedProduct?.id,
+    status: "",
+    enabled: open && Boolean(selectedProduct && (selectedProduct.berSN || selectedProduct.hasSerial)),
+  });
+
+  const effectiveSerials = remoteProductSerials ?? serials;
+
   // Filter SNs for selected product, sorted FIFO (ID ascending)
   const warehouseStockOptions = React.useMemo(() => {
     const whs = (data.warehouses ?? []) as any[];
@@ -227,7 +236,7 @@ export function SerialItemPickerModal({
     const selSku = String(selectedProduct.sku || "").trim().toLowerCase();
     const selName = String(selectedProduct.nama || "").trim().toLowerCase();
 
-    const list = serials
+    const list = effectiveSerials
       .filter((s: any) => {
         const rawSt = String(s.rawStatus || s.status || "").toUpperCase();
         // Sembunyikan SN yang sudah dikirim atau terpasang
@@ -261,7 +270,7 @@ export function SerialItemPickerModal({
         String(s.gudang || "").toLowerCase().includes(q) ||
         String(s.status || "").toLowerCase().includes(q),
     );
-  }, [serials, selectedProduct, snSearch, selectedWarehouseObj]);
+  }, [effectiveSerials, selectedProduct, snSearch, selectedWarehouseObj]);
 
   const existingSns = React.useMemo(() => {
     const set = new Set<string>();
