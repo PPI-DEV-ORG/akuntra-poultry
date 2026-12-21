@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Pencil,
 } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -42,6 +43,7 @@ import { colors } from "@/tokens";
 import { rupiah, formatThousands } from "@/lib/format";
 import { type Row } from "@/constants/modules";
 import { toEnum } from "@/services/adapters";
+import { api } from "@/services/api";
 import { useKasBankAccounts } from "@/lib/use-kas-bank";
 
 export function PurchaseRequestExtras({
@@ -58,6 +60,13 @@ export function PurchaseRequestExtras({
   const [confirmSendOpen, setConfirmSendOpen] = React.useState(false);
   const [confirmReceiveOpen, setConfirmReceiveOpen] = React.useState(false);
   const [payModalOpen, setPayModalOpen] = React.useState(false);
+  const [editPayOpen, setEditPayOpen] = React.useState(false);
+  const [editFundingSource, setEditFundingSource] = React.useState<string>("1000.01");
+  const [editAmount, setEditAmount] = React.useState<string>("");
+  const [editPayDate, setEditPayDate] = React.useState<string>("");
+  const [editPayNote, setEditPayNote] = React.useState<string>("");
+  const [editPayProofHasFile, setEditPayProofHasFile] = React.useState(false);
+  const editPayProofHandle = React.useRef<FileUploaderHandle | null>(null);
   const [createPoOpen, setCreatePoOpen] = React.useState(false);
   const [quickSupplierOpen, setQuickSupplierOpen] = React.useState(false);
   const [poSupplierId, setPoSupplierId] = React.useState<string>("");
@@ -751,6 +760,57 @@ export function PurchaseRequestExtras({
     ? `Beli di toko · ${isCash ? "tunai" : "tempo"}`
     : `Lewat PO supplier · ${isCash ? "tunai" : "tempo"}`;
 
+  const handleOpenEditPay = () => {
+    const curAcc = String(row.fundingSource || row.paymentAccountCode || kasBankOptions[0]?.code || "1000.01");
+    setEditFundingSource(curAcc);
+    const curAmt = Number(row.estimasi || row.estimatedCost || 0);
+    setEditAmount(curAmt > 0 ? formatThousands(Math.round(curAmt)) : "");
+    setEditPayDate("");
+    setEditPayNote(String(row.otherNote || (row.catatan && row.catatan !== "-" ? row.catatan : "") || ""));
+    setEditPayProofHasFile(false);
+    setEditPayOpen(true);
+  };
+
+  const handleSaveEditPay = async () => {
+    const canEditAmount = !(hasConfirmedReceiving && !isProjectConsumableRequest);
+    const parsedAmt = Number(String(editAmount).replace(/\D/g, "")) || 0;
+    if (canEditAmount && parsedAmt <= 0) {
+      toast("Nominal pembayaran harus lebih dari 0", "danger");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      let newProofFileId: number | undefined;
+      if (editPayProofHasFile && editPayProofHandle.current?.hasStaged()) {
+        const uploadedId = await editPayProofHandle.current.flush();
+        if (!uploadedId) {
+          toast("Gagal mengunggah bukti pembayaran baru", "danger");
+          return;
+        }
+        newProofFileId = Number(uploadedId);
+      }
+
+      const payload: Record<string, unknown> = {
+        paymentAccountCode: editFundingSource,
+        note: editPayNote.trim(),
+        ...(canEditAmount ? { amount: parsedAmt } : {}),
+        ...(editPayDate.trim() ? { paymentDate: editPayDate.trim() } : {}),
+        ...(newProofFileId ? { paymentProofFileId: newProofFileId } : {}),
+      };
+
+      await api("PATCH", `/requests/${row.id}/payment`, payload);
+      setEditPayOpen(false);
+      await reload();
+      await onRefresh?.();
+      toast("Detail pembayaran toko online berhasil diperbarui & jurnal COA disinkronkan.");
+    } catch (e: any) {
+      toast(e?.message || "Gagal memperbarui detail pembayaran", "danger");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const [showAccountingDetail, setShowAccountingDetail] = React.useState(false);
   const hasLinkedDocs = linkedPos.length > 0 || linkedReceivings.length > 0 || linkedBills.length > 0;
 
@@ -873,6 +933,14 @@ export function PurchaseRequestExtras({
                       </Button>,
                     );
                   }
+                }
+                if (procSource === "RETAIL" && isPaid && canPay && !isViaPo) {
+                  actions.push(
+                    <Button key="edit-pay" size="sm" variant="outline" onPress={handleOpenEditPay} disabled={loading}>
+                      <Pencil size={13} color={colors.text} />
+                      <Text className="text-xs">Edit Pembayaran</Text>
+                    </Button>,
+                  );
                 }
                 if (isStockTake && isApproved && !isDispatched && isGudang) {
                   actions.push(
@@ -1290,6 +1358,97 @@ export function PurchaseRequestExtras({
               <CheckCircle2 size={14} color="#fff" />
               <Text className="text-white font-semibold">
                 {loading ? "Memproses..." : "Konfirmasi Pembayaran"}
+              </Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Edit Pembayaran Toko Online (Ritel) */}
+      <Dialog open={editPayOpen} onOpenChange={setEditPayOpen}>
+        <DialogContent scrollable className="max-w-md max-h-[88vh]">
+          <DialogHeader>
+            <DialogTitle>Edit Pembayaran Toko Online</DialogTitle>
+            <DialogDescription>
+              Perubahan akun kas/bank, nominal, atau tanggal akan otomatis memposting ulang jurnal COA pembayaran ini.
+            </DialogDescription>
+          </DialogHeader>
+          <ScrollView
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-3 py-2"
+          >
+            <FormField label="Akun Kas / Bank (Rekening Sumber)" required>
+              <SearchableSelect
+                value={kasBankOptions.find((o) => o.code === editFundingSource)?.name || kasBankOptions[0]?.name || ""}
+                options={kasBankOptions.map((o) => o.name)}
+                onChange={(val) => {
+                  const match = kasBankOptions.find((o) => o.name === val || val.includes(o.code));
+                  if (match) setEditFundingSource(match.code);
+                }}
+                placeholder="Pilih rekening kas / bank..."
+              />
+            </FormField>
+
+            <FormField
+              label="Nominal Pembayaran (Rp)"
+              hint={
+                hasConfirmedReceiving && !isProjectConsumableRequest
+                  ? "Dikunci karena barang sudah diterima gudang (BPB sudah terbit)."
+                  : "Ubah bila nominal bayar riil di toko online berbeda"
+              }
+            >
+              <Input
+                value={editAmount}
+                onChangeText={(v) => setEditAmount(formatThousands(Number(v.replace(/\D/g, "")) || 0))}
+                keyboardType="numeric"
+                editable={!(hasConfirmedReceiving && !isProjectConsumableRequest)}
+                placeholder="0"
+              />
+            </FormField>
+
+            <FormField
+              label="Tanggal Pembayaran (Opsional)"
+              hint="Kosongkan jika tidak ingin mengubah tanggal jurnal"
+            >
+              <DatePicker value={editPayDate} onChange={setEditPayDate} placeholder="Biarkan tetap..." />
+            </FormField>
+
+            <FormField label="Catatan / Rekening Tujuan / Referensi">
+              <Textarea
+                value={editPayNote}
+                onChangeText={setEditPayNote}
+                placeholder="Contoh: Transfer BCA ke Tokopedia / No. pesanan..."
+                numberOfLines={2}
+              />
+            </FormField>
+
+            <FormField
+              label="Ganti Foto / PDF Bukti Pembayaran (Opsional)"
+              hint="Kosongkan jika tetap memakai bukti pembayaran yang sudah terunggah"
+            >
+              <FileUploader
+                label="Unggah Bukti Bayar Baru (Foto atau PDF)"
+                kind="semua"
+                accept="image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+                allowedExtensions={["jpg", "jpeg", "png", "webp", "pdf"]}
+                category="bukti-bayar"
+                handleRef={(h) => {
+                  editPayProofHandle.current = h;
+                }}
+                onChange={(c) => setEditPayProofHasFile(c > 0)}
+              />
+            </FormField>
+          </ScrollView>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onPress={() => setEditPayOpen(false)} disabled={loading}>
+              <Text>Batal</Text>
+            </Button>
+            <Button onPress={handleSaveEditPay} disabled={loading}>
+              <Check size={14} color={colors.background} />
+              <Text className="font-semibold">
+                {loading ? "Menyimpan..." : "Simpan Perubahan"}
               </Text>
             </Button>
           </DialogFooter>

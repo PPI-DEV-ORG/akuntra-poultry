@@ -192,6 +192,23 @@ export class RequestStatusDto {
   paymentAccountCode?: string;
 }
 
+export class UpdateRequestPaymentDto {
+  @IsOptional() @IsString()
+  paymentAccountCode?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  paymentProofFileId?: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber({}, { message: "Nominal pembayaran harus berupa angka" }) @Min(1, { message: "Nominal pembayaran harus lebih dari 0" })
+  amount?: number;
+
+  @IsOptional() @IsDateString({}, { message: "Format tanggal pembayaran tidak valid" })
+  paymentDate?: string;
+
+  @IsOptional() @IsString()
+  note?: string;
+}
+
 export class PoListQuery extends PageQuery {
   @IsOptional() @IsIn(["MENUNGGU_PERSETUJUAN", "DISETUJUI", "DITOLAK", "DIBATALKAN"])
   status?: string;
