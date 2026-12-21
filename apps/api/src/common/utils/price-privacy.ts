@@ -8,7 +8,9 @@ import { can } from "../../rbac/permissions.js";
 const PRICE_KEYS = new Set([
   "price",
   "sellPrice",
+  "sellingPrice",
   "purchasePrice",
+  "costPrice",
   "avgCost",
   "unitPrice",
   "unitCost",
@@ -26,6 +28,9 @@ const PRICE_KEYS = new Set([
   "discountAmount",
   "amount",
   "nilai",
+  "grandTotal",
+  "totalAfterDisc",
+  "paidAmount",
 ]);
 
 /** True bila peran punya izin "P" (Lihat harga & laba) pada modul terkait. */
