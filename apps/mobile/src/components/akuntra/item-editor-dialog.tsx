@@ -21,6 +21,7 @@ import {
 import { FormField } from "@/components/akuntra/basics";
 import { SearchableSelect, ProductSelect } from "@/components/akuntra/dialogs";
 import { useApp } from "@/store/app-store";
+import { useProductSerials } from "@/lib/use-product-serials";
 import { colors } from "@/tokens";
 import {
   rupiah,
@@ -187,11 +188,17 @@ function ItemEditorInner({
   } | null>(null);
   const snScanRef = React.useRef<any>(null);
 
-  // Available serial numbers for selected product
+  const isSelectedProductSerial = Boolean(selectedProductObj && (selectedProductObj.berSN || selectedProductObj.hasSerial));
+  const { serials: remoteProductSerials } = useProductSerials({
+    productId: selectedProductObj?.id,
+    status: "DI_GUDANG",
+    enabled: isSelectedProductSerial,
+  });
+
+  // Available serial numbers for selected product (prioritaskan hasil server agar tidak terpotong batas 1.000 cache)
   const availableSerials = React.useMemo(() => {
-    if (!selectedProductObj) return [];
-    const isSer = selectedProductObj.berSN || selectedProductObj.hasSerial;
-    if (!isSer) return [];
+    if (!selectedProductObj || !isSelectedProductSerial) return [];
+    if (remoteProductSerials !== null) return remoteProductSerials;
 
     return (data.serials ?? []).filter(
       (s: any) =>
@@ -200,7 +207,7 @@ function ItemEditorInner({
           s.produk === selectedProductObj.name) &&
         (s.rawStatus === "DI_GUDANG" || s.status === "Di gudang" || s.status === "Tersedia")
     );
-  }, [data.serials, selectedProductObj]);
+  }, [data.serials, selectedProductObj, isSelectedProductSerial, remoteProductSerials]);
 
   const selectedSnList = React.useMemo(
     () =>

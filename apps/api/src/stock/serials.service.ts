@@ -110,8 +110,20 @@ export class SerialsService {
       await this.ensureSerialsForProduct(q.productId);
     }
 
+    const keyword = q.q?.trim();
     const where = {
       ...(q.sn ? { sn: { contains: q.sn } } : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { sn: { contains: keyword } },
+              { product: { name: { contains: keyword } } },
+              { product: { sku: { contains: keyword } } },
+              { warehouse: { name: { contains: keyword } } },
+              { project: { name: { contains: keyword } } },
+            ],
+          }
+        : {}),
       ...(q.status ? { status: q.status as SerialStatus } : {}),
       ...(q.productId ? { productId: q.productId } : {}),
       ...(q.warehouseId ? { warehouseId: q.warehouseId } : {}),
