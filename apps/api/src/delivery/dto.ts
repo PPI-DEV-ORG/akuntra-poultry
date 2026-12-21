@@ -57,6 +57,11 @@ export class DeliveryItemDto {
   @IsInt()
   productId: number;
 
+  @IsOptional()
+  @Transform(({ value }) => (value === null || value === "" ? null : value !== undefined ? Number(value) : undefined))
+  @IsInt()
+  warehouseId?: number | null;
+
   @Type(() => Number)
   @IsInt()
   qty: number;

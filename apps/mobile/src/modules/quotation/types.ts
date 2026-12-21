@@ -10,6 +10,8 @@ export type QuotationItem = {
   price?: number;
   kind?: "GOODS" | "SERVICE";
   productId?: number;
+  warehouseId?: number;
+  warehouseName?: string;
   sku?: string;
   hasSerial?: boolean;
   serialUnitIds?: number[];

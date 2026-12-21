@@ -41,6 +41,8 @@ import type { Row } from "@/constants/modules";
 interface ItemEditorDialogItem {
   id?: number | string | null;
   productId?: number | string | null;
+  warehouseId?: number | string | null;
+  warehouseName?: string;
   item?: string;
   name?: string;
   productName?: string;
@@ -147,6 +149,9 @@ function ItemEditorInner({
   const effectiveMode = hasSupplyChain ? mode : "custom";
   const [nonInvType, setNonInvType] = React.useState<"BARANG" | "JASA">(() => (isJasaInitial ? "JASA" : "BARANG"));
   const [selectedProductId, setSelectedProductId] = React.useState<string>(() => (item?.productId ? String(item.productId) : ""));
+  const [selectedWarehouseId, setSelectedWarehouseId] = React.useState<string>(() =>
+    item?.warehouseId ? String(item.warehouseId) : "",
+  );
   const [name, setName] = React.useState(() => (item?.item || item?.name || item?.productName || item?.customName || ""));
   const [qty, setQty] = React.useState(() => (item?.qty != null ? String(item.qty) : "1"));
   const [unit, setUnit] = React.useState(() => (item?.satuan || item?.unit || item?.customUnit || "Unit"));
@@ -285,15 +290,47 @@ function ItemEditorInner({
     [selectedSnList],
   );
 
+  const warehouseStockOptions = React.useMemo(() => {
+    const whs = (data.warehouses ?? []) as any[];
+    const sumMap = new Map<string, number>();
+    if (selectedProductObj) {
+      for (const s of (data.stockSummary ?? []) as any[]) {
+        if (String(s.productId) === String(selectedProductObj.id)) {
+          sumMap.set(String(s.warehouseId), Number(s.saldo ?? s.qty ?? 0));
+        }
+      }
+    }
+    return whs.map((w) => ({
+      id: String(w.id),
+      name: String(w.nama || w.name || `Gudang #${w.id}`),
+      qty: sumMap.get(String(w.id)) ?? 0,
+    }));
+  }, [data.warehouses, data.stockSummary, selectedProductObj]);
+
+  const selectedWarehouseObj = React.useMemo(
+    () => warehouseStockOptions.find((w) => w.id === selectedWarehouseId) ?? null,
+    [warehouseStockOptions, selectedWarehouseId],
+  );
+
+  // Available serials for the selected product (filter per gudang bila gudang asal dipilih)
   const filteredAvailableSerials = React.useMemo(() => {
+    let base = availableSerials;
+    if (selectedWarehouseObj) {
+      const targetName = selectedWarehouseObj.name.toLowerCase();
+      base = base.filter(
+        (s: any) =>
+          (s.warehouseId != null && String(s.warehouseId) === selectedWarehouseObj.id) ||
+          String(s.gudang || "").toLowerCase() === targetName,
+      );
+    }
     const q = snQuery.trim().toLowerCase();
-    if (!q) return availableSerials;
-    return availableSerials.filter(
+    if (!q) return base;
+    return base.filter(
       (s: any) =>
         String(s.sn || "").toLowerCase().includes(q) ||
         String(s.gudang || "").toLowerCase().includes(q),
     );
-  }, [availableSerials, snQuery]);
+  }, [availableSerials, snQuery, selectedWarehouseObj]);
 
   // Stock summary calculation — utamakan stockSummary (selaras halaman Gudang) agar tidak terpotong limit serials
   const productStock = React.useMemo(() => {
@@ -312,9 +349,11 @@ function ItemEditorInner({
   function handleSelectProduct(prod: Row | null) {
     if (!prod) {
       setSelectedProductId("");
+      setSelectedWarehouseId("");
       return;
     }
     setSelectedProductId(String(prod.id));
+    setSelectedWarehouseId("");
     setName(prod.nama || prod.name || "");
     if (prod.satuan || prod.unit) {
       setUnit(prod.satuan || prod.unit);
@@ -377,6 +416,8 @@ function ItemEditorInner({
       name: finalName,
       productName: finalName,
       productId: selectedProductId ? Number(selectedProductId) : (item?.productId || undefined),
+      warehouseId: selectedWarehouseObj ? Number(selectedWarehouseObj.id) : undefined,
+      warehouseName: selectedWarehouseObj ? selectedWarehouseObj.name : undefined,
       qty: parsedQty,
       satuan: unit.trim() || (isJasa ? "paket" : "Unit"),
       unit: unit.trim() || (isJasa ? "paket" : "Unit"),
@@ -486,7 +527,72 @@ function ItemEditorInner({
                   <Text className="text-xs font-medium text-foreground">
                     {selectedProductObj.nama || selectedProductObj.name}
                   </Text>
+                  {warehouseStockOptions.some((w) => w.qty > 0) ? (
+                    <Text className="text-[11px] text-muted-foreground">
+                      Sebaran gudang:{" "}
+                      {warehouseStockOptions
+                        .filter((w) => w.qty > 0)
+                        .map((w) => `${w.name}: ${w.qty}`)
+                        .join(" · ")}
+                    </Text>
+                  ) : null}
                 </View>
+              ) : null}
+
+              {/* Pilihan Gudang Asal (untuk SO / Penawaran / Invoice) */}
+              {!isBuyPrice &&
+              selectedProductObj &&
+              selectedProductObj.type !== "JASA" &&
+              selectedProductObj.jenisItem !== "Jasa" &&
+              warehouseStockOptions.length > 0 ? (
+                <FormField
+                  label="Gudang Asal (Opsional)"
+                  hint={
+                    selectedProductObj.berSN || selectedProductObj.hasSerial
+                      ? "Memfilter daftar SN yang tersedia di gudang tersebut"
+                      : "Stok Non-SN akan dipotong dari gudang ini saat Surat Jalan dikirim"
+                  }
+                >
+                  <SearchableSelect
+                    value={
+                      selectedWarehouseObj
+                        ? `${selectedWarehouseObj.name} (${selectedWarehouseObj.qty} ${selectedProductObj.satuan || unit || "unit"})`
+                        : "Semua / Otomatis"
+                    }
+                    options={[
+                      "Semua / Otomatis",
+                      ...warehouseStockOptions.map(
+                        (w) =>
+                          `${w.name} (${w.qty} ${selectedProductObj.satuan || unit || "unit"})`,
+                      ),
+                    ]}
+                    onChange={(val) => {
+                      if (val === "Semua / Otomatis") {
+                        setSelectedWarehouseId("");
+                        return;
+                      }
+                      const found = warehouseStockOptions.find(
+                        (w) =>
+                          `${w.name} (${w.qty} ${selectedProductObj.satuan || unit || "unit"})` ===
+                          val,
+                      );
+                      setSelectedWarehouseId(found ? found.id : "");
+                    }}
+                  />
+                  {selectedWarehouseObj &&
+                  !(selectedProductObj.berSN || selectedProductObj.hasSerial) &&
+                  parsedQty > selectedWarehouseObj.qty ? (
+                    <View className="mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
+                      <Text className="text-[11px] text-amber-700 dark:text-amber-400">
+                        Stok di {selectedWarehouseObj.name} hanya {selectedWarehouseObj.qty}{" "}
+                        {selectedProductObj.satuan || unit || "unit"} (kurang{" "}
+                        {Math.max(0, parsedQty - selectedWarehouseObj.qty)}). Anda tetap bisa
+                        menyimpan dokumen ini, namun saat kirim Surat Jalan perlu transfer stok
+                        atau bagi menjadi 2 baris gudang.
+                      </Text>
+                    </View>
+                  ) : null}
+                </FormField>
               ) : null}
             </View>
           ) : (

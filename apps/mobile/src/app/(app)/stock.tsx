@@ -296,6 +296,7 @@ export default function StockScreen() {
         <StockProductsTab
           products={products}
           filteredProducts={filteredProducts}
+          stockSummary={stockSummary}
           itemFilter={itemFilter}
           setItemFilter={setItemFilter}
           saldoOfProduct={saldoOfProduct}
