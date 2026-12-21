@@ -13,6 +13,7 @@ import { useSerialDbCheck } from "@/components/akuntra/serial-checker";
 import { Textarea } from "@/components/ui/textarea";
 import { useApp } from "@/store/app-store";
 import { api } from "@/services/api";
+import { findSerialOnServer } from "@/lib/use-product-serials";
 import { MODULES, hasUserPermission, type Row } from "@/constants/modules";
 import { colors } from "@/tokens";
 import { useBreakpoint } from "@/hooks/use-breakpoint";
@@ -68,7 +69,10 @@ export default function StockOpnameScreen() {
       return;
     }
     const cleanOld = (oldSn.split(" (")[0] ?? oldSn).trim();
-    const unit = serials.find((s) => String(s.sn).toLowerCase() === cleanOld.toLowerCase());
+    let unit = serials.find((s) => String(s.sn).toLowerCase() === cleanOld.toLowerCase());
+    if (!unit) {
+      unit = (await findSerialOnServer(cleanOld)) ?? undefined;
+    }
     if (!unit) {
       toast(`SN lama "${cleanOld}" tidak ditemukan di daftar serial`, "danger");
       return;
