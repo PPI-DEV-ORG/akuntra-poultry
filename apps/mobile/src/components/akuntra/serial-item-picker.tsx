@@ -1592,6 +1592,7 @@ type BatchModalProps = {
   open: boolean;
   onClose: () => void;
   defaultProductId?: string;
+  allowNonSerial?: boolean;
   onSuccess?: (createdUnits: any[]) => void;
 };
 
@@ -1599,9 +1600,11 @@ export function BatchSerialRegisterModal({
   open,
   onClose,
   defaultProductId,
+  allowNonSerial = false,
   onSuccess,
 }: BatchModalProps) {
-  const { data, reload, refreshModule, toast } = useApp();
+  const { data, can, reload, refreshModule, toast } = useApp();
+  const canPrice = can("products", "P");
 
   React.useEffect(() => {
     if (!open) return;
@@ -1610,9 +1613,13 @@ export function BatchSerialRegisterModal({
     if (!data.serials || data.serials.length === 0) void refreshModule("serials");
   }, [open, data.products, data.warehouses, data.serials, refreshModule]);
 
-  const serialProducts = React.useMemo(
-    () => ((data.products ?? []) as any[]).filter((p) => p.berSN || p.hasSerial),
-    [data.products],
+  const availableProducts = React.useMemo(
+    () =>
+      ((data.products ?? []) as any[]).filter((p) => {
+        if (p.type === "JASA" || p.jenisItem === "Jasa") return false;
+        return allowNonSerial ? true : Boolean(p.berSN || p.hasSerial);
+      }),
+    [data.products, allowNonSerial],
   );
   const warehouses = React.useMemo(() => (data.warehouses ?? []) as any[], [data.warehouses]);
 
@@ -1621,20 +1628,54 @@ export function BatchSerialRegisterModal({
     warehouses[0]?.id ? String(warehouses[0].id) : "1",
   );
   const [genPrefix, setGenPrefix] = React.useState(() => {
-    const found = serialProducts.find((p) => String(p.id) === String(defaultProductId));
+    const found = availableProducts.find((p) => String(p.id) === String(defaultProductId));
     return found?.sku ? `${found.sku}-` : "UNV-CAM-";
   });
   const [genCount, setGenCount] = React.useState("10");
   const [snText, setSnText] = React.useState("");
+  const [nonSnQty, setNonSnQty] = React.useState("1");
+  const [nonSnCost, setNonSnCost] = React.useState("");
+  const [nonSnNote, setNonSnNote] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
+  const [prevSyncKey, setPrevSyncKey] = React.useState<string>("");
+  const currentSyncKey = open ? `${open}:${defaultProductId || ""}` : "";
+  if (open && currentSyncKey !== prevSyncKey) {
+    setPrevSyncKey(currentSyncKey);
+    const nextPid = defaultProductId || "";
+    setProductId(nextPid);
+    const found = availableProducts.find((p) => String(p.id) === String(nextPid));
+    setGenPrefix(found?.sku ? `${found.sku}-` : "UNV-CAM-");
+    const masterCost = Number(found?.avgCost || found?.hargaBeli || found?.purchasePrice || 0);
+    setNonSnCost(masterCost > 0 ? formatDecimalId(String(masterCost)) : "");
+    setNonSnQty("1");
+    setNonSnNote("");
+    if (warehouses[0]?.id && !warehouses.some((w) => String(w.id) === String(warehouseId))) {
+      setWarehouseId(String(warehouses[0].id));
+    }
+  } else if (!open && prevSyncKey !== "") {
+    setPrevSyncKey("");
+  }
+
   const selectedProduct = React.useMemo(
-    () => serialProducts.find((p) => String(p.id) === String(productId)) ?? null,
-    [serialProducts, productId],
+    () => availableProducts.find((p) => String(p.id) === String(productId)) ?? null,
+    [availableProducts, productId],
   );
+  const isSelectedSerial = Boolean(selectedProduct && (selectedProduct.berSN || selectedProduct.hasSerial));
+  const isSelectedNonSerial = Boolean(selectedProduct && !isSelectedSerial);
+
+  const nonSnQtyNum = React.useMemo(
+    () => Math.max(0, Math.floor(Number(String(nonSnQty).replace(/\D/g, "")) || 0)),
+    [nonSnQty],
+  );
+  const nonSnCostNum = React.useMemo(() => parseDecimalId(nonSnCost), [nonSnCost]);
+  const nonSnTotalValue = nonSnQtyNum * nonSnCostNum;
 
   const snAnalysis = React.useMemo(() => analyzeSerialInput(snText), [snText]);
-  const { dbMatches, checkingDb } = useSerialDbCheck(snAnalysis.uniqueSerials, open);
+  const { dbMatches, checkingDb } = useSerialDbCheck(
+    snAnalysis.uniqueSerials,
+    open && (!allowNonSerial || !isSelectedNonSerial),
+  );
   const dbMatchLowerSet = React.useMemo(
     () => new Set(dbMatches.map((m) => m.sn.toLowerCase())),
     [dbMatches],
@@ -1666,14 +1707,53 @@ export function BatchSerialRegisterModal({
   const handleSaveBatch = async () => {
     const pid = Number(productId || selectedProduct?.id);
     if (!pid) {
-      toast("Pilih produk ber-SN terlebih dahulu.", "danger");
+      toast(
+        allowNonSerial ? "Pilih produk terlebih dahulu." : "Pilih produk ber-SN terlebih dahulu.",
+        "danger",
+      );
       return;
     }
+    const wid = Number(warehouseId || warehouses[0]?.id || 1);
+
+    if (isSelectedNonSerial) {
+      if (nonSnQtyNum < 1) {
+        toast("Jumlah stok masuk minimal 1.", "danger");
+        return;
+      }
+      setSaving(true);
+      try {
+        const res = await api<any>("POST", "/movements/stock-in", {
+          productId: pid,
+          warehouseId: wid,
+          qty: nonSnQtyNum,
+          ...(canPrice && nonSnCostNum > 0 ? { unitCost: nonSnCostNum } : {}),
+          ...(nonSnNote.trim() ? { note: nonSnNote.trim() } : {}),
+        });
+        await reload();
+        const unitLabel = res?.unit || selectedProduct?.satuan || "unit";
+        toast(
+          res?.journalId
+            ? `Berhasil menambahkan ${nonSnQtyNum} ${unitLabel} ${selectedProduct?.nama || "produk"} & otomatis tercatat di COA.`
+            : res?.needsValuation
+              ? `Berhasil menambahkan ${nonSnQtyNum} ${unitLabel} ${selectedProduct?.nama || "produk"}. Menunggu valuasi HPP di menu Akuntansi.`
+              : `Berhasil menambahkan ${nonSnQtyNum} ${unitLabel} ${selectedProduct?.nama || "produk"}.`,
+        );
+        setNonSnQty("1");
+        setNonSnNote("");
+        onSuccess?.([]);
+        onClose();
+      } catch (e: any) {
+        toast(e?.message || "Gagal menambah stok barang non-SN", "danger");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (parsedSnList.length === 0) {
       toast("Masukkan minimal 1 Serial Number (SN).", "danger");
       return;
     }
-    const wid = Number(warehouseId || warehouses[0]?.id || 1);
     setSaving(true);
     try {
       const res = await api<any>("POST", "/serials/batch", {
@@ -1695,40 +1775,70 @@ export function BatchSerialRegisterModal({
     }
   };
 
+  const canSubmit = isSelectedNonSerial
+    ? !saving && Boolean(selectedProduct) && nonSnQtyNum >= 1
+    : !saving && parsedSnList.length > 0;
+
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="sm:max-w-xl md:max-w-2xl max-h-[88vh] overflow-y-auto">
+      <DialogContent scrollable className="sm:max-w-xl md:max-w-2xl max-h-[88vh]">
         <DialogHeader>
-          <DialogTitle>Tambah Daftar Barang per-SN (Multi-Unit Sekaligus)</DialogTitle>
+          <DialogTitle>
+            {allowNonSerial
+              ? "Tambah Stok Barang (Ber-SN & Non-SN)"
+              : "Tambah Daftar Barang per-SN (Multi-Unit Sekaligus)"}
+          </DialogTitle>
         </DialogHeader>
 
-        <View className="gap-3.5 py-1">
+        <ScrollView
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-3.5 py-1"
+        >
           <View className="p-3 rounded-xl bg-primary/10 border border-primary/30">
             <Text className="text-xs text-foreground">
-              Setiap Serial Number (SN) yang Anda masukkan di bawah akan tercatat sebagai 1 unit item tersendiri di dalam daftar stok produk (contoh: 10 kamera UNV dengan 10 SN berbeda).
+              {isSelectedNonSerial
+                ? "Stok barang Non-SN langsung ditambahkan ke gudang terpilih dan otomatis dijurnal ke COA Persediaan (Dr) & Ekuitas Saldo Awal (Cr) apabila harga modal tersedia."
+                : allowNonSerial
+                  ? "Pilih produk Ber-SN untuk input multi-SN sekaligus, atau pilih produk Non-SN untuk menambah jumlah stok langsung ke gudang & COA."
+                  : "Setiap Serial Number (SN) yang Anda masukkan di bawah akan tercatat sebagai 1 unit item tersendiri di dalam daftar stok produk (contoh: 10 kamera UNV dengan 10 SN berbeda)."}
             </Text>
           </View>
 
-          <View className="flex-row gap-2">
-            <View className="flex-1">
-              <FormField label="Produk Ber-SN" required>
+          <View className="flex-row flex-wrap gap-2">
+            <View className="flex-1 min-w-[200px]">
+              <FormField label={allowNonSerial ? "Produk (Ber-SN / Non-SN)" : "Produk Ber-SN"} required>
                 <ProductSelect
-                  onlySerial
+                  onlySerial={!allowNonSerial}
+                  filterNonService
                   productId={productId}
                   value={selectedProduct ? `${selectedProduct.nama} (${selectedProduct.sku})` : ""}
                   onChange={(found) => {
                     if (found) {
                       setProductId(String(found.id));
                       setGenPrefix(`${found.sku || "SN"}-`);
+                      const masterCost = Number(
+                        (found as any).avgCost ||
+                          (found as any).hargaBeli ||
+                          (found as any).purchasePrice ||
+                          0,
+                      );
+                      setNonSnCost(masterCost > 0 ? formatDecimalId(String(masterCost)) : "");
                     } else {
                       setProductId("");
+                      setNonSnCost("");
                     }
                   }}
-                  placeholder="Pilih produk ber-SN dari tabel master..."
+                  placeholder={
+                    allowNonSerial
+                      ? "Pilih produk ber-SN atau non-SN dari tabel master..."
+                      : "Pilih produk ber-SN dari tabel master..."
+                  }
                 />
               </FormField>
             </View>
-            <View className="w-44">
+            <View className="w-full sm:w-44">
               <FormField label="Lokasi Gudang" required>
                 <SearchableSelect
                   value={
@@ -1746,68 +1856,141 @@ export function BatchSerialRegisterModal({
             </View>
           </View>
 
-          <View className="p-3 rounded-xl border border-border bg-card gap-2">
-            <Text className="text-xs font-semibold text-foreground">
-              Bantuan Generate Cepat (Opsional):
-            </Text>
-            <FormField label="Prefix SN">
-              <Input
-                value={genPrefix}
-                onChangeText={setGenPrefix}
-                placeholder="UNV-IPC-"
-              />
-            </FormField>
-            <View className="flex-row items-end gap-2">
-              <View className="flex-1">
-                <FormField label="Jumlah Unit">
+          {isSelectedNonSerial ? (
+            <View className="gap-3">
+              <View className="flex-row flex-wrap gap-3">
+                <View className="flex-1 min-w-[140px]">
+                  <FormField
+                    label={`Jumlah Stok Masuk (${selectedProduct?.satuan || "unit"})`}
+                    required
+                  >
+                    <Input
+                      value={nonSnQty}
+                      onChangeText={setNonSnQty}
+                      keyboardType="numeric"
+                      placeholder="Contoh: 100"
+                    />
+                  </FormField>
+                </View>
+                {canPrice ? (
+                  <View className="flex-1 min-w-[160px]">
+                    <FormField
+                      label="Harga Modal / Unit (Rp)"
+                      hint="Opsional; otomatis terisi dari master produk"
+                    >
+                      <Input
+                        value={nonSnCost}
+                        onChangeText={(value) => setNonSnCost(formatDecimalId(value))}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                      />
+                    </FormField>
+                  </View>
+                ) : null}
+              </View>
+
+              <FormField label="Catatan (Opsional)">
+                <Input
+                  value={nonSnNote}
+                  onChangeText={setNonSnNote}
+                  placeholder="Contoh: Saldo awal gudang / stok tambahan non-SN"
+                />
+              </FormField>
+
+              {canPrice ? (
+                <View className="bg-card border-border rounded-xl border p-3 gap-1">
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text className="text-muted-foreground text-xs">Estimasi nilai jurnal COA</Text>
+                    <Text className="text-foreground text-sm font-semibold">
+                      {rupiah(nonSnTotalValue)}
+                    </Text>
+                  </View>
+                  <Text className="text-muted-foreground text-[11px]">
+                    {nonSnTotalValue > 0
+                      ? "Otomatis dijurnal ke COA Persediaan (Dr) dan Ekuitas Saldo Awal (Cr)."
+                      : "Jika harga modal kosong/Rp 0, stok fisik tetap masuk dan diteruskan ke antrean Akuntansi → Valuasi Stok."}
+                  </Text>
+                </View>
+              ) : (
+                <View className="bg-card border-border rounded-xl border p-3">
+                  <Text className="text-muted-foreground text-[11px]">
+                    Stok fisik langsung masuk ke gudang. Jurnal COA otomatis mengikuti HPP master produk (atau diteruskan ke tim Akuntansi bila HPP belum diisi).
+                  </Text>
+                </View>
+              )}
+            </View>
+          ) : (
+            <>
+              <View className="p-3 rounded-xl border border-border bg-card gap-2">
+                <Text className="text-xs font-semibold text-foreground">
+                  Bantuan Generate Cepat (Opsional):
+                </Text>
+                <FormField label="Prefix SN">
                   <Input
-                    value={genCount}
-                    onChangeText={setGenCount}
-                    keyboardType="numeric"
+                    value={genPrefix}
+                    onChangeText={setGenPrefix}
+                    placeholder="UNV-IPC-"
                   />
                 </FormField>
+                <View className="flex-row items-end gap-2">
+                  <View className="flex-1">
+                    <FormField label="Jumlah Unit">
+                      <Input
+                        value={genCount}
+                        onChangeText={setGenCount}
+                        keyboardType="numeric"
+                      />
+                    </FormField>
+                  </View>
+                  <Button size="sm" variant="outline" onPress={handleAutoGenerate}>
+                    <Zap size={14} color={colors.primary} />
+                    <Text className="text-xs">Buat {genCount || 10} SN</Text>
+                  </Button>
+                </View>
               </View>
-              <Button size="sm" variant="outline" onPress={handleAutoGenerate}>
-                <Zap size={14} color={colors.primary} />
-                <Text className="text-xs">Buat {genCount || 10} SN</Text>
-              </Button>
-            </View>
-          </View>
 
-          <FormField
-            label="Daftar Serial Number (1 baris = 1 unit item SN)"
-            required
-          >
-            <View className="gap-2">
-              <SerialCheckSummary
-                analysis={snAnalysis}
-                dbMatches={dbMatches}
-                checkingDb={checkingDb}
-                targetQty={targetQtyNum}
-                onRemoveDuplicates={() => setSnText((prev) => dedupeSerialText(prev))}
-                onRemoveExistingDb={() =>
-                  setSnText((prev) => dedupeSerialText(prev, dbMatchLowerSet))
-                }
-              />
-              <Textarea
-                value={snText}
-                onChangeText={setSnText}
-                placeholder={
-                  "Ketik atau tempel (paste) daftar SN di sini, pisahkan dengan baris baru (Enter) atau koma:\nUNV-CAM-001\nUNV-CAM-002\nUNV-CAM-003"
-                }
-                numberOfLines={6}
-              />
-            </View>
-          </FormField>
-        </View>
+              <FormField
+                label="Daftar Serial Number (1 baris = 1 unit item SN)"
+                required
+              >
+                <View className="gap-2">
+                  <SerialCheckSummary
+                    analysis={snAnalysis}
+                    dbMatches={dbMatches}
+                    checkingDb={checkingDb}
+                    targetQty={targetQtyNum}
+                    onRemoveDuplicates={() => setSnText((prev) => dedupeSerialText(prev))}
+                    onRemoveExistingDb={() =>
+                      setSnText((prev) => dedupeSerialText(prev, dbMatchLowerSet))
+                    }
+                  />
+                  <Textarea
+                    value={snText}
+                    onChangeText={setSnText}
+                    placeholder={
+                      "Ketik atau tempel (paste) daftar SN di sini, pisahkan dengan baris baru (Enter) atau koma:\nUNV-CAM-001\nUNV-CAM-002\nUNV-CAM-003"
+                    }
+                    numberOfLines={6}
+                  />
+                </View>
+              </FormField>
+            </>
+          )}
+        </ScrollView>
 
         <DialogFooter>
           <Button variant="outline" onPress={onClose}>
             <Text>Batal</Text>
           </Button>
-          <Button disabled={saving || parsedSnList.length === 0} onPress={handleSaveBatch}>
+          <Button disabled={!canSubmit} onPress={handleSaveBatch}>
             <Check size={15} color={colors.background} />
-            <Text>{saving ? "Menyimpan..." : `Simpan ${parsedSnList.length} Unit SN`}</Text>
+            <Text>
+              {saving
+                ? "Menyimpan..."
+                : isSelectedNonSerial
+                  ? `Simpan ${nonSnQtyNum} ${selectedProduct?.satuan || "Unit"}`
+                  : `Simpan ${parsedSnList.length} Unit SN`}
+            </Text>
           </Button>
         </DialogFooter>
       </DialogContent>

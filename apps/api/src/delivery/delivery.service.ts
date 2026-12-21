@@ -183,6 +183,7 @@ export class DeliveryService implements OnModuleInit {
         ? {
             create: dto.items.map((i) => ({
               productId: i.productId,
+              warehouseId: i.warehouseId ?? null,
               qty: i.qty ?? 1,
               serials: i.serials ?? null,
               note: i.note ?? null,
@@ -198,6 +199,7 @@ export class DeliveryService implements OnModuleInit {
       items: {
         include: {
           product: { select: { id: true, name: true, sku: true, unit: true, hasSerial: true, brand: true } },
+          warehouse: { select: { id: true, name: true } },
         },
       },
     };
@@ -353,6 +355,7 @@ export class DeliveryService implements OnModuleInit {
                   ? {
                       create: itemsToCreate.map((i) => ({
                         productId: i.productId,
+                        warehouseId: i.warehouseId ?? null,
                         qty: i.qty ?? 1,
                         serials: i.serials ?? null,
                         note: i.note ?? null,
@@ -371,6 +374,7 @@ export class DeliveryService implements OnModuleInit {
         items: {
           include: {
             product: { select: { id: true, name: true, sku: true, unit: true, hasSerial: true, brand: true } },
+            warehouse: { select: { id: true, name: true } },
           },
         },
       },
@@ -537,6 +541,7 @@ export class DeliveryService implements OnModuleInit {
           items: {
             include: {
               product: { select: { id: true, name: true, sku: true, unit: true, hasSerial: true, brand: true } },
+              warehouse: { select: { id: true, name: true } },
             },
           },
         },
@@ -566,6 +571,7 @@ export class DeliveryService implements OnModuleInit {
         items: {
           include: {
             product: { select: { id: true, name: true, sku: true, unit: true, hasSerial: true, brand: true } },
+            warehouse: { select: { id: true, name: true } },
           },
         },
         movements: {
@@ -624,19 +630,51 @@ export class DeliveryService implements OnModuleInit {
     // Project dari lokasi surat jalan; jika kosong, ikuti project SO / Invoice yang dikirim.
     const effectiveProjectId =
       firstLocation?.projectId ?? row.clientPo?.projectId ?? row.invoice?.projectId ?? null;
-    // Guard Stok Negatif (Poin 4 & 5 E7): Verifikasi saldo stok fisik gudang sebelum Surat Jalan dikirim
+    // Guard Stok Negatif (Poin 4 & 5 E7): Verifikasi saldo stok fisik total & per gudang sebelum Surat Jalan dikirim
     const itemsToCheck = dto.items?.length ? dto.items : row.items;
+    const requestedByProduct = new Map<number, number>();
+    const requestedByProductWarehouse = new Map<string, { productId: number; warehouseId: number; qty: number }>();
     for (const it of itemsToCheck) {
       if (!it.productId) continue;
+      const q = Number(it.qty || 0);
+      requestedByProduct.set(it.productId, (requestedByProduct.get(it.productId) ?? 0) + q);
+      const targetWhId = it.warehouseId ?? row.warehouseId ?? null;
+      const hasDeclaredSn = Boolean(it.serials && String(it.serials).trim().length > 0);
+      if (targetWhId && !hasDeclaredSn) {
+        const key = `${it.productId}:${targetWhId}`;
+        const prev = requestedByProductWarehouse.get(key);
+        requestedByProductWarehouse.set(key, {
+          productId: it.productId,
+          warehouseId: targetWhId,
+          qty: (prev?.qty ?? 0) + q,
+        });
+      }
+    }
+    for (const [productId, totalReq] of requestedByProduct.entries()) {
       const totalAvail = await this.prisma.main.stockBalance.aggregate({
-        where: { productId: it.productId },
+        where: { productId },
         _sum: { qty: true },
       });
       const currentStock = totalAvail._sum.qty || 0;
-      if (currentStock < Number(it.qty || 0)) {
-        const prod = await this.prisma.main.product.findUnique({ where: { id: it.productId } });
+      if (currentStock < totalReq) {
+        const prod = await this.prisma.main.product.findUnique({ where: { id: productId } });
         throw new BadRequestException(
-          `Stok tidak mencukupi untuk "${prod?.name || it.productId}". Tersedia: ${currentStock}, Dikirim: ${it.qty}. Pengiriman Surat Jalan ditolak untuk mencegah stok minus.`,
+          `Stok tidak mencukupi untuk "${prod?.name || productId}". Tersedia: ${currentStock}, Dikirim: ${totalReq}. Pengiriman Surat Jalan ditolak untuk mencegah stok minus.`,
+        );
+      }
+    }
+    for (const req of requestedByProductWarehouse.values()) {
+      const whBal = await this.prisma.main.stockBalance.findFirst({
+        where: { productId: req.productId, warehouseId: req.warehouseId },
+      });
+      const whStock = whBal?.qty ?? 0;
+      if (whStock < req.qty) {
+        const [prod, wh] = await Promise.all([
+          this.prisma.main.product.findUnique({ where: { id: req.productId } }),
+          this.prisma.main.warehouse.findUnique({ where: { id: req.warehouseId } }),
+        ]);
+        throw new BadRequestException(
+          `Stok "${prod?.name || req.productId}" di ${wh?.name || `Gudang #${req.warehouseId}`} tidak mencukupi. Tersedia: ${whStock}, Dikirim: ${req.qty}. Pilih gudang lain atau lakukan transfer stok terlebih dahulu.`,
         );
       }
     }
@@ -796,14 +834,18 @@ export class DeliveryService implements OnModuleInit {
         continue;
       }
 
-      const balance =
-        (await this.prisma.main.stockBalance.findFirst({
-          where: { productId: item.productId, qty: { gte: remainingQty } },
-        })) ??
-        (await this.prisma.main.stockBalance.findFirst({
-          where: { productId: item.productId, qty: { gt: 0 } },
-        }));
-      const warehouseId = balance?.warehouseId ?? defaultWarehouse?.id;
+      const explicitWarehouseId = item.warehouseId ?? row.warehouseId ?? null;
+      let warehouseId = explicitWarehouseId ?? undefined;
+      if (!warehouseId) {
+        const balance =
+          (await this.prisma.main.stockBalance.findFirst({
+            where: { productId: item.productId, qty: { gte: remainingQty } },
+          })) ??
+          (await this.prisma.main.stockBalance.findFirst({
+            where: { productId: item.productId, qty: { gt: 0 } },
+          }));
+        warehouseId = balance?.warehouseId ?? defaultWarehouse?.id;
+      }
       if (warehouseId) {
         await this.stock.applyMovement({
           date: row.date,

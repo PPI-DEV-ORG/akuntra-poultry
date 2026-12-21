@@ -586,7 +586,7 @@ export function MasterBarangView({
         </DialogContent>
       </Dialog>
 
-      <BatchSerialRegisterModal open={batchSnOpen} onClose={() => setBatchSnOpen(false)} />
+      <BatchSerialRegisterModal open={batchSnOpen} onClose={() => setBatchSnOpen(false)} allowNonSerial />
     </View>
   );
 }

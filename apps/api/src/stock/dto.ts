@@ -145,6 +145,23 @@ export class CreateSerialBatchDto {
   note?: string;
 }
 
+export class AddNonSerialStockDto {
+  @Type(() => Number) @IsInt({ message: "Produk wajib dipilih" })
+  productId!: number;
+
+  @IsOptional() @Type(() => Number) @IsInt({ message: "Gudang tidak valid" })
+  warehouseId?: number;
+
+  @Type(() => Number) @IsInt({ message: "Jumlah qty harus bilangan bulat" }) @Min(1, { message: "Jumlah qty minimal 1" })
+  qty!: number;
+
+  @IsOptional() @Type(() => Number) @IsNumber({}, { message: "Harga modal harus berupa angka" }) @Min(0, { message: "Harga modal tidak boleh negatif" })
+  unitCost?: number;
+
+  @IsOptional() @IsString()
+  note?: string;
+}
+
 export class CheckSerialDuplicatesDto {
   @IsArray({ message: "Daftar serial number harus berupa array" })
   @ArrayMaxSize(500, { message: "Maksimal 500 serial number per pengecekan" })

@@ -191,8 +191,8 @@ function SpendInner({
                     accessibilityState={{ selected: active }}
                     className={`rounded-lg border px-3 py-2 ${active ? "border-primary bg-primary/5" : "border-border bg-card"}`}
                   >
-                    <View className="flex-row items-center justify-between gap-2">
-                      <Text className={`text-xs font-semibold ${active ? "text-primary" : "text-foreground"}`} numberOfLines={1}>
+                    <View className="flex-row items-center justify-between gap-2 min-w-0">
+                      <Text className={`flex-1 min-w-0 text-xs font-semibold ${active ? "text-primary" : "text-foreground"}`} numberOfLines={1}>
                         {adv.number} · {adv.description}
                       </Text>
                       <Text className="text-xs font-bold text-foreground shrink-0">{rupiah(rem)}</Text>
@@ -210,8 +210,8 @@ function SpendInner({
                   accessibilityState={{ selected: targetId === null }}
                   className={`rounded-lg border px-3 py-2 ${targetId === null ? "border-primary bg-primary/5" : "border-border bg-card"}`}
                 >
-                  <View className="flex-row items-center justify-between gap-2">
-                    <Text className={`text-xs font-semibold ${targetId === null ? "text-primary" : "text-foreground"}`}>
+                  <View className="flex-row items-center justify-between gap-2 min-w-0">
+                    <Text className={`flex-1 min-w-0 text-xs font-semibold ${targetId === null ? "text-primary" : "text-foreground"}`} numberOfLines={1}>
                       Saldo dompet petty cash umum
                     </Text>
                     <Text className="text-xs font-bold text-foreground shrink-0">{rupiah(freeWalletAvailable)}</Text>
