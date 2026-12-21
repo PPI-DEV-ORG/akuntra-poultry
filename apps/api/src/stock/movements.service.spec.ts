@@ -64,6 +64,7 @@ describe("MovementsService.addNonSerialStock", () => {
 
     mockNotifications = {
       notifyByPermission: vi.fn().mockResolvedValue(undefined),
+      dataChange: vi.fn(),
     };
 
     service = new MovementsService(
