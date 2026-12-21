@@ -44,7 +44,7 @@ import { rupiah, formatThousands } from "@/lib/format";
 import { type Row } from "@/constants/modules";
 import { toEnum } from "@/services/adapters";
 import { api } from "@/services/api";
-import { useKasBankAccounts } from "@/lib/use-kas-bank";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 
 export function PurchaseRequestExtras({
   row,
@@ -95,7 +95,7 @@ export function PurchaseRequestExtras({
   const canReceive = can("receiving", "C") || can("receiving", "U");
   const canConfirmHandover = isRequester || isGudang;
   const showAccounting = can("accounting", "L") || can("supplier-pos", "P");
-  const kasBankOptions = useKasBankAccounts();
+  const kasBankOptions = usePaymentSourceAccounts();
 
   const procSource = String(row.procurementSource || "").toUpperCase();
   const payMethod = String(row.paymentMethod || "").toUpperCase();
@@ -1292,7 +1292,7 @@ export function PurchaseRequestExtras({
 
       {/* Dialog Unggah Bukti Bayar & Tandai Dibayar oleh Finance */}
       <Dialog open={payModalOpen} onOpenChange={setPayModalOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent scrollable className="w-[95vw] sm:max-w-2xl max-h-[90vh]">
           <DialogHeader>
             <DialogTitle>
               {isDebt ? "Pelunasan Tagihan Pembelian (Tempo)" : "Pembayaran Kas / Tunai Pembelian"}
@@ -1318,7 +1318,7 @@ export function PurchaseRequestExtras({
                 </View>
               ) : null}
             </View>
-            <FormField label="Dibayar dari (Kas / Bank)" required>
+            <FormField label="Dibayar dari (Kas / Bank / Hutang / Piutang)" required>
               <SearchableSelect
                 value={kasBankOptions.find((o) => o.code === selectedFundingSource)?.name || kasBankOptions[0]?.name || ""}
                 options={kasBankOptions.map((o) => o.name)}
@@ -1326,7 +1326,7 @@ export function PurchaseRequestExtras({
                   const match = kasBankOptions.find((o) => o.name === val || val.includes(o.code));
                   if (match) setSelectedFundingSource(match.code);
                 }}
-                placeholder="Pilih rekening kas / bank..."
+                placeholder="Pilih akun kas / bank / hutang / piutang..."
               />
             </FormField>
 
@@ -1366,11 +1366,11 @@ export function PurchaseRequestExtras({
 
       {/* Dialog Edit Pembayaran Toko Online (Ritel) */}
       <Dialog open={editPayOpen} onOpenChange={setEditPayOpen}>
-        <DialogContent scrollable className="max-w-md max-h-[88vh]">
+        <DialogContent scrollable className="w-[95vw] sm:max-w-2xl max-h-[90vh]">
           <DialogHeader>
             <DialogTitle>Edit Pembayaran Toko Online</DialogTitle>
             <DialogDescription>
-              Perubahan akun kas/bank, nominal, atau tanggal akan otomatis memposting ulang jurnal COA pembayaran ini.
+              Perubahan akun kas/bank/hutang/piutang, nominal, atau tanggal akan otomatis memposting ulang jurnal COA pembayaran ini.
             </DialogDescription>
           </DialogHeader>
           <ScrollView
@@ -1379,7 +1379,7 @@ export function PurchaseRequestExtras({
             keyboardShouldPersistTaps="handled"
             contentContainerClassName="gap-3 py-2"
           >
-            <FormField label="Akun Kas / Bank (Rekening Sumber)" required>
+            <FormField label="Akun Sumber (Kas / Bank / Hutang / Piutang)" required>
               <SearchableSelect
                 value={kasBankOptions.find((o) => o.code === editFundingSource)?.name || kasBankOptions[0]?.name || ""}
                 options={kasBankOptions.map((o) => o.name)}
@@ -1387,7 +1387,7 @@ export function PurchaseRequestExtras({
                   const match = kasBankOptions.find((o) => o.name === val || val.includes(o.code));
                   if (match) setEditFundingSource(match.code);
                 }}
-                placeholder="Pilih rekening kas / bank..."
+                placeholder="Pilih akun kas / bank / hutang / piutang..."
               />
             </FormField>
 
