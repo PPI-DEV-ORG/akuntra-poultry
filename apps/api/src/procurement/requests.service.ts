@@ -13,7 +13,7 @@ import { findActiveSupplierInvoices, hasSupplierInvoiceCashPayment } from "../ac
 import { paginate, type PageQuery } from "../common/dto/page-query.js";
 import { orderBy, pageSkip } from "../common/utils/query.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
-import { RequestDto, RequestListQuery, RequestStatusDto } from "./dto.js";
+import { RequestDto, RequestListQuery, RequestStatusDto, UpdateRequestPaymentDto } from "./dto.js";
 import {
   REQUEST_CREATOR_ROLES,
   assertPrEditable,
@@ -1238,5 +1238,215 @@ export class RequestsService {
         },
       }).catch(() => {});
     }
+  }
+
+  /**
+   * Edit detail pembayaran Permintaan Barang Toko Online (RETAIL) yang sudah berstatus DIBAYAR:
+   * akun Kas/Bank, foto/PDF bukti bayar, nominal (bila belum ada BPB diterima), tanggal bayar, & catatan.
+   * Jika akun, nominal, atau tanggal berubah, jurnal COA diposting ulang via PostingService.repost dalam 1 transaksi.
+   */
+  async updatePayment(id: number, dto: UpdateRequestPaymentDto, user: RequestUser) {
+    const row = await this.prisma.main.purchaseRequest.findUnique({
+      where: { id },
+      include: {
+        items: true,
+        receivings: { where: { status: "DITERIMA" }, select: { id: true } },
+        supplierPOs: { where: { status: { notIn: ["DIBATALKAN", "DITOLAK"] } }, select: { id: true } },
+      },
+    });
+    if (!row) throw new NotFoundException("Permintaan barang tidak ditemukan.");
+    if (row.procurementSource !== "RETAIL") {
+      throw new BadRequestException(
+        "Edit pembayaran langsung hanya berlaku untuk permintaan barang dari Toko Online (Ritel).",
+      );
+    }
+    const isPaid = row.paymentStatus === "DIBAYAR" || (row.status as string) === "DIBAYAR";
+    if (!isPaid) {
+      throw new BadRequestException("Permintaan barang ini belum berstatus Dibayar.");
+    }
+
+    const viaInvoice = await hasSupplierInvoiceCashPayment(this.prisma.main, { requestId: row.id });
+    const activePoIds = (row.supplierPOs ?? []).map((p) => p.id);
+    const viaPo = activePoIds.length
+      ? await (this.prisma.main as any).journalEntry.count({
+          where: { sourceType: "SupplierPO", event: "paid", status: "POSTED", sourceId: { in: activePoIds } },
+        })
+      : 0;
+    if (viaInvoice || viaPo > 0) {
+      throw new BadRequestException(
+        "Pembayaran tercatat lewat PO/Invoice Supplier. Ubah pembayaran melalui dokumen terkait.",
+      );
+    }
+
+    const itemsSum = (row.items || []).reduce(
+      (acc: number, it: any) => acc + Number(it.unitCost || 0) * Number(it.qty || 1),
+      0,
+    );
+    const currentAmount = Number(row.estimatedCost || 0) || itemsSum;
+    const nextAmount = dto.amount !== undefined ? Math.round(Number(dto.amount)) : Math.round(currentAmount);
+    const amountChanged = dto.amount !== undefined && nextAmount !== Math.round(currentAmount);
+
+    const isProjectConsumable =
+      Boolean(row.isProjectConsumable) ||
+      ((row.items || []).length > 0 && (row.items || []).every((it: any) => Boolean(it.isConsumable)));
+    const hasConfirmedReceiving = (row.receivings?.length ?? 0) > 0;
+
+    if (amountChanged) {
+      if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+        throw new BadRequestException("Nominal pembayaran harus lebih dari 0.");
+      }
+      if (hasConfirmedReceiving && !isProjectConsumable) {
+        throw new BadRequestException(
+          "Nominal pembayaran tidak dapat diubah karena barang sudah diterima gudang (BPB sudah terbit). Akun kas/bank, foto bukti bayar, dan catatan tetap dapat diubah.",
+        );
+      }
+    }
+
+    const nextAccountCode =
+      dto.paymentAccountCode !== undefined
+        ? dto.paymentAccountCode.trim() || null
+        : row.paymentAccountCode;
+    const accountChanged = Boolean(
+      dto.paymentAccountCode !== undefined &&
+        dto.paymentAccountCode.trim() &&
+        dto.paymentAccountCode.trim() !== (row.paymentAccountCode || ""),
+    );
+    const dateChanged = Boolean(dto.paymentDate);
+    const needRepost = accountChanged || amountChanged || dateChanged;
+
+    const mappings = needRepost ? await this.mappingService.getAll() : {};
+
+    await this.prisma.main.$transaction(async (tx) => {
+      await tx.purchaseRequest.update({
+        where: { id },
+        data: {
+          ...(dto.paymentAccountCode !== undefined ? { paymentAccountCode: nextAccountCode } : {}),
+          ...(dto.paymentProofFileId !== undefined ? { paymentProofFileId: dto.paymentProofFileId } : {}),
+          ...(amountChanged ? { estimatedCost: nextAmount } : {}),
+          ...(dto.note !== undefined ? { otherNote: dto.note.trim() || null } : {}),
+        },
+      });
+
+      if (dto.paymentProofFileId) {
+        await tx.file
+          .update({
+            where: { id: dto.paymentProofFileId },
+            data: { refType: "purchase_request_payment", refId: String(id) },
+          })
+          .catch(() => {});
+      }
+
+      if (needRepost && nextAmount > 0) {
+        const payAccount = nextAccountCode || mappings.CASH_DEFAULT || "1000.02";
+        const journalDate = dto.paymentDate ? new Date(dto.paymentDate) : new Date();
+        const split =
+          row.ppnMode === "include" || row.ppnMode === "exclude"
+            ? splitPurchasePayment({
+                paid: nextAmount,
+                itemsSum: amountChanged ? nextAmount : itemsSum,
+                mode: row.ppnMode,
+              })
+            : { goods: nextAmount, vat: 0 };
+        const noteSuffix = dto.note?.trim() ? ` — ${dto.note.trim()}` : "";
+
+        if (row.projectId && isProjectConsumable) {
+          await this.postingService.repost(
+            {
+              sourceType: "PurchaseRequest",
+              sourceId: row.id,
+              event: "paid",
+              source: "RETAIL_PURCHASE",
+              date: journalDate,
+              memo: `Pembelian Bahan/Material Proyek #${row.number}${noteSuffix}`,
+              refNo: row.number,
+              projectId: row.projectId,
+              createdById: user.id,
+              lines: [
+                {
+                  accountCode: mappings.COGS_PROJECT || "5101",
+                  debit: split.goods,
+                  credit: 0,
+                  memo: `HPP Material Proyek #${row.number}`,
+                  projectId: row.projectId,
+                },
+                ...(split.vat > 0
+                  ? [
+                      {
+                        accountCode: mappings.VAT_IN || "1600",
+                        debit: split.vat,
+                        credit: 0,
+                        memo: `PPN Masukan Pembelian #${row.number}`,
+                        projectId: row.projectId,
+                      },
+                    ]
+                  : []),
+                {
+                  accountCode: payAccount,
+                  debit: 0,
+                  credit: nextAmount,
+                  memo: `Kas Keluar Ritel #${row.number}`,
+                  projectId: row.projectId,
+                },
+              ],
+            },
+            tx,
+          );
+        } else {
+          await this.postingService.repost(
+            {
+              sourceType: "PurchaseRequest",
+              sourceId: row.id,
+              event: "paid",
+              source: "RETAIL_PURCHASE",
+              date: journalDate,
+              memo: `Pembayaran Pembelian Toko Online #${row.number}${noteSuffix}`,
+              refNo: row.number,
+              projectId: row.projectId,
+              createdById: user.id,
+              lines: [
+                {
+                  accountCode: mappings.GRNI || "2108",
+                  debit: split.goods,
+                  credit: 0,
+                  memo: `Kliring GRNI Pembelian #${row.number}`,
+                  projectId: row.projectId,
+                },
+                ...(split.vat > 0
+                  ? [
+                      {
+                        accountCode: mappings.VAT_IN || "1600",
+                        debit: split.vat,
+                        credit: 0,
+                        memo: `PPN Masukan Pembelian #${row.number}`,
+                        projectId: row.projectId,
+                      },
+                    ]
+                  : []),
+                {
+                  accountCode: payAccount,
+                  debit: 0,
+                  credit: nextAmount,
+                  memo: `Kas Keluar Pembelian #${row.number}`,
+                  projectId: row.projectId,
+                },
+              ],
+            },
+            tx,
+          );
+        }
+      }
+    });
+
+    await this.audit
+      .log({
+        actor: user,
+        action: "EDIT_PEMBAYARAN_REQUEST_BARANG",
+        entityType: "purchase-request",
+        entityId: id,
+        detail: `${row.number} — akun: ${nextAccountCode ?? "-"}, nominal: Rp${nextAmount}${needRepost ? " (jurnal diposting ulang)" : ""}`,
+      })
+      .catch(() => {});
+    this.notifications.dataChange("purchase-requests", "update", id);
+    return this.get(id, user);
   }
 }

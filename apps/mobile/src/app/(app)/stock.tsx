@@ -3,6 +3,7 @@ import { View, Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import {
   ArrowLeftRight,
+  FileDown,
   Plus,
   RefreshCw,
   Search,
@@ -31,6 +32,7 @@ import { StockDetailDialog } from "@/modules/stock/components/stock-detail-dialo
 import { StockTransferDialog } from "@/modules/stock/components/stock-transfer-dialog";
 import { StockReplacementDialog } from "@/modules/stock/components/stock-replacement-dialog";
 import { StockAddItemDialog } from "@/modules/stock/components/stock-add-item-dialog";
+import { StockExportPdfDialog } from "@/modules/stock/components/stock-export-pdf-dialog";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
 import type { DocumentGeneratePayload } from "@/services/api";
 
@@ -78,6 +80,7 @@ export default function StockScreen() {
   const [replacementDefaultSn, setReplacementDefaultSn] = React.useState("");
   const [batchSnOpen, setBatchSnOpen] = React.useState(false);
   const [batchSnDefaultProductId, setBatchSnDefaultProductId] = React.useState<string>("");
+  const [exportPdfOpen, setExportPdfOpen] = React.useState(false);
   const [selectedDetail, setSelectedDetail] = React.useState<DetailTarget | null>(null);
 
   const activeWarehouse = selectedWarehouse || String(warehouses[0]?.nama ?? "");
@@ -188,6 +191,15 @@ export default function StockScreen() {
         subtitle="Manajemen daftar barang (Ber-SN & Non-SN), katalog jasa, stok multi-gudang, dan stok opname"
         action={
           <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 px-2.5 sm:h-9 sm:px-3"
+              onPress={() => setExportPdfOpen(true)}
+            >
+              <FileDown size={14} color={colors.danger} />
+              <Text className="text-xs">{isMobile ? "Export" : "Export Laporan"}</Text>
+            </Button>
             {canManageCatalog ? (
               <Button
                 variant="outline"
@@ -425,6 +437,21 @@ export default function StockScreen() {
         onClose={() => setBatchSnOpen(false)}
         defaultProductId={batchSnDefaultProductId}
         allowNonSerial
+      />
+
+      <StockExportPdfDialog
+        open={exportPdfOpen}
+        onOpenChange={setExportPdfOpen}
+        warehouses={warehouses}
+        categories={data.productCategories || []}
+        canSeeValuation={hasUserPermission(user, "products", "P")}
+        defaultWarehouseId={activeTab === "Per Gudang" && selectedWarehouseRow?.id ? String(selectedWarehouseRow.id) : ""}
+        defaultSearch={searchQuery}
+        defaultPrinterName={user?.name || ""}
+        defaultCity={companyProfile?.city || "Bekasi"}
+        defaultApproverName={companyProfile?.signatoryName || ""}
+        defaultApproverTitle={companyProfile?.signatoryTitle || "Direktur"}
+        toast={toast}
       />
     </View>
   );
