@@ -893,7 +893,6 @@ model Warehouse {
   lpFeedMovements     LpFeedMovement[]
   lpOvkBalances       LpOvkBalance[]
   lpDeliveryNotes     LpDeliveryNote[]
-  deliveryNotes     DeliveryNote[]
   deliveryNoteItems DeliveryNoteItem[]
 
   @@index([name])
