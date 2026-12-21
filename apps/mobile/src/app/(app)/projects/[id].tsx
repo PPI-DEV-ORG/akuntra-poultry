@@ -68,14 +68,16 @@ export default function ProjectDetailScreen() {
   const hasSupplyChain = isPackageEnabled("supply_chain");
   const hasFinance = isPackageEnabled("finance");
   const hasCrm = isPackageEnabled("crm");
+  const canViewFinancials = can("projects", "P");
+  const canViewCostsTab = hasFinance && (canViewFinancials || can("projects", "U"));
   const visibleTabs = React.useMemo(
     () =>
       TABS.filter((t) => {
         if (t === "Barang" && !hasSupplyChain) return false;
-        if (t === "Biaya" && !hasFinance) return false;
+        if (t === "Biaya" && !canViewCostsTab) return false;
         return true;
       }),
-    [hasSupplyChain, hasFinance],
+    [hasSupplyChain, canViewCostsTab],
   );
 
   const [activeTab, setActiveTab] = React.useState<TabKey>("Ringkasan");
@@ -211,8 +213,6 @@ export default function ProjectDetailScreen() {
   const projectExpenses = useProjectExpenses(project?.id, project?.nama);
 
   // Laba-rugi, harga jual & nilai kontrak: Finance / pimpinan (hak P di Proyek) — PM cukup melihat biaya proyek
-  const canViewFinancials = can("projects", "P");
-
   if (!project) {
     return (
       <EmptyState
@@ -449,7 +449,7 @@ export default function ProjectDetailScreen() {
           { tab: "Barang" as TabKey, icon: Truck, label: "Pengiriman", value: `${deliveryNotes.length} surat jalan`, sub: "ke lokasi proyek" },
         ]
       : []),
-    ...(hasFinance
+    ...(canViewCostsTab
       ? [{ tab: "Biaya" as TabKey, icon: Wallet, label: "Biaya", value: rupiah(expenseCost), sub: `${projectExpenses.length} pengeluaran` }]
       : []),
   ];

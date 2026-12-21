@@ -3,6 +3,7 @@ import { ClientPoService } from "./client-po.service.js";
 import { ClientPoDirectSettlementDto, ClientPoDto, FinanceListQuery } from "./dto.js";
 import { Require } from "../common/decorators/require-permission.decorator.js";
 import { CurrentUser, type RequestUser } from "../common/decorators/current-user.decorator.js";
+import { stripPricesForModule } from "../common/utils/price-privacy.js";
 
 @Controller("client-po")
 export class ClientPoController {
@@ -10,8 +11,8 @@ export class ClientPoController {
 
   @Get()
   @Require("poClient", "L")
-  list(@Query() q: FinanceListQuery) {
-    return this.service.list(q);
+  async list(@Query() q: FinanceListQuery, @CurrentUser() user: RequestUser) {
+    return stripPricesForModule(await this.service.list(q), user?.role, "po-client");
   }
 
   @Get("suggest-number")
@@ -22,8 +23,8 @@ export class ClientPoController {
 
   @Get(":id")
   @Require("poClient", "L")
-  get(@Param("id", ParseIntPipe) id: number) {
-    return this.service.get(id);
+  async get(@Param("id", ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    return stripPricesForModule(await this.service.get(id), user?.role, "po-client");
   }
 
   @Post()

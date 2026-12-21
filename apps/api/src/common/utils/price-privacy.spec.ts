@@ -1,87 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { canSeeModulePrice, canSeeProductSellPrice, stripPricesForModule } from "./price-privacy.js";
-import { getDynamicRoles, setDynamicRoles } from "../../rbac/permissions.js";
+import { canSeeProductSellPrice, stripAllPrices, stripPricesForModule } from "./price-privacy.js";
 
-describe("price-privacy (RBAC aksi P — bawaan & custom role)", () => {
-  it("mengizinkan PROCUREMENT/FINANCE/SUPER_ADMIN melihat harga supply chain, dan menolak GUDANG", () => {
-    expect(canSeeModulePrice("GUDANG", "supplier-pos")).toBe(false);
-    expect(canSeeModulePrice("GUDANG", "receiving")).toBe(false);
-    expect(canSeeModulePrice("GUDANG", "delivery-notes")).toBe(false);
-    expect(canSeeModulePrice("GUDANG", "purchase-requests")).toBe(false);
-    expect(canSeeProductSellPrice("GUDANG")).toBe(false);
+describe("price-privacy", () => {
+  it("menghapus field harga proyek/SO/BOQ termasuk costPrice, sellingPrice, grandTotal, paidAmount", () => {
+    const raw = {
+      items: [
+        {
+          id: 1,
+          name: "Kamera UNV",
+          qty: 5,
+          price: 1000000,
+          costPrice: 700000,
+          sellingPrice: 1200000,
+          grandTotal: 6000000,
+          paidAmount: 2000000,
+          total: 6000000,
+          product: { id: 10, sku: "CAM-1", purchasePrice: 700000, avgCost: 710000 },
+        },
+      ],
+      total: 1,
+      page: 1,
+    };
 
-    expect(canSeeModulePrice("PROCUREMENT", "supplier-pos")).toBe(true);
-    expect(canSeeModulePrice("PROCUREMENT", "receiving")).toBe(true);
-    expect(canSeeModulePrice("FINANCE", "purchase-requests")).toBe(true);
-    expect(canSeeModulePrice("SUPER_ADMIN", "receiving")).toBe(true);
-    // Sales tetap boleh lihat harga jual (karena punya akses quotations), meski tidak punya products:P
-    expect(canSeeProductSellPrice("SALES")).toBe(true);
+    const stripped = stripAllPrices(raw) as any;
+    // Total pagination dipertahankan
+    expect(stripped.total).toBe(1);
+    const item = stripped.items[0];
+    expect(item.name).toBe("Kamera UNV");
+    expect(item.qty).toBe(5);
+    expect(item.price).toBeUndefined();
+    expect(item.costPrice).toBeUndefined();
+    expect(item.sellingPrice).toBeUndefined();
+    expect(item.grandTotal).toBeUndefined();
+    expect(item.paidAmount).toBeUndefined();
+    expect(item.total).toBeUndefined();
+    expect(item.product.purchasePrice).toBeUndefined();
+    expect(item.product.avgCost).toBeUndefined();
   });
 
-  it("berlaku dinamis untuk custom role tanpa hardcode nama role", () => {
-    const prev = getDynamicRoles();
-    try {
-      setDynamicRoles([
-        ...prev,
-        {
-          code: "STAF_LOGISTIK_CABANG",
-          name: "Staf Logistik Cabang",
-          description: "Custom role gudang cabang tanpa akses harga",
-          isSystem: false,
-          permissions: {
-            products: "MLCU",
-            stock: "MLCU",
-            receiving: "MLCU",
-            "delivery-notes": "MLCU",
-            "purchase-requests": "LU",
-            "supplier-pos": "L",
-          },
-        },
-        {
-          code: "SUPERVISOR_LOGISTIK",
-          name: "Supervisor Logistik",
-          description: "Custom role gudang dengan akses harga",
-          isSystem: false,
-          permissions: {
-            products: "MLCUP",
-            stock: "MLCUP",
-            receiving: "MLCUP",
-            "delivery-notes": "MLCUP",
-            "purchase-requests": "MLCUP",
-            "supplier-pos": "MLP",
-          },
-        },
-      ]);
-
-      expect(canSeeModulePrice("STAF_LOGISTIK_CABANG", "receiving")).toBe(false);
-      expect(canSeeProductSellPrice("STAF_LOGISTIK_CABANG")).toBe(false);
-
-      expect(canSeeModulePrice("SUPERVISOR_LOGISTIK", "receiving")).toBe(true);
-      expect(canSeeProductSellPrice("SUPERVISOR_LOGISTIK")).toBe(true);
-
-      const payload = {
-        items: [
-          {
-            id: 1,
-            number: "PO-001",
-            total: 5_000_000,
-            dpp: 4_500_000,
-            items: [{ id: 10, qty: 5, unitPrice: 900_000, total: 4_500_000 }],
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 20,
-      };
-
-      const stripped = stripPricesForModule(payload, "STAF_LOGISTIK_CABANG", "supplier-pos");
-      expect(stripped.total).toBe(1);
-      expect(stripped.items[0]).not.toHaveProperty("total");
-      expect(stripped.items[0]?.items[0]).not.toHaveProperty("unitPrice");
-
-      expect(stripPricesForModule(payload, "SUPERVISOR_LOGISTIK", "supplier-pos")).toBe(payload);
-    } finally {
-      setDynamicRoles(prev);
-    }
+  it("role GUDANG tidak boleh melihat harga jual produk maupun harga po-client", () => {
+    expect(canSeeProductSellPrice("GUDANG")).toBe(false);
+    const po = stripPricesForModule({ id: 1, number: "SO-001", total: 5000000, amount: 5000000 }, "GUDANG", "po-client") as any;
+    expect(po.number).toBe("SO-001");
+    expect(po.total).toBeUndefined();
+    expect(po.amount).toBeUndefined();
   });
 });

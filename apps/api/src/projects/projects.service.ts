@@ -7,6 +7,7 @@ import { paginate, type PageQuery } from "../common/dto/page-query.js";
 import { orderBy, pageSkip } from "../common/utils/query.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 import { can } from "../rbac/permissions.js";
+import { stripAllPrices } from "../common/utils/price-privacy.js";
 import { ProjectCostService } from "./project-cost.js";
 
 /** Harga jual, nilai kontrak, faktur & laba-rugi project: Finance / pimpinan (hak P di Proyek), bukan PM / tim lapangan. */
@@ -317,10 +318,20 @@ export class ProjectsService {
       counts: { requirements: row.requirements.length, surveys: surveyCount, clientPos: clientPoCount, supplierPos: poCount, invoices: invoiceCount },
     };
     const money = canSeeProjectMoney(user);
+    const sanitizedRequirements = money
+      ? row.requirements
+      : row.requirements.map((r) => {
+          const clean = stripAllPrices(r);
+          if (typeof clean.serials === "string") {
+            clean.serials = clean.serials.replace(/\[SELL:[^\]]*\]/gi, "").trim() || null;
+          }
+          return clean;
+        });
     return {
       ...row,
-      // Tanpa hak lihat harga: nilai penawaran & nominal faktur tidak dikirim (status tetap terlihat)
+      // Tanpa hak lihat harga: nilai penawaran, nominal faktur, & harga kebutuhan proyek tidak dikirim
       quotation: row.quotation && !money ? { ...row.quotation, grandTotal: null } : row.quotation,
+      requirements: sanitizedRequirements,
       invoices: money ? row.invoices : row.invoices.map((i) => ({ id: i.id, number: i.number, status: i.status, dueDate: i.dueDate })),
       paymentStatus: synced.paymentStatus,
       prdFile,
@@ -989,6 +1000,16 @@ export class ProjectsService {
     }
 
     const combined = [...withAvailability, ...consumableItems];
+    if (!canSeeProjectMoney(user)) {
+      const redacted = combined.map((item) => {
+        const clean = stripAllPrices(item);
+        if (typeof clean.serials === "string") {
+          clean.serials = clean.serials.replace(/\[SELL:[^\]]*\]/gi, "").trim() || null;
+        }
+        return clean;
+      });
+      return { items: redacted, total: redacted.length };
+    }
     return { items: combined, total: combined.length };
   }
 

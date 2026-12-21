@@ -1,11 +1,11 @@
 import * as React from "react";
 import { View } from "react-native";
 import { useRouter } from "expo-router";
-import { AlertTriangle, Check, Plus, RefreshCw } from "lucide-react-native";
+import { AlertTriangle, Check, MapPin, Plus, RefreshCw } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
-import { PageHeader, Panel, Chip, FormField, EmptyState } from "@/components/akuntra/basics";
+import { PageHeader, Panel, FormField, EmptyState } from "@/components/akuntra/basics";
 import { StatusBadge } from "@/components/akuntra/status-badge";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormDialog, SearchableSelect } from "@/components/akuntra/dialogs";
@@ -15,10 +15,12 @@ import { useApp } from "@/store/app-store";
 import { api } from "@/services/api";
 import { MODULES, hasUserPermission, type Row } from "@/constants/modules";
 import { colors } from "@/tokens";
+import { useBreakpoint } from "@/hooks/use-breakpoint";
 
 export default function StockOpnameScreen() {
   const router = useRouter();
   const { data, user, toast, reload, refreshModule } = useApp();
+  const { isMobile } = useBreakpoint();
 
   const isAllowed = hasUserPermission(user, "opname", "M");
 
@@ -109,6 +111,44 @@ export default function StockOpnameScreen() {
   const [busy, setBusy] = React.useState(false);
 
   const selectedWarehouse = warehouses.find((w) => String(w.id) === String(selectedWarehouseId));
+
+  const warehouseSelectEntries = React.useMemo(() => {
+    return warehouses.map((w) => {
+      const wid = String(w.id);
+      const rows = stockSummary.filter((s: any) => String(s.warehouseId) === wid && Number(s.saldo ?? 0) > 0);
+      const totalUnits = rows.reduce((acc: number, s: any) => acc + Number(s.saldo ?? 0), 0);
+      const nama = String(w.nama ?? w.name ?? `Gudang #${wid}`);
+      const label = `${nama}  ·  ${rows.length} SKU (${totalUnits.toLocaleString("id-ID")} stok)`;
+      return { id: wid, nama, label };
+    });
+  }, [warehouses, stockSummary]);
+
+  const selectedWarehouseOptionLabel =
+    warehouseSelectEntries.find((e) => e.id === String(selectedWarehouseId))?.label ??
+    (selectedWarehouse ? String(selectedWarehouse.nama) : "");
+
+  function handleSelectWarehouseByLabel(label: string) {
+    const found = warehouseSelectEntries.find((e) => e.label === label || e.nama === label);
+    if (!found) return;
+    if (found.id !== String(selectedWarehouseId)) {
+      setSelectedWarehouseId(found.id);
+      setCounts({});
+    }
+  }
+
+  function otherWarehousesOf(productId: string): { name: string; qty: number }[] {
+    const out: { name: string; qty: number }[] = [];
+    for (const s of stockSummary) {
+      if (String(s.productId) !== productId) continue;
+      const wid = String(s.warehouseId);
+      if (wid === String(selectedWarehouseId)) continue;
+      const qty = Number(s.saldo ?? 0);
+      if (qty <= 0) continue;
+      const wh = warehouses.find((w) => String(w.id) === wid);
+      out.push({ name: String(wh?.nama ?? s.warehouseName ?? `Gudang #${wid}`), qty });
+    }
+    return out;
+  }
 
   const availableCategories = React.useMemo(() => {
     return ["Semua", ...Array.from(new Set(products.map((p) => p.kategori).filter(Boolean)))];
@@ -216,26 +256,45 @@ export default function StockOpnameScreen() {
         title="Stok Opname"
         subtitle="Perhitungan fisik stok gudang, laporan barang rusak, pergantian unit SN, dan pengajuan penyesuaian selisih"
         action={
-          <View className="w-full min-w-0 flex-row flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onPress={() => setReportDamageOpen(true)}>
+          <>
+            <Button size="sm" variant="outline" className="h-8 px-2.5 sm:h-9 sm:px-3" onPress={() => setReportDamageOpen(true)}>
               <Plus size={14} color={colors.text} />
-              <Text className="text-xs">Lapor Barang Rusak / Retur</Text>
+              <Text className="text-xs">{isMobile ? "Lapor Rusak" : "Lapor Barang Rusak / Retur"}</Text>
             </Button>
-            <Button size="sm" variant="outline" onPress={() => setReplacementOpen(true)}>
+            <Button size="sm" variant="outline" className="h-8 px-2.5 sm:h-9 sm:px-3" onPress={() => setReplacementOpen(true)}>
               <RefreshCw size={14} color={colors.text} />
-              <Text className="text-xs">Pergantian Unit (SN Lama → Baru)</Text>
+              <Text className="text-xs">{isMobile ? "Ganti Unit SN" : "Pergantian Unit (SN Lama → Baru)"}</Text>
             </Button>
-            {warehouses.map((w) => (
-              <Chip
-                key={w.id}
-                label={String(w.nama)}
-                active={String(selectedWarehouseId) === String(w.id)}
-                onPress={() => setSelectedWarehouseId(String(w.id))}
-              />
-            ))}
-          </View>
+          </>
         }
       />
+
+      {/* Pemilih Gudang Aktif — lebar penuh di atas kartu ringkasan */}
+      <View className="bg-primary/5 border-primary/30 w-full rounded-2xl border p-3.5 sm:p-4 shadow-sm">
+        <View className="flex-col md:flex-row md:items-center gap-3 w-full">
+          <View className="flex-row items-center gap-2.5 md:w-64 shrink-0">
+            <View className="bg-primary/15 h-9 w-9 items-center justify-center rounded-xl shrink-0">
+              <MapPin size={18} color={colors.primary} />
+            </View>
+            <View className="flex-1 min-w-0">
+              <Text className="text-primary text-xs font-bold uppercase tracking-wide">
+                Lokasi Gudang Opname
+              </Text>
+              <Text className="text-muted-foreground text-[11px]">
+                Pastikan gudang sesuai sebelum input fisik
+              </Text>
+            </View>
+          </View>
+          <View className="flex-1 w-full min-w-0">
+            <SearchableSelect
+              value={selectedWarehouseOptionLabel}
+              onChange={handleSelectWarehouseByLabel}
+              options={warehouseSelectEntries.map((e) => e.label)}
+              placeholder="Pilih lokasi gudang yang akan di-opname..."
+            />
+          </View>
+        </View>
+      </View>
 
       <View className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <View className="bg-card border-border/80 rounded-2xl border p-4 shadow-sm">
@@ -329,6 +388,7 @@ export default function StockOpnameScreen() {
               {filteredProducts.map((p) => {
                 const pid = String(p.id);
                 const systemQty = systemQtyOf(pid);
+                const otherWhs = otherWarehousesOf(pid);
                 const physQtyStr = counts[pid] ?? String(systemQty);
                 const physQty = Number(physQtyStr) || 0;
                 const diff = physQty - systemQty;
@@ -352,8 +412,22 @@ export default function StockOpnameScreen() {
                         ) : null}
                       </View>
                       <Text className="text-muted-foreground text-xs mt-0.5" numberOfLines={1}>
-                        SKU: {String(p.sku)} · Kategori: {String(p.kategori ?? "-")} · {p.berSN ? "Serial Number" : "Curah"} · Sistem: {systemQty} {satuan}
+                        SKU: {String(p.sku)} · {String(p.kategori ?? "-")} · {p.berSN ? "Ber-SN" : "Non-SN"}
                       </Text>
+                      <View className="flex-row flex-wrap items-center gap-1.5 mt-1">
+                        <View className="bg-panel border-border/70 rounded-md border px-2 py-0.5">
+                          <Text className="text-[11px] font-semibold text-foreground">
+                            Saldo Sistem: {systemQty} {satuan}
+                          </Text>
+                        </View>
+                        {otherWhs.length > 0 ? (
+                          <View className="bg-amber-500/10 border-amber-500/30 rounded-md border px-2 py-0.5">
+                            <Text className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              Gudang lain: {otherWhs.map((o) => `${o.name} (${o.qty})`).join(", ")}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
 
                     <View className="flex-row items-center justify-between sm:justify-end gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-border/30">
@@ -392,19 +466,17 @@ export default function StockOpnameScreen() {
           <Panel
             title="Laporan Barang Rusak & Pergantian Unit (SN)"
             subtitle="Temuan barang rusak, retur, dan riwayat pergantian SN (SN lama → SN baru)"
-            right={
-              <View className="flex-row gap-1.5">
-                <Button size="sm" variant="outline" onPress={() => setReportDamageOpen(true)}>
-                  <Plus size={13} color={colors.text} />
-                  <Text className="text-xs">+ Lapor Rusak</Text>
-                </Button>
-                <Button size="sm" onPress={() => setReplacementOpen(true)}>
-                  <RefreshCw size={13} color={colors.background} />
-                  <Text className="text-xs text-primary-foreground">Ganti Unit SN</Text>
-                </Button>
-              </View>
-            }
           >
+            <View className="flex-row flex-wrap gap-2 mb-3">
+              <Button size="sm" variant="outline" className="flex-1 min-w-[120px]" onPress={() => setReportDamageOpen(true)}>
+                <Plus size={13} color={colors.text} />
+                <Text className="text-xs">Lapor Rusak</Text>
+              </Button>
+              <Button size="sm" className="flex-1 min-w-[120px]" onPress={() => setReplacementOpen(true)}>
+                <RefreshCw size={13} color={colors.background} />
+                <Text className="text-xs text-primary-foreground">Ganti Unit SN</Text>
+              </Button>
+            </View>
             {damageReports.length === 0 ? (
               <Text className="text-muted-foreground text-xs py-2">
                 Belum ada laporan barang rusak atau retur yang tercatat.
