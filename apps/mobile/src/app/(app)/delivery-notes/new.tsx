@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Text } from "@/components/ui/text";
 import { PageHeader, Panel, FormField } from "@/components/akuntra/basics";
-import { DatePicker } from "@/components/akuntra/dialogs";
+import { DatePicker, SearchableSelect } from "@/components/akuntra/dialogs";
 import { PoClientSelect, InvoiceSelect, ProjectSelect } from "@/components/akuntra/document-select";
 import { StatusBadge } from "@/components/akuntra/status-badge";
 import { SerialItemPickerModal } from "@/components/akuntra/serial-item-picker";
@@ -192,6 +192,8 @@ export default function NewDeliveryNoteScreen() {
             harga: p,
             price: p,
             productId: it.productId ? Number(it.productId) : it.product?.id ? Number(it.product.id) : undefined,
+            warehouseId: it.warehouseId ? Number(it.warehouseId) : it.warehouse?.id ? Number(it.warehouse.id) : undefined,
+            warehouseName: it.warehouseName || it.warehouse?.name || undefined,
             serialNumbers: sns,
           };
         });
@@ -242,6 +244,8 @@ export default function NewDeliveryNoteScreen() {
                 harga: p,
                 price: p,
                 productId: it.productId ? Number(it.productId) : it.product?.id ? Number(it.product.id) : undefined,
+                warehouseId: it.warehouseId ? Number(it.warehouseId) : it.warehouse?.id ? Number(it.warehouse.id) : undefined,
+                warehouseName: it.warehouseName || it.warehouse?.name || undefined,
                 serialNumbers: sns,
               };
             });
@@ -255,6 +259,8 @@ export default function NewDeliveryNoteScreen() {
   const [checklistRequirementsState, setChecklistRequirements] = React.useState<
     | {
         productId?: number;
+        warehouseId?: number;
+        warehouseName?: string;
         name: string;
         sku?: string;
         targetQty: number;
@@ -276,6 +282,8 @@ export default function NewDeliveryNoteScreen() {
     if (sourceItems.length > 0) {
       return sourceItems.map((it: any) => ({
         productId: it.productId ? Number(it.productId) : it.product?.id ? Number(it.product.id) : undefined,
+        warehouseId: it.warehouseId ? Number(it.warehouseId) : it.warehouse?.id ? Number(it.warehouse.id) : undefined,
+        warehouseName: it.warehouseName || it.warehouse?.name || undefined,
         name: it.customName || it.item || it.name || it.nama || it.product?.name || "Barang",
         sku: it.sku || it.product?.sku,
         targetQty: Number(it.qty || 1),
@@ -283,7 +291,7 @@ export default function NewDeliveryNoteScreen() {
       }));
     }
     return [];
-  }, [checklistRequirementsState, initialMatchSo, initialExistingDn]);
+  }, [checklistRequirementsState, initialMatchSo, initialMatchInvoice, initialExistingDn]);
   const [pickerFilterProductId, setPickerFilterProductId] = React.useState<number | undefined>(undefined);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [showAllItems, setShowAllItems] = React.useState(false);
@@ -302,7 +310,13 @@ export default function NewDeliveryNoteScreen() {
     if (!data.products || data.products.length === 0) {
       void refreshModule("products");
     }
-  }, [data.products, data.projects, data.serials, refreshModule]);
+    if (!data.warehouses || data.warehouses.length === 0) {
+      void refreshModule("warehouses");
+    }
+    if (!data.stockSummary || data.stockSummary.length === 0) {
+      void refreshModule("stock");
+    }
+  }, [data.products, data.projects, data.serials, data.warehouses, data.stockSummary, refreshModule]);
 
   const poClient = data["po-client"];
 
@@ -392,6 +406,8 @@ export default function NewDeliveryNoteScreen() {
       setHasGoods(true);
       const checklist = physicalMatchItems.map((it: any) => ({
         productId: it.productId ? Number(it.productId) : undefined,
+        warehouseId: it.warehouseId ? Number(it.warehouseId) : undefined,
+        warehouseName: it.warehouseName || undefined,
         name: it.item || it.name || "Barang",
         sku: it.sku,
         targetQty: Number(it.qty || 1),
@@ -505,6 +521,8 @@ export default function NewDeliveryNoteScreen() {
       setHasGoods(true);
       const checklist = physicalMatchItems.map((it: any) => ({
         productId: it.productId ? Number(it.productId) : undefined,
+        warehouseId: it.warehouseId ? Number(it.warehouseId) : undefined,
+        warehouseName: it.warehouseName || undefined,
         name: it.item || it.name || "Barang",
         sku: it.sku,
         targetQty: Number(it.qty || 1),
@@ -784,6 +802,7 @@ export default function NewDeliveryNoteScreen() {
         const sns = Array.isArray(it.serialNumbers) && it.serialNumbers.length > 0 ? it.serialNumbers : [];
         return {
           productId: it.productId ? Number(it.productId) : undefined,
+          warehouseId: it.warehouseId ? Number(it.warehouseId) : undefined,
           qty: Number(it.qty) || 1,
           serials: sns.length > 0 ? sns.join(", ") : undefined,
           note: it.item,
@@ -860,12 +879,15 @@ export default function NewDeliveryNoteScreen() {
             .flatMap((i) => (i.serials ? i.serials.split(",") : []))
             .map((s) => s.trim())
             .filter(Boolean);
-          await api("POST", `/delivery-notes/${editId}/goods`, {
-            items: itemsList,
-            serials: allSerials,
-          }).catch((err) => {
-            console.warn("prepareGoods error:", err);
-          });
+          try {
+            await api("POST", `/delivery-notes/${editId}/goods`, {
+              items: itemsList,
+              serials: allSerials,
+            });
+          } catch (err: any) {
+            toast(err?.message || "Gagal memotong stok gudang saat mengirim surat jalan", "danger");
+            return;
+          }
           await patchRow("delivery-notes", editId, { status: "Dikirim" }).catch(() => {});
           toast("Surat jalan diperbarui & barang berhasil dikirim (stok berkurang)!");
         } else {
@@ -1380,6 +1402,79 @@ export default function NewDeliveryNoteScreen() {
                         </View>
                       </View>
 
+                      {!isSerial && it.productId && (data.warehouses ?? []).length > 0 ? (() => {
+                        const whList = (data.warehouses ?? []).map((w: any) => {
+                          const sRow = (data.stockSummary ?? []).find(
+                            (s: any) =>
+                              String(s.productId) === String(it.productId) &&
+                              String(s.warehouseId) === String(w.id),
+                          );
+                          return {
+                            id: Number(w.id),
+                            name: String(w.nama || w.name || `Gudang #${w.id}`),
+                            qty: Number(sRow?.saldo ?? sRow?.qty ?? 0),
+                          };
+                        });
+                        const curWh = it.warehouseId
+                          ? whList.find((w) => w.id === Number(it.warehouseId)) ?? null
+                          : null;
+                        const unitLbl = it.satuan || prod?.satuan || "unit";
+                        const insufficient = Boolean(curWh && Number(it.qty || 1) > curWh.qty);
+                        return (
+                          <View className="mt-1 pt-2 border-t border-border/40 gap-1.5">
+                            <Text className="text-[11px] font-medium text-muted-foreground">
+                              Gudang Asal (Barang Non-SN):
+                            </Text>
+                            {isStockLocked ? (
+                              <Text className="text-xs font-semibold text-foreground">
+                                {curWh?.name || it.warehouseName || "Otomatis"}
+                              </Text>
+                            ) : (
+                              <SearchableSelect
+                                value={
+                                  curWh
+                                    ? `${curWh.name} (${curWh.qty} ${unitLbl})`
+                                    : "Otomatis (Gudang Cukup)"
+                                }
+                                options={[
+                                  "Otomatis (Gudang Cukup)",
+                                  ...whList.map((w) => `${w.name} (${w.qty} ${unitLbl})`),
+                                ]}
+                                onChange={(val) => {
+                                  if (val === "Otomatis (Gudang Cukup)") {
+                                    setItems((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx
+                                          ? { ...item, warehouseId: undefined, warehouseName: undefined }
+                                          : item,
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  const matched = whList.find(
+                                    (w) => `${w.name} (${w.qty} ${unitLbl})` === val,
+                                  );
+                                  if (matched) {
+                                    setItems((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx
+                                          ? { ...item, warehouseId: matched.id, warehouseName: matched.name }
+                                          : item,
+                                      ),
+                                    );
+                                  }
+                                }}
+                              />
+                            )}
+                            {insufficient && curWh ? (
+                              <Text className="text-[11px] font-medium text-danger">
+                                Stok {curWh.name} hanya {curWh.qty} {unitLbl} (butuh {it.qty} {unitLbl}). Pilih gudang lain atau transfer stok terlebih dahulu.
+                              </Text>
+                            ) : null}
+                          </View>
+                        );
+                      })() : null}
+
                       {isSerial && !isStockLocked && (
                         <View className="mt-1 pt-2 border-t border-border/40 gap-1.5">
                           <View className="flex-row items-center justify-between">
@@ -1466,7 +1561,14 @@ export default function NewDeliveryNoteScreen() {
               duplicates.push(snList.join(", "));
             } else {
               snList.forEach((s) => existingSnSet.add(s));
-              valid.push(it);
+              const reqMatch = !it.warehouseId && it.productId
+                ? checklistRequirements.find((r) => r.productId === Number(it.productId) && r.warehouseId)
+                : undefined;
+              valid.push(
+                reqMatch
+                  ? { ...it, warehouseId: reqMatch.warehouseId, warehouseName: reqMatch.warehouseName }
+                  : it,
+              );
             }
           });
           if (duplicates.length > 0) {

@@ -5,6 +5,7 @@ import { OpnameService } from "./opname.service.js";
 import { ReservationsService } from "./reservations.service.js";
 import { DamagesService } from "./damages.service.js";
 import {
+  AddNonSerialStockDto,
   CheckSerialDuplicatesDto,
   CreateSerialBatchDto,
   DamageCreateDto,
@@ -60,6 +61,12 @@ export class MovementsController {
   @Require("stock", "C")
   transferBatch(@Body() dto: TransferBatchDto, @CurrentUser() user: RequestUser) {
     return this.service.transferBatch(dto, user);
+  }
+
+  @Post("stock-in")
+  @Require("stock", "C")
+  addNonSerialStock(@Body() dto: AddNonSerialStockDto, @CurrentUser() user: RequestUser) {
+    return this.service.addNonSerialStock(dto, user);
   }
 
   @Get("pending-valuation")

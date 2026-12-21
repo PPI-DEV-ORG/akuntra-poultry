@@ -95,25 +95,41 @@ export function ProductSelect({
     return Array.from(set);
   }, [products]);
 
-  // Stock calculation helper
+  // Stock calculation helper — selaras dengan halaman Gudang (stock.tsx):
+  // utamakan stockSummary (agregasi DB lintas gudang, tidak terpotong limit pagination serials).
   const getProductAvailableStock = React.useCallback(
     (p: Row): number => {
+      const sum = stockSummary
+        .filter((s: any) => String(s.productId) === String(p.id))
+        .reduce((acc: number, cur: any) => acc + Number(cur.saldo ?? cur.qty ?? cur.stok ?? 0), 0);
+      if (sum > 0) return sum;
       if (p.berSN || (p as any).hasSerial) {
         return serials.filter(
           (s: any) =>
             (String(s.productId) === String(p.id) ||
               (p.nama && s.produk === p.nama) ||
               (p.name && s.produk === p.name)) &&
-            (s.rawStatus === "DI_GUDANG" || s.status === "Di gudang")
+            (s.rawStatus === "DI_GUDANG" || s.status === "Di gudang" || s.status === "Tersedia")
         ).length;
       }
-      const sum = stockSummary
-        .filter((s: any) => String(s.productId) === String(p.id))
-        .reduce((acc: number, cur: any) => acc + Number(cur.saldo ?? cur.qty ?? cur.stok ?? 0), 0);
-      if (sum > 0) return sum;
       return Number(p.stok ?? p.stock ?? (p as any).tersedia ?? 0);
     },
     [serials, stockSummary]
+  );
+
+  const getProductWarehouseBreakdown = React.useCallback(
+    (p: Row): string => {
+      const parts = stockSummary
+        .filter((s: any) => String(s.productId) === String(p.id) && Number(s.saldo ?? s.qty ?? 0) > 0)
+        .map((s: any) => {
+          const label = String(s.warehouseName || `Gudang #${s.warehouseId}`)
+            .replace(/^Gudang\s+/i, "")
+            .trim();
+          return `${label}: ${Number(s.saldo ?? s.qty ?? 0)}`;
+        });
+      return parts.join(" · ");
+    },
+    [stockSummary]
   );
 
   // Selected product object
@@ -323,23 +339,30 @@ export function ProductSelect({
 
                       {/* Stok Gudang Badge (hanya tampil jika paket supply_chain aktif) */}
                       {hasSupplyChain ? (
-                        <View
-                          className={cn(
-                            "px-2 py-0.5 rounded-full border flex-row items-center gap-1 shrink-0",
-                            stock > 0
-                              ? "bg-emerald-500/10 border-emerald-500/30"
-                              : "bg-danger/10 border-danger/30"
-                          )}
-                        >
-                          <Warehouse size={10} color={stock > 0 ? colors.success : colors.danger} />
-                          <Text
+                        <View className="items-end shrink-0 gap-0.5 max-w-[140px]">
+                          <View
                             className={cn(
-                              "text-[10px] font-bold",
-                              stock > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-danger"
+                              "px-2 py-0.5 rounded-full border flex-row items-center gap-1",
+                              stock > 0
+                                ? "bg-emerald-500/10 border-emerald-500/30"
+                                : "bg-danger/10 border-danger/30"
                             )}
                           >
-                            {stock} {unit}
-                          </Text>
+                            <Warehouse size={10} color={stock > 0 ? colors.success : colors.danger} />
+                            <Text
+                              className={cn(
+                                "text-[10px] font-bold",
+                                stock > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-danger"
+                              )}
+                            >
+                              {stock} {unit}
+                            </Text>
+                          </View>
+                          {getProductWarehouseBreakdown(p) ? (
+                            <Text className="text-[9px] text-muted-foreground text-right" numberOfLines={2}>
+                              {getProductWarehouseBreakdown(p)}
+                            </Text>
+                          ) : null}
                         </View>
                       ) : null}
                     </View>
@@ -407,7 +430,7 @@ export function ProductSelect({
                     <Text className="text-[11px] font-bold text-muted-foreground flex-1 min-w-[220px]">Nama Produk & SKU</Text>
                     <Text className="text-[11px] font-bold text-muted-foreground w-40 px-2">Kategori / Tipe</Text>
                     {hasSupplyChain ? (
-                      <Text className="text-[11px] font-bold text-muted-foreground w-28 text-center px-1">Stok Gudang</Text>
+                      <Text className="text-[11px] font-bold text-muted-foreground w-40 text-center px-1">Stok Gudang</Text>
                     ) : null}
                     {canSeeSellPrice ? (
                       <Text className="text-[11px] font-bold text-muted-foreground w-36 text-right px-2">Harga Jual (Rp)</Text>
@@ -468,7 +491,7 @@ export function ProductSelect({
 
                           {/* Kolom 3: Stok Gudang (hanya jika paket supply_chain aktif) */}
                           {hasSupplyChain ? (
-                            <View className="w-28 items-center px-1">
+                            <View className="w-40 items-center px-1 gap-0.5">
                               <View
                                 className={cn(
                                   "px-2.5 py-0.5 rounded-full border flex-row items-center gap-1",
@@ -487,6 +510,11 @@ export function ProductSelect({
                                   {stock} {unit}
                                 </Text>
                               </View>
+                              {getProductWarehouseBreakdown(p) ? (
+                                <Text className="text-[9px] text-muted-foreground text-center" numberOfLines={2}>
+                                  {getProductWarehouseBreakdown(p)}
+                                </Text>
+                              ) : null}
                             </View>
                           ) : null}
 
