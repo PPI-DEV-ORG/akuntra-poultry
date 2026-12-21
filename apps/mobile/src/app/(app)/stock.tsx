@@ -211,7 +211,7 @@ export default function StockScreen() {
                   }}
                 >
                   <Plus size={14} color={colors.text} />
-                  <Text className="text-xs">{isMobile ? "Tambah SN" : "Tambah Barang per SN"}</Text>
+                  <Text className="text-xs">{isMobile ? "Tambah Stok" : "Tambah Stok Barang"}</Text>
                 </Button>
                 <Button
                   variant="outline"
@@ -423,6 +423,7 @@ export default function StockScreen() {
         open={batchSnOpen}
         onClose={() => setBatchSnOpen(false)}
         defaultProductId={batchSnDefaultProductId}
+        allowNonSerial
       />
     </View>
   );
