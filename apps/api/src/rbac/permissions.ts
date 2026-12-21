@@ -261,7 +261,6 @@ export const PERMISSIONS: Record<string, Table> = {
     expenseCategories: "L",
     costCenters: "L",
     projects: "L",
-    financeOut: "L",
     requests: "LCU",
     procurement: "LU",
     receiving: "LCUA",
