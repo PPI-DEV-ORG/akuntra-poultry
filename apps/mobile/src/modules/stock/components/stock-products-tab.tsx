@@ -67,6 +67,7 @@ export function StockProductsTab({
       <DataTable
         columns={[
           { key: "nama", label: "Nama Barang / Jasa", primary: true, flex: 1.8 },
+          { key: "brandDisplay", label: "Brand", bold: true, flex: 1 },
           { key: "sku", label: "SKU / Kode", flex: 1 },
           { key: "tipeDisplay", label: "Tipe Item", flex: 1.1 },
           { key: "kategori", label: "Kategori", flex: 1 },
@@ -78,10 +79,13 @@ export function StockProductsTab({
           const isJasa = p.type === "JASA" || p.jenisItem === "Jasa";
           const total = saldoOfProduct(String(p.id));
           const satuan = String(p.satuan ?? "");
+          const rawBrand = String(p.merk ?? p.brand ?? "").trim();
+          const brandDisplay = rawBrand && rawBrand !== "-" ? rawBrand : "Tanpa Brand";
           const whParts = !isJasa ? warehouseBreakdownByProduct.get(String(p.id)) : undefined;
           const whDetail = whParts && whParts.length > 0 ? ` (${whParts.join(" · ")})` : "";
           return {
             ...p,
+            brandDisplay,
             tipeDisplay: isJasa ? "Jasa" : p.berSN ? "Barang Ber-SN" : "Barang Non-SN",
             // tarif jasa hanya tampil bila server mengirim harga (peran dengan hak harga)
             totalDisplay: isJasa
