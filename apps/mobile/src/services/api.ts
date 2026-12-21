@@ -280,6 +280,8 @@ async function once<T>(
         headers,
         body: payload,
         signal: controller?.signal,
+        // Cegah browser menyajikan data GET lama dari HTTP cache (terutama stok/saldo)
+        ...(method === "GET" ? { cache: "no-store" as RequestCache } : {}),
       });
     } catch (e: any) {
       const isAbort = e?.name === "AbortError";

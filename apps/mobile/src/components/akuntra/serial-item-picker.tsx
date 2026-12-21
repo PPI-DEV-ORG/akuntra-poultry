@@ -89,11 +89,13 @@ export function SerialItemPickerModal({
 
   const [tab, setTab] = React.useState<"GOODS" | "SERVICE">("GOODS");
   const [selectedProductId, setSelectedProductId] = React.useState<string>(() => (initialProductId ? String(initialProductId) : ""));
+  const [selectedWarehouseId, setSelectedWarehouseId] = React.useState<string>("");
   const [prevInitialProductId, setPrevInitialProductId] = React.useState(initialProductId);
   if (initialProductId !== prevInitialProductId) {
     setPrevInitialProductId(initialProductId);
     if (initialProductId) {
       setSelectedProductId(String(initialProductId));
+      setSelectedWarehouseId("");
     }
   }
   const [snSearch, setSnSearch] = React.useState("");
@@ -148,6 +150,7 @@ export function SerialItemPickerModal({
 
   const handleClose = () => {
     setGoodsPphMode("none");
+    setSelectedWarehouseId("");
     setServicePphMode("none");
     setGoodsDiscInput("");
     setServiceDiscInput("");
@@ -195,6 +198,29 @@ export function SerialItemPickerModal({
   );
 
   // Filter SNs for selected product, sorted FIFO (ID ascending)
+  const warehouseStockOptions = React.useMemo(() => {
+    const whs = (data.warehouses ?? []) as any[];
+    const sumMap = new Map<string, number>();
+    if (selectedProduct) {
+      for (const s of (data.stockSummary ?? []) as any[]) {
+        if (String(s.productId) === String(selectedProduct.id)) {
+          sumMap.set(String(s.warehouseId), Number(s.saldo ?? s.qty ?? 0));
+        }
+      }
+    }
+    return whs.map((w) => ({
+      id: String(w.id),
+      name: String(w.nama || w.name || `Gudang #${w.id}`),
+      qty: sumMap.get(String(w.id)) ?? 0,
+    }));
+  }, [data.warehouses, data.stockSummary, selectedProduct]);
+
+  const selectedWarehouseObj = React.useMemo(
+    () => warehouseStockOptions.find((w) => w.id === selectedWarehouseId) ?? null,
+    [warehouseStockOptions, selectedWarehouseId],
+  );
+
+  // Serials for selected product (filtered by selectedWarehouseObj if chosen)
   const productSerials = React.useMemo(() => {
     if (!selectedProduct) return [];
     const selId = String(selectedProduct.id);
@@ -213,6 +239,13 @@ export function SerialItemPickerModal({
         ) {
           return false;
         }
+        if (selectedWarehouseObj) {
+          const targetName = selectedWarehouseObj.name.toLowerCase();
+          const whMatch =
+            (s.warehouseId != null && String(s.warehouseId) === selectedWarehouseObj.id) ||
+            String(s.gudang || "").toLowerCase() === targetName;
+          if (!whMatch) return false;
+        }
         const pIdMatch = s.productId != null && String(s.productId) === selId;
         const skuMatch = selSku && s.sku && String(s.sku).trim().toLowerCase() === selSku;
         const nameMatch = selName && s.produk && String(s.produk).trim().toLowerCase() === selName;
@@ -228,7 +261,7 @@ export function SerialItemPickerModal({
         String(s.gudang || "").toLowerCase().includes(q) ||
         String(s.status || "").toLowerCase().includes(q),
     );
-  }, [serials, selectedProduct, snSearch]);
+  }, [serials, selectedProduct, snSearch, selectedWarehouseObj]);
 
   const existingSns = React.useMemo(() => {
     const set = new Set<string>();
@@ -659,6 +692,8 @@ export function SerialItemPickerModal({
             harga,
             kind: "GOODS",
             productId: Number(selectedProduct.id),
+            warehouseId: selectedWarehouseObj ? Number(selectedWarehouseObj.id) : undefined,
+            warehouseName: selectedWarehouseObj ? selectedWarehouseObj.name : undefined,
             sku: selectedProduct.sku || undefined,
             hasSerial: true,
             serialUnitIds: [],
@@ -703,6 +738,8 @@ export function SerialItemPickerModal({
           harga,
           kind: "GOODS",
           productId: Number(selectedProduct.id),
+          warehouseId: selectedWarehouseObj ? Number(selectedWarehouseObj.id) : undefined,
+          warehouseName: selectedWarehouseObj ? selectedWarehouseObj.name : undefined,
           sku: selectedProduct.sku || undefined,
           hasSerial: true,
           serialUnitIds: [Number(sRow.id)],
@@ -730,6 +767,8 @@ export function SerialItemPickerModal({
             harga,
             kind: "GOODS",
             productId: Number(selectedProduct.id),
+            warehouseId: selectedWarehouseObj ? Number(selectedWarehouseObj.id) : undefined,
+            warehouseName: selectedWarehouseObj ? selectedWarehouseObj.name : undefined,
             sku: selectedProduct.sku || undefined,
             hasSerial: true,
             serialUnitIds: sIds,
@@ -757,6 +796,8 @@ export function SerialItemPickerModal({
           harga,
           kind: "GOODS",
           productId: Number(selectedProduct.id),
+          warehouseId: selectedWarehouseObj ? Number(selectedWarehouseObj.id) : undefined,
+          warehouseName: selectedWarehouseObj ? selectedWarehouseObj.name : undefined,
           sku: selectedProduct.sku || undefined,
           hasSerial: isSerialProduct,
           pphMode: goodsPphMode,
@@ -1212,6 +1253,55 @@ export function SerialItemPickerModal({
                         })}
                       </View>
                     </View>
+                    ) : null}
+
+                    {warehouseStockOptions.length > 0 ? (
+                      <FormField
+                        label="Gudang Asal (Opsional)"
+                        hint={
+                          selectedProduct.berSN
+                            ? "Memfilter daftar SN yang tersedia di gudang tersebut"
+                            : "Stok Non-SN akan dipotong dari gudang ini saat Surat Jalan dikirim"
+                        }
+                      >
+                        <SearchableSelect
+                          value={
+                            selectedWarehouseObj
+                              ? `${selectedWarehouseObj.name} (${selectedWarehouseObj.qty} ${goodsUnit || selectedProduct.satuan || "unit"})`
+                              : "Semua / Otomatis"
+                          }
+                          options={[
+                            "Semua / Otomatis",
+                            ...warehouseStockOptions.map(
+                              (w) =>
+                                `${w.name} (${w.qty} ${goodsUnit || selectedProduct.satuan || "unit"})`,
+                            ),
+                          ]}
+                          onChange={(val) => {
+                            if (val === "Semua / Otomatis") {
+                              setSelectedWarehouseId("");
+                              return;
+                            }
+                            const found = warehouseStockOptions.find(
+                              (w) =>
+                                `${w.name} (${w.qty} ${goodsUnit || selectedProduct.satuan || "unit"})` ===
+                                val,
+                            );
+                            setSelectedWarehouseId(found ? found.id : "");
+                          }}
+                        />
+                        {selectedWarehouseObj &&
+                        !selectedProduct.berSN &&
+                        (Math.max(1, Number(goodsQty) || 1) > selectedWarehouseObj.qty) ? (
+                          <View className="mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
+                            <Text className="text-[11px] text-amber-700 dark:text-amber-400">
+                              Stok di {selectedWarehouseObj.name} hanya {selectedWarehouseObj.qty}{" "}
+                              {goodsUnit || selectedProduct.satuan || "unit"} (kurang{" "}
+                              {Math.max(0, (Math.max(1, Number(goodsQty) || 1)) - selectedWarehouseObj.qty)}). Anda tetap bisa menambahkan item ini, namun saat kirim Surat Jalan perlu transfer stok atau bagi ke 2 baris gudang.
+                            </Text>
+                          </View>
+                        ) : null}
+                      </FormField>
                     ) : null}
 
                     {mode !== "serial" || !selectedProduct.berSN ? (
@@ -1729,7 +1819,9 @@ export function BatchSerialRegisterModal({
           ...(canPrice && nonSnCostNum > 0 ? { unitCost: nonSnCostNum } : {}),
           ...(nonSnNote.trim() ? { note: nonSnNote.trim() } : {}),
         });
-        await reload();
+        // Refresh stockSummary secara spesifik agar cepat & tidak tertahan reload semua modul di PC lambat
+        await refreshModule("stock");
+        void refreshModule("movements");
         const unitLabel = res?.unit || selectedProduct?.satuan || "unit";
         toast(
           res?.journalId
@@ -1761,7 +1853,8 @@ export function BatchSerialRegisterModal({
         warehouseId: wid,
         serials: parsedSnList,
       });
-      await reload();
+      await Promise.all([refreshModule("stock"), refreshModule("serials")]);
+      void refreshModule("movements");
       toast(
         `Berhasil menambahkan ${res?.addedCount ?? res?.createdCount ?? parsedSnList.length} unit SN untuk ${selectedProduct?.nama || "produk"}.`,
       );
