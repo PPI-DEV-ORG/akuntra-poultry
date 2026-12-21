@@ -98,6 +98,11 @@ describe("StockPdfService & buildStockReportDocDefinition", () => {
       printedAtWib: "21 Desember 2026, 10:00 WIB",
       printedByName: "Staf Gudang",
       printedByRole: "GUDANG",
+      preparedByName: "Budi Gudang",
+      preparedByTitle: "Kepala Gudang",
+      approvedByName: "Pak Direktur",
+      approvedByTitle: "Direktur Utama",
+      signCity: "Jakarta",
       filterSummary: "Gudang: Semua Gudang",
       showValuation: false,
       rows: [
@@ -145,6 +150,11 @@ describe("StockPdfService & buildStockReportDocDefinition", () => {
       printedAtWib: "21 Desember 2026, 10:00 WIB",
       printedByName: "Bos",
       printedByRole: "BOS",
+      preparedByName: "Budi Gudang",
+      preparedByTitle: "PIC Gudang",
+      approvedByName: "Pak Bos",
+      approvedByTitle: "Direktur",
+      signCity: "Bekasi",
       filterSummary: "Gudang: Semua Gudang",
       showValuation: true,
       rows: [
@@ -175,6 +185,8 @@ describe("StockPdfService & buildStockReportDocDefinition", () => {
     expect(serialized).toContain("HPP / Unit");
     expect(serialized).toContain("TOTAL NILAI PERSEDIAAN");
     expect(serialized).toContain("SN-001, SN-002");
+    expect(serialized).toContain("Budi Gudang");
+    expect(serialized).toContain("Pak Bos");
   });
 
   it("menghasilkan workbook Excel (.xlsx) valid dengan lampiran SN bila diminta", async () => {

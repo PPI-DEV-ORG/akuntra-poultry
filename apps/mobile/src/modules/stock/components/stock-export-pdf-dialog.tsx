@@ -2,6 +2,7 @@ import * as React from "react";
 import { View, Platform, Pressable, ScrollView } from "react-native";
 import { ArrowLeft, Check, Eye, FileDown, FileSpreadsheet } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { FormField } from "@/components/akuntra/basics";
@@ -20,6 +21,10 @@ interface StockExportPdfDialogProps {
   canSeeValuation: boolean;
   defaultWarehouseId?: string;
   defaultSearch?: string;
+  defaultPrinterName?: string;
+  defaultCity?: string;
+  defaultApproverName?: string;
+  defaultApproverTitle?: string;
   toast: (msg: string, type?: "success" | "danger" | "info" | "warning") => void;
 }
 
@@ -64,6 +69,10 @@ export function StockExportPdfDialog({
   canSeeValuation,
   defaultWarehouseId = "",
   defaultSearch = "",
+  defaultPrinterName = "",
+  defaultCity = "Bekasi",
+  defaultApproverName = "",
+  defaultApproverTitle = "Direktur",
   toast,
 }: StockExportPdfDialogProps) {
   const [step, setStep] = React.useState<"filter" | "preview">("filter");
@@ -75,6 +84,12 @@ export function StockExportPdfDialog({
   const [includeSerials, setIncludeSerials] = React.useState(false);
   const [includeValuation, setIncludeValuation] = React.useState(canSeeValuation);
   const [useCurrentSearch, setUseCurrentSearch] = React.useState(false);
+  const [printedByName, setPrintedByName] = React.useState<string>(defaultPrinterName);
+  const [preparedByName, setPreparedByName] = React.useState<string>(defaultPrinterName);
+  const [preparedByTitle, setPreparedByTitle] = React.useState<string>("PIC Gudang / Admin Persediaan");
+  const [approvedByName, setApprovedByName] = React.useState<string>(defaultApproverName);
+  const [approvedByTitle, setApprovedByTitle] = React.useState<string>(defaultApproverTitle);
+  const [signCity, setSignCity] = React.useState<string>(defaultCity);
   const [downloadingFormat, setDownloadingFormat] = React.useState<"pdf" | "xlsx" | null>(null);
   const [previewUrl, setPreviewUrl] = React.useState<string>("");
   const [previewKey, setPreviewKey] = React.useState<number>(0);
@@ -91,6 +106,12 @@ export function StockExportPdfDialog({
       setWarehouseName(defWh ? String(defWh.nama ?? defWh.name ?? "Semua Gudang") : "Semua Gudang");
       setIncludeValuation(canSeeValuation);
       setUseCurrentSearch(Boolean(defaultSearch.trim()));
+      setPrintedByName(defaultPrinterName);
+      setPreparedByName(defaultPrinterName);
+      setPreparedByTitle("PIC Gudang / Admin Persediaan");
+      setApprovedByName(defaultApproverName);
+      setApprovedByTitle(defaultApproverTitle || "Direktur");
+      setSignCity(defaultCity || "Bekasi");
     }
   }
 
@@ -128,6 +149,12 @@ export function StockExportPdfDialog({
     if (includeSerials) params.set("includeSerials", "true");
     if (canSeeValuation && includeValuation) params.set("includeValuation", "true");
     if (useCurrentSearch && defaultSearch.trim()) params.set("q", defaultSearch.trim());
+    if (printedByName.trim()) params.set("printedByName", printedByName.trim());
+    if (preparedByName.trim()) params.set("preparedByName", preparedByName.trim());
+    if (preparedByTitle.trim()) params.set("preparedByTitle", preparedByTitle.trim());
+    if (approvedByName.trim()) params.set("approvedByName", approvedByName.trim());
+    if (approvedByTitle.trim()) params.set("approvedByTitle", approvedByTitle.trim());
+    if (signCity.trim()) params.set("signCity", signCity.trim());
     return params;
   }
 
@@ -310,6 +337,78 @@ export function StockExportPdfDialog({
                     onToggle={() => setUseCurrentSearch((v) => !v)}
                   />
                 ) : null}
+              </View>
+
+              <View className="gap-2.5 border-t border-border pt-3">
+                <Text className="text-xs font-semibold text-foreground">Info Pencetak & Tanda Tangan</Text>
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <FormField label="Dicetak oleh">
+                      <Input
+                        value={printedByName}
+                        onChangeText={setPrintedByName}
+                        placeholder="Nama pencetak"
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1">
+                    <FormField label="Kota">
+                      <Input
+                        value={signCity}
+                        onChangeText={setSignCity}
+                        placeholder="Contoh: Bekasi"
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </View>
+                </View>
+
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <FormField label="Dibuat oleh (Nama)">
+                      <Input
+                        value={preparedByName}
+                        onChangeText={setPreparedByName}
+                        placeholder="Nama pembuat laporan"
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1">
+                    <FormField label="Jabatan Pembuat">
+                      <Input
+                        value={preparedByTitle}
+                        onChangeText={setPreparedByTitle}
+                        placeholder="PIC Gudang / Admin Persediaan"
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </View>
+                </View>
+
+                <View className="flex-row gap-2">
+                  <View className="flex-1">
+                    <FormField label="Mengetahui (Nama Pimpinan)">
+                      <Input
+                        value={approvedByName}
+                        onChangeText={setApprovedByName}
+                        placeholder="Kosongkan untuk garis titik-titik"
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1">
+                    <FormField label="Jabatan Mengetahui">
+                      <Input
+                        value={approvedByTitle}
+                        onChangeText={setApprovedByTitle}
+                        placeholder="Direktur / Pimpinan"
+                        className="h-9 text-xs"
+                      />
+                    </FormField>
+                  </View>
+                </View>
               </View>
             </ScrollView>
 

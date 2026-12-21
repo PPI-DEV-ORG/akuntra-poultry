@@ -447,6 +447,10 @@ export default function StockScreen() {
         canSeeValuation={hasUserPermission(user, "products", "P")}
         defaultWarehouseId={activeTab === "Per Gudang" && selectedWarehouseRow?.id ? String(selectedWarehouseRow.id) : ""}
         defaultSearch={searchQuery}
+        defaultPrinterName={user?.name || ""}
+        defaultCity={companyProfile?.city || "Bekasi"}
+        defaultApproverName={companyProfile?.signatoryName || ""}
+        defaultApproverTitle={companyProfile?.signatoryTitle || "Direktur"}
         toast={toast}
       />
     </View>

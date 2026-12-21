@@ -54,7 +54,12 @@ export interface StockPdfBuildInput {
   letterhead: ResolvedLetterhead;
   printedAtWib: string;
   printedByName: string;
-  printedByRole: string;
+  printedByRole?: string;
+  preparedByName: string;
+  preparedByTitle: string;
+  approvedByName: string;
+  approvedByTitle: string;
+  signCity: string;
   filterSummary: string;
   showValuation: boolean;
   rows: StockPdfRow[];
@@ -181,7 +186,13 @@ export function buildStockReportDocDefinition(input: StockPdfBuildInput): Record
           width: "auto",
           stack: [
             { text: `Tanggal Cetak: ${input.printedAtWib}`, fontSize: 8, color: INK_HEX, alignment: "right" },
-            { text: `Dicetak oleh: ${input.printedByName} (${input.printedByRole})`, fontSize: 8, color: MUTED_HEX, alignment: "right", margin: [0, 1, 0, 0] },
+            {
+              text: `Dicetak oleh: ${input.printedByName}${input.printedByRole ? ` (${input.printedByRole})` : ""}`,
+              fontSize: 8,
+              color: MUTED_HEX,
+              alignment: "right",
+              margin: [0, 1, 0, 0],
+            },
           ],
         },
       ],
@@ -411,10 +422,12 @@ export function buildStockReportDocDefinition(input: StockPdfBuildInput): Record
   }
 
   // Blok Tanda Tangan untuk Laporan ke Bos
-  const cityLabel = letterhead.city || "Bekasi";
+  const cityLabel = input.signCity.trim() || letterhead.city || "Bekasi";
   const signDate = formatWibDateIndo();
-  const bossName = letterhead.signatoryName || "( ........................................ )";
-  const bossTitle = letterhead.signatoryTitle || "Pimpinan / Direktur";
+  const makerTitle = input.preparedByTitle.trim() || "PIC Gudang / Admin Persediaan";
+  const makerName = input.preparedByName.trim() || "( ........................................ )";
+  const bossTitle = input.approvedByTitle.trim() || letterhead.signatoryTitle || "Pimpinan / Direktur";
+  const bossName = input.approvedByName.trim() || letterhead.signatoryName || "( ........................................ )";
 
   content.push({
     unbreakable: true,
@@ -424,8 +437,8 @@ export function buildStockReportDocDefinition(input: StockPdfBuildInput): Record
         width: "*",
         stack: [
           { text: "Dibuat oleh,", fontSize: 8.5, color: INK_HEX, alignment: "center" },
-          { text: "PIC Gudang / Admin Persediaan", fontSize: 8, color: MUTED_HEX, alignment: "center", margin: [0, 1, 0, 38] },
-          { text: input.printedByName || "( ........................................ )", fontSize: 8.5, bold: true, color: INK_HEX, alignment: "center" },
+          { text: makerTitle, fontSize: 8, color: MUTED_HEX, alignment: "center", margin: [0, 1, 0, 38] },
+          { text: makerName, fontSize: 8.5, bold: true, color: INK_HEX, alignment: "center" },
         ],
       },
       { width: 80, text: "" },
@@ -499,7 +512,9 @@ export async function buildStockReportExcelBuffer(input: StockPdfBuildInput): Pr
   ws.mergeCells(titleRow.number, 1, titleRow.number, detailHeaders.length);
   titleRow.getCell(1).font = { name: "Calibri", size: 13, bold: true, color: { argb: accentArgb } };
 
-  const filterRow = ws.addRow([`${input.filterSummary}  |  Dicetak: ${input.printedAtWib} oleh ${input.printedByName} (${input.printedByRole})`]);
+  const filterRow = ws.addRow([
+    `${input.filterSummary}  |  Dicetak: ${input.printedAtWib} oleh ${input.printedByName}${input.printedByRole ? ` (${input.printedByRole})` : ""}`,
+  ]);
   ws.mergeCells(filterRow.number, 1, filterRow.number, detailHeaders.length);
   filterRow.getCell(1).font = { name: "Calibri", size: 9.5, italic: true, color: { argb: "FF5A6078" } };
 
@@ -840,11 +855,18 @@ export class StockPdfService {
     if (q.lowStockOnly) filterParts.push("Filter: Hanya Stok Menipis / Habis");
     if (searchQ) filterParts.push(`Pencarian: "${q.q?.trim()}"`);
 
+    const customPrinter = q.printedByName?.trim();
+    const printedByName = customPrinter || user.name || "Pengguna";
     const input: StockPdfBuildInput = {
       letterhead,
       printedAtWib: formatWibDateTimeIndo(),
-      printedByName: user.name || "Pengguna",
-      printedByRole: user.role,
+      printedByName,
+      printedByRole: customPrinter ? undefined : user.role,
+      preparedByName: q.preparedByName?.trim() || printedByName,
+      preparedByTitle: q.preparedByTitle?.trim() || "PIC Gudang / Admin Persediaan",
+      approvedByName: q.approvedByName?.trim() || letterhead.signatoryName || "",
+      approvedByTitle: q.approvedByTitle?.trim() || letterhead.signatoryTitle || "Direktur",
+      signCity: q.signCity?.trim() || letterhead.city || "Bekasi",
       filterSummary: filterParts.join("  ·  "),
       showValuation,
       rows,

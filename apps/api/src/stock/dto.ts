@@ -456,4 +456,22 @@ export class StockExportPdfQuery {
 
   @IsOptional() @IsString()
   q?: string;
+
+  @IsOptional() @IsString()
+  printedByName?: string;
+
+  @IsOptional() @IsString()
+  preparedByName?: string;
+
+  @IsOptional() @IsString()
+  preparedByTitle?: string;
+
+  @IsOptional() @IsString()
+  approvedByName?: string;
+
+  @IsOptional() @IsString()
+  approvedByTitle?: string;
+
+  @IsOptional() @IsString()
+  signCity?: string;
 }
