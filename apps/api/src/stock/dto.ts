@@ -428,3 +428,32 @@ export class ValuateMovementDto {
   @IsString()
   note?: string;
 }
+
+const toBool = ({ value }: { value: unknown }) =>
+  value === true || value === "true" || value === "1" || value === 1;
+
+export class StockExportPdfQuery {
+  @IsOptional() @Type(() => Number) @IsInt()
+  warehouseId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  categoryId?: number;
+
+  @IsOptional() @IsIn(["all", "sn", "non-sn"])
+  itemType?: "all" | "sn" | "non-sn";
+
+  @IsOptional() @Transform(toBool)
+  lowStockOnly?: boolean;
+
+  @IsOptional() @Transform(toBool)
+  includeZeroStock?: boolean;
+
+  @IsOptional() @Transform(toBool)
+  includeSerials?: boolean;
+
+  @IsOptional() @Transform(toBool)
+  includeValuation?: boolean;
+
+  @IsOptional() @IsString()
+  q?: string;
+}

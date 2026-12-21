@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, StreamableFile } from "@nestjs/common";
 import { MovementsService } from "./movements.service.js";
 import { SerialsService } from "./serials.service.js";
 import { OpnameService } from "./opname.service.js";
 import { ReservationsService } from "./reservations.service.js";
 import { DamagesService } from "./damages.service.js";
+import { StockPdfService } from "./stock-pdf.builder.js";
 import {
   AddNonSerialStockDto,
   CheckSerialDuplicatesDto,
@@ -20,6 +21,7 @@ import {
   ReplaceSerialDto,
   SerialListQuery,
   SerialStatusDto,
+  StockExportPdfQuery,
   SummaryQuery,
   TransferBatchDto,
   TransferDto,
@@ -88,12 +90,41 @@ export class MovementsController {
 
 @Controller("stock")
 export class StockController {
-  constructor(private readonly service: MovementsService) {}
+  constructor(
+    private readonly service: MovementsService,
+    private readonly pdfService: StockPdfService,
+  ) {}
 
   @Get("summary")
   @Require("stock", "L")
   summary(@Query() q: SummaryQuery) {
     return this.service.summary(q);
+  }
+
+  @Get("export-pdf")
+  @Require("stock", "L")
+  async exportPdf(
+    @Query() q: StockExportPdfQuery,
+    @CurrentUser() user: RequestUser,
+  ): Promise<StreamableFile> {
+    const { buffer, filename } = await this.pdfService.generateReportPdf(q, user);
+    return new StreamableFile(buffer, {
+      type: "application/pdf",
+      disposition: `attachment; filename="${filename}"`,
+    });
+  }
+
+  @Get("export-excel")
+  @Require("stock", "L")
+  async exportExcel(
+    @Query() q: StockExportPdfQuery,
+    @CurrentUser() user: RequestUser,
+  ): Promise<StreamableFile> {
+    const { buffer, filename } = await this.pdfService.generateReportExcel(q, user);
+    return new StreamableFile(buffer, {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      disposition: `attachment; filename="${filename}"`,
+    });
   }
 }
 
