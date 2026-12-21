@@ -199,13 +199,25 @@ export function StockDetailDialog({
 
               {/* Sebaran Stok per Gudang */}
               <View className="gap-2">
-                <View className="flex-row flex-wrap items-center justify-between gap-1">
-                  <Text className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Sebaran Stok per Gudang
-                  </Text>
-                  <Text className="text-[10px] text-muted-foreground">
-                    *Opname dihitung per masing-masing gudang
-                  </Text>
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <View className="flex-1 min-w-[160px]">
+                    <Text className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Sebaran Stok per Gudang
+                    </Text>
+                    <Text className="text-[10px] text-muted-foreground">
+                      *Opname dihitung per masing-masing gudang
+                    </Text>
+                  </View>
+                  {!p.berSN && p.type !== "JASA" && p.jenisItem !== "Jasa" && can("stock", "C") ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => onOpenBatchSn(String(p.id))}
+                    >
+                      <Plus size={14} color={colors.text} />
+                      <Text className="text-xs">Tambah Stok</Text>
+                    </Button>
+                  ) : null}
                 </View>
                 {whBreakdown.length > 0 ? (
                   <View className="bg-card border-border divide-y divide-border rounded-lg border">

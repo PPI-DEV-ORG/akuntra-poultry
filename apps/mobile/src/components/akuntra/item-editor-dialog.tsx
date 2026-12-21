@@ -1,10 +1,12 @@
 import * as React from "react";
-import { View, Pressable, ScrollView } from "react-native";
+import { View, Pressable, ScrollView, TextInput } from "react-native";
 import {
   Package,
   Wrench,
   Check,
   Tag,
+  ScanLine,
+  X,
 } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,6 +41,8 @@ import type { Row } from "@/constants/modules";
 interface ItemEditorDialogItem {
   id?: number | string | null;
   productId?: number | string | null;
+  warehouseId?: number | string | null;
+  warehouseName?: string;
   item?: string;
   name?: string;
   productName?: string;
@@ -145,6 +149,9 @@ function ItemEditorInner({
   const effectiveMode = hasSupplyChain ? mode : "custom";
   const [nonInvType, setNonInvType] = React.useState<"BARANG" | "JASA">(() => (isJasaInitial ? "JASA" : "BARANG"));
   const [selectedProductId, setSelectedProductId] = React.useState<string>(() => (item?.productId ? String(item.productId) : ""));
+  const [selectedWarehouseId, setSelectedWarehouseId] = React.useState<string>(() =>
+    item?.warehouseId ? String(item.warehouseId) : "",
+  );
   const [name, setName] = React.useState(() => (item?.item || item?.name || item?.productName || item?.customName || ""));
   const [qty, setQty] = React.useState(() => (item?.qty != null ? String(item.qty) : "1"));
   const [unit, setUnit] = React.useState(() => (item?.satuan || item?.unit || item?.customUnit || "Unit"));
@@ -171,6 +178,15 @@ function ItemEditorInner({
     );
   }, [data.products, selectedProductId]);
 
+  const [snQuery, setSnQuery] = React.useState("");
+  const [snVisibleLimit, setSnVisibleLimit] = React.useState(50);
+  const [snScanInput, setSnScanInput] = React.useState("");
+  const [snScanFeedback, setSnScanFeedback] = React.useState<{
+    type: "success" | "warning" | "info";
+    message: string;
+  } | null>(null);
+  const snScanRef = React.useRef<any>(null);
+
   // Available serial numbers for selected product
   const availableSerials = React.useMemo(() => {
     if (!selectedProductObj) return [];
@@ -186,25 +202,158 @@ function ItemEditorInner({
     );
   }, [data.serials, selectedProductObj]);
 
-  // Stock summary calculation
+  const selectedSnList = React.useMemo(
+    () =>
+      sn
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean),
+    [sn],
+  );
+
+  const pickedSnSet = React.useMemo(
+    () => new Set(selectedSnList.map((x) => x.toLowerCase())),
+    [selectedSnList],
+  );
+
+  const addScannedSns = React.useCallback(
+    (rawText: string) => {
+      const tokens = rawText
+        .split(/[\n,;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (tokens.length === 0) return;
+
+      const existingLower = new Set(selectedSnList.map((x) => x.toLowerCase()));
+      const availByLower = new Map<string, string>();
+      for (const s of availableSerials) {
+        const val = String(s.sn || "").trim();
+        if (val) availByLower.set(val.toLowerCase(), val);
+      }
+
+      const added: string[] = [];
+      const duplicates: string[] = [];
+      let manualCount = 0;
+
+      for (const token of tokens) {
+        const lower = token.toLowerCase();
+        if (existingLower.has(lower)) {
+          duplicates.push(token);
+          continue;
+        }
+        existingLower.add(lower);
+        const canonical = availByLower.get(lower);
+        if (canonical) {
+          added.push(canonical);
+        } else {
+          added.push(token);
+          manualCount++;
+        }
+      }
+
+      if (added.length > 0) {
+        setSn([...selectedSnList, ...added].join(", "));
+      }
+      setSnScanInput("");
+
+      if (added.length > 0 && duplicates.length > 0) {
+        setSnScanFeedback({
+          type: "warning",
+          message: `${added.length} SN ditambahkan, ${duplicates.length} duplikat dilewati (${duplicates[0]}).`,
+        });
+      } else if (added.length === 0 && duplicates.length > 0) {
+        setSnScanFeedback({
+          type: "warning",
+          message: `Duplikat: ${duplicates[0]} sudah ada di daftar terpilih.`,
+        });
+      } else if (added.length > 0 && manualCount > 0 && availableSerials.length > 0) {
+        setSnScanFeedback({
+          type: "info",
+          message: `${added.length} SN ditambahkan (${manualCount} input manual di luar daftar gudang).`,
+        });
+      } else if (added.length > 0) {
+        setSnScanFeedback({
+          type: "success",
+          message: added.length === 1 ? `SN ${added[0]} ditambahkan.` : `${added.length} SN berhasil ditambahkan.`,
+        });
+      }
+      setTimeout(() => snScanRef.current?.focus(), 30);
+    },
+    [selectedSnList, availableSerials],
+  );
+
+  const removeSn = React.useCallback(
+    (targetSn: string) => {
+      const next = selectedSnList.filter((x) => x.toLowerCase() !== targetSn.toLowerCase());
+      setSn(next.join(", "));
+    },
+    [selectedSnList],
+  );
+
+  const warehouseStockOptions = React.useMemo(() => {
+    const whs = (data.warehouses ?? []) as any[];
+    const sumMap = new Map<string, number>();
+    if (selectedProductObj) {
+      for (const s of (data.stockSummary ?? []) as any[]) {
+        if (String(s.productId) === String(selectedProductObj.id)) {
+          sumMap.set(String(s.warehouseId), Number(s.saldo ?? s.qty ?? 0));
+        }
+      }
+    }
+    return whs.map((w) => ({
+      id: String(w.id),
+      name: String(w.nama || w.name || `Gudang #${w.id}`),
+      qty: sumMap.get(String(w.id)) ?? 0,
+    }));
+  }, [data.warehouses, data.stockSummary, selectedProductObj]);
+
+  const selectedWarehouseObj = React.useMemo(
+    () => warehouseStockOptions.find((w) => w.id === selectedWarehouseId) ?? null,
+    [warehouseStockOptions, selectedWarehouseId],
+  );
+
+  // Available serials for the selected product (filter per gudang bila gudang asal dipilih)
+  const filteredAvailableSerials = React.useMemo(() => {
+    let base = availableSerials;
+    if (selectedWarehouseObj) {
+      const targetName = selectedWarehouseObj.name.toLowerCase();
+      base = base.filter(
+        (s: any) =>
+          (s.warehouseId != null && String(s.warehouseId) === selectedWarehouseObj.id) ||
+          String(s.gudang || "").toLowerCase() === targetName,
+      );
+    }
+    const q = snQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (s: any) =>
+        String(s.sn || "").toLowerCase().includes(q) ||
+        String(s.gudang || "").toLowerCase().includes(q),
+    );
+  }, [availableSerials, snQuery, selectedWarehouseObj]);
+
+  // Stock summary calculation — utamakan stockSummary (selaras halaman Gudang) agar tidak terpotong limit serials
   const productStock = React.useMemo(() => {
     if (!selectedProductObj) return null;
-    if (selectedProductObj.berSN || selectedProductObj.hasSerial) {
-      return availableSerials.length;
-    }
     const sum = (data.stockSummary ?? [])
       .filter((s: any) => String(s.productId) === String(selectedProductObj.id))
       .reduce((acc: number, cur: any) => acc + Number(cur.saldo ?? cur.qty ?? cur.stok ?? 0), 0);
-    return sum;
+    if (sum > 0) return sum;
+    if (selectedProductObj.berSN || selectedProductObj.hasSerial) {
+      return availableSerials.length;
+    }
+    return 0;
   }, [selectedProductObj, availableSerials, data.stockSummary]);
 
   // When a master product is picked
   function handleSelectProduct(prod: Row | null) {
     if (!prod) {
       setSelectedProductId("");
+      setSelectedWarehouseId("");
       return;
     }
     setSelectedProductId(String(prod.id));
+    setSelectedWarehouseId("");
     setName(prod.nama || prod.name || "");
     if (prod.satuan || prod.unit) {
       setUnit(prod.satuan || prod.unit);
@@ -275,6 +424,8 @@ function ItemEditorInner({
       name: finalName,
       productName: finalName,
       productId: selectedProductId ? Number(selectedProductId) : (item?.productId || undefined),
+      warehouseId: selectedWarehouseObj ? Number(selectedWarehouseObj.id) : undefined,
+      warehouseName: selectedWarehouseObj ? selectedWarehouseObj.name : undefined,
       qty: parsedQty,
       satuan: unit.trim() || (isJasa ? "paket" : "Unit"),
       unit: unit.trim() || (isJasa ? "paket" : "Unit"),
@@ -312,7 +463,7 @@ function ItemEditorInner({
   const dialogHeading = title || (isEditing ? "Edit Rincian Barang / Jasa" : "Tambah Barang / Jasa");
 
   return (
-    <DialogContent className="sm:max-w-2xl md:max-w-3xl w-[94vw] sm:w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6">
+    <DialogContent scrollable className="sm:max-w-2xl md:max-w-3xl w-[94vw] sm:w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6">
       <DialogHeader>
         <DialogTitle>{dialogHeading}</DialogTitle>
       </DialogHeader>
@@ -384,7 +535,72 @@ function ItemEditorInner({
                   <Text className="text-xs font-medium text-foreground">
                     {selectedProductObj.nama || selectedProductObj.name}
                   </Text>
+                  {warehouseStockOptions.some((w) => w.qty > 0) ? (
+                    <Text className="text-[11px] text-muted-foreground">
+                      Sebaran gudang:{" "}
+                      {warehouseStockOptions
+                        .filter((w) => w.qty > 0)
+                        .map((w) => `${w.name}: ${w.qty}`)
+                        .join(" · ")}
+                    </Text>
+                  ) : null}
                 </View>
+              ) : null}
+
+              {/* Pilihan Gudang Asal (untuk SO / Penawaran / Invoice) */}
+              {!isBuyPrice &&
+              selectedProductObj &&
+              selectedProductObj.type !== "JASA" &&
+              selectedProductObj.jenisItem !== "Jasa" &&
+              warehouseStockOptions.length > 0 ? (
+                <FormField
+                  label="Gudang Asal (Opsional)"
+                  hint={
+                    selectedProductObj.berSN || selectedProductObj.hasSerial
+                      ? "Memfilter daftar SN yang tersedia di gudang tersebut"
+                      : "Stok Non-SN akan dipotong dari gudang ini saat Surat Jalan dikirim"
+                  }
+                >
+                  <SearchableSelect
+                    value={
+                      selectedWarehouseObj
+                        ? `${selectedWarehouseObj.name} (${selectedWarehouseObj.qty} ${selectedProductObj.satuan || unit || "unit"})`
+                        : "Semua / Otomatis"
+                    }
+                    options={[
+                      "Semua / Otomatis",
+                      ...warehouseStockOptions.map(
+                        (w) =>
+                          `${w.name} (${w.qty} ${selectedProductObj.satuan || unit || "unit"})`,
+                      ),
+                    ]}
+                    onChange={(val) => {
+                      if (val === "Semua / Otomatis") {
+                        setSelectedWarehouseId("");
+                        return;
+                      }
+                      const found = warehouseStockOptions.find(
+                        (w) =>
+                          `${w.name} (${w.qty} ${selectedProductObj.satuan || unit || "unit"})` ===
+                          val,
+                      );
+                      setSelectedWarehouseId(found ? found.id : "");
+                    }}
+                  />
+                  {selectedWarehouseObj &&
+                  !(selectedProductObj.berSN || selectedProductObj.hasSerial) &&
+                  parsedQty > selectedWarehouseObj.qty ? (
+                    <View className="mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
+                      <Text className="text-[11px] text-amber-700 dark:text-amber-400">
+                        Stok di {selectedWarehouseObj.name} hanya {selectedWarehouseObj.qty}{" "}
+                        {selectedProductObj.satuan || unit || "unit"} (kurang{" "}
+                        {Math.max(0, parsedQty - selectedWarehouseObj.qty)}). Anda tetap bisa
+                        menyimpan dokumen ini, namun saat kirim Surat Jalan perlu transfer stok
+                        atau bagi menjadi 2 baris gudang.
+                      </Text>
+                    </View>
+                  ) : null}
+                </FormField>
               ) : null}
             </View>
           ) : (
@@ -601,64 +817,230 @@ function ItemEditorInner({
 
           {/* Serial Number (SN) / Alokasi Unit (hanya tampil jika paket supply_chain aktif) */}
           {hasSupplyChain ? (
-          <View className="gap-1.5">
-            <FormField
-              label="Serial Number (SN) / Alokasi Unit (Opsional)"
-              hint="Masukkan SN atau pisahkan koma jika multi-unit"
-            >
-              <Input
-                value={sn}
-                onChangeText={setSn}
-                placeholder="Contoh: SN12345678, SN12345679"
-              />
-            </FormField>
+          <View className="gap-2.5">
+            <View className="p-3 rounded-xl border border-primary/40 bg-primary/5 gap-2">
+              <View className="flex-row flex-wrap items-center justify-between gap-1.5">
+                <View className="flex-row items-center gap-1.5">
+                  <ScanLine size={15} color={colors.primary} />
+                  <Text className="text-xs font-bold text-primary">
+                    Scan / Input Serial Number (SN)
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-1.5">
+                  <View className="px-2 py-0.5 rounded-full bg-background border border-border">
+                    <Text className="text-[11px] font-semibold text-foreground">
+                      Qty: {Number(qty) || 0}
+                    </Text>
+                  </View>
+                  <View
+                    className={cn(
+                      "px-2 py-0.5 rounded-full border",
+                      selectedSnList.length > 0 && selectedSnList.length === (Number(qty) || 0)
+                        ? "bg-emerald-500/15 border-emerald-500/40"
+                        : "bg-primary/10 border-primary/30",
+                    )}
+                  >
+                    <Text
+                      className={cn(
+                        "text-[11px] font-bold",
+                        selectedSnList.length > 0 && selectedSnList.length === (Number(qty) || 0)
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : "text-primary",
+                      )}
+                    >
+                      SN Terpilih: {selectedSnList.length}
+                    </Text>
+                  </View>
+                </View>
+              </View>
 
-            {/* Quick Available SN Chips if Master has Serials */}
-            {availableSerials.length > 0 ? (
-              <View className="p-2 bg-muted/40 rounded-lg border border-border/60 gap-1.5">
-                <Text className="text-[11px] font-semibold text-foreground">
-                  Pilih Unit SN Tersedia di Gudang ({availableSerials.length} unit):
+              <View className="flex-col sm:flex-row gap-2">
+                <View className="flex-1 bg-background border border-border rounded-lg flex-row items-center px-2.5 h-10">
+                  <ScanLine size={15} color={colors.muted} style={{ marginRight: 6 }} />
+                  <TextInput
+                    ref={snScanRef}
+                    value={snScanInput}
+                    onChangeText={setSnScanInput}
+                    onSubmitEditing={() => addScannedSns(snScanInput)}
+                    placeholder="Scan barcode SN / ketik SN lalu Enter (bisa pisah koma)..."
+                    placeholderTextColor={colors.muted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    returnKeyType="done"
+                    blurOnSubmit={false}
+                    style={{ flex: 1, color: colors.text, fontSize: 13, outlineStyle: "none" } as any}
+                  />
+                  {snScanInput.trim().length > 0 ? (
+                    <Pressable onPress={() => setSnScanInput("")} hitSlop={8} className="p-1">
+                      <X size={13} color={colors.muted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Button
+                  size="sm"
+                  className="h-10 px-4 bg-primary w-full sm:w-auto"
+                  disabled={!snScanInput.trim()}
+                  onPress={() => addScannedSns(snScanInput)}
+                >
+                  <Text className="text-xs font-semibold text-white">Scan / Tambah</Text>
+                </Button>
+              </View>
+
+              {snScanFeedback ? (
+                <Text
+                  className={cn(
+                    "text-[11px] font-medium",
+                    snScanFeedback.type === "success"
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : snScanFeedback.type === "warning"
+                        ? "text-amber-700 dark:text-amber-300"
+                        : "text-primary",
+                  )}
+                >
+                  {snScanFeedback.message}
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-0.5">
-                  <View className="flex-row items-center gap-1.5">
-                    {availableSerials.slice(0, 15).map((s: any) => {
-                      const curSns = sn.split(",").map((x) => x.trim().toLowerCase());
-                      const isPicked = curSns.includes(String(s.sn).toLowerCase());
-                      return (
-                        <Pressable
-                          key={s.id || s.sn}
-                          onPress={() => {
-                            if (isPicked) {
-                              const remaining = sn
+              ) : null}
+
+              {/* Daftar SN Terpilih yang jelas kelihatan & mudah dihapus 1-1 */}
+              {selectedSnList.length > 0 ? (
+                <View className="pt-1.5 border-t border-primary/20 gap-1.5">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-[11px] font-semibold text-foreground">
+                      Unit SN Terpilih ({selectedSnList.length} unit):
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        setSn("");
+                        setSnScanFeedback(null);
+                      }}
+                    >
+                      <Text className="text-[11px] font-semibold text-danger">Hapus semua</Text>
+                    </Pressable>
+                  </View>
+                  <ScrollView nestedScrollEnabled className="max-h-36">
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {selectedSnList.map((snVal, i) => (
+                        <View
+                          key={`${snVal}-${i}`}
+                          className="flex-row items-center gap-1.5 rounded-lg bg-primary/15 border border-primary/40 px-2 py-1"
+                        >
+                          <Text className="text-[10px] font-bold text-primary">#{i + 1}</Text>
+                          <Text className="text-[11px] font-mono font-semibold text-foreground">
+                            {snVal}
+                          </Text>
+                          <Pressable
+                            onPress={() => removeSn(snVal)}
+                            hitSlop={6}
+                            className="rounded-full p-0.5 hover:bg-danger/20"
+                          >
+                            <X size={12} color={colors.danger} />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
+              ) : (
+                <Text className="text-[11px] text-muted-foreground">
+                  Belum ada SN dipilih. Scan barcode di atas atau centang dari daftar gudang di bawah.
+                </Text>
+              )}
+            </View>
+
+            {/* Pencarian & Daftar Vertikal Unit SN Tersedia di Gudang */}
+            {availableSerials.length > 0 ? (
+              <View className="p-2.5 bg-muted/40 rounded-xl border border-border/60 gap-2">
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <Text className="text-[11px] font-semibold text-foreground">
+                    Pilih dari Gudang ({filteredAvailableSerials.length}
+                    {snQuery.trim() ? ` dari ${availableSerials.length}` : ""} unit tersedia)
+                  </Text>
+                </View>
+
+                <Input
+                  value={snQuery}
+                  onChangeText={(v) => {
+                    setSnQuery(v);
+                    setSnVisibleLimit(50);
+                  }}
+                  placeholder="Cari nomor SN atau nama gudang..."
+                  className="h-9 bg-background text-xs"
+                />
+
+                <ScrollView
+                  nestedScrollEnabled
+                  className="max-h-48 rounded-lg border border-border bg-card"
+                >
+                  {filteredAvailableSerials.length === 0 ? (
+                    <Text className="text-xs text-muted-foreground text-center py-4">
+                      SN &quot;{snQuery.trim()}&quot; tidak ditemukan.
+                    </Text>
+                  ) : (
+                    <>
+                      {filteredAvailableSerials.slice(0, snVisibleLimit).map((s: any, idx: number) => {
+                        const snVal = String(s.sn || "");
+                        const isPicked = pickedSnSet.has(snVal.toLowerCase());
+                        return (
+                          <Pressable
+                            key={s.id || snVal}
+                            onPress={() => {
+                              const currentList = sn
                                 .split(",")
                                 .map((x) => x.trim())
-                                .filter((x) => x.toLowerCase() !== String(s.sn).toLowerCase());
-                              setSn(remaining.join(", "));
-                            } else {
-                              const currentList = sn ? sn.split(",").map((x) => x.trim()) : [];
-                              setSn([...currentList, String(s.sn)].join(", "));
-                            }
-                          }}
-                          className={cn(
-                            "px-2 py-1 rounded border flex-row items-center gap-1",
-                            isPicked
-                              ? "bg-primary border-primary"
-                              : "bg-card border-border/70 hover:bg-muted"
-                          )}
-                        >
-                          {isPicked && <Check size={11} color="#fff" />}
-                          <Text
+                                .filter(Boolean);
+                              if (isPicked) {
+                                const remaining = currentList.filter(
+                                  (x) => x.toLowerCase() !== snVal.toLowerCase(),
+                                );
+                                setSn(remaining.join(", "));
+                              } else {
+                                setSn([...currentList, snVal].join(", "));
+                              }
+                            }}
                             className={cn(
-                              "text-[11px] font-mono",
-                              isPicked ? "text-white font-bold" : "text-foreground"
+                              "flex-row items-center gap-2.5 px-3 py-2",
+                              idx > 0 && "border-t border-border/60",
+                              isPicked ? "bg-primary/10" : "hover:bg-muted/50",
                             )}
                           >
-                            {s.sn}
+                            <View
+                              className={cn(
+                                "w-4 h-4 rounded border items-center justify-center shrink-0",
+                                isPicked ? "bg-primary border-primary" : "border-border bg-background",
+                              )}
+                            >
+                              {isPicked ? <Check size={11} color="#fff" /> : null}
+                            </View>
+                            <View className="flex-1 min-w-0">
+                              <Text
+                                className={cn(
+                                  "text-xs font-mono",
+                                  isPicked ? "text-primary font-bold" : "text-foreground font-semibold",
+                                )}
+                              >
+                                {snVal}
+                              </Text>
+                              {s.gudang ? (
+                                <Text className="text-[10px] text-muted-foreground" numberOfLines={1}>
+                                  {String(s.gudang)}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                      {filteredAvailableSerials.length > snVisibleLimit ? (
+                        <Pressable
+                          onPress={() => setSnVisibleLimit((n) => n + 50)}
+                          className="py-2.5 px-3 border-t border-border/60 items-center bg-muted/30"
+                        >
+                          <Text className="text-xs font-semibold text-primary">
+                            Tampilkan lebih banyak ({filteredAvailableSerials.length - snVisibleLimit} SN lagi)
                           </Text>
                         </Pressable>
-                      );
-                    })}
-                  </View>
+                      ) : null}
+                    </>
+                  )}
                 </ScrollView>
               </View>
             ) : null}

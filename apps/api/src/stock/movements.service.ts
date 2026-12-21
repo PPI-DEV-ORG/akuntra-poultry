@@ -4,8 +4,12 @@ import { StockService } from "./stock.service.js";
 import { MappingService } from "../accounting/mapping.service.js";
 import { PostingService } from "../accounting/posting.service.js";
 import { PostingRules } from "../accounting/posting.rules.js";
+import { round } from "../accounting/accounting.types.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
+import { canSeeModulePrice } from "../common/utils/price-privacy.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 import type {
+  AddNonSerialStockDto,
   MovementListQuery,
   SummaryQuery,
   TransferBatchDto,
@@ -28,6 +32,7 @@ export class MovementsService {
     private readonly stock: StockService,
     @Optional() private readonly postingService?: PostingService,
     @Optional() private readonly mappingService?: MappingService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async list(q: MovementListQuery) {
@@ -486,5 +491,172 @@ export class MovementsService {
         journalId,
       };
     });
+  }
+
+  /**
+   * Tambah stok masuk langsung untuk barang Non-SN (selaras dengan tambah batch SN):
+   * memperbarui StockBalance, mencatat StockMovement, dan otomatis posting jurnal COA bila ada HPP.
+   */
+  async addNonSerialStock(dto: AddNonSerialStockDto, user: RequestUser) {
+    const product = await this.prisma.main.product.findUnique({ where: { id: dto.productId } });
+    if (!product) throw new NotFoundException("Produk tidak ditemukan");
+    if (product.type === "JASA") {
+      throw new BadRequestException("Item jasa tidak memiliki stok fisik.");
+    }
+    if (product.hasSerial) {
+      throw new BadRequestException("Produk ini ber-SN. Gunakan tambah stok per Serial Number.");
+    }
+
+    let warehouseId = dto.warehouseId;
+    if (warehouseId) {
+      const wh = await this.prisma.main.warehouse.findUnique({ where: { id: warehouseId } });
+      if (!wh) throw new NotFoundException("Gudang tidak ditemukan");
+    } else {
+      const defaultWh =
+        (await this.prisma.main.warehouse.findFirst({ where: { status: "AKTIF" } })) ??
+        (await this.prisma.main.warehouse.findFirst());
+      warehouseId = defaultWh?.id;
+    }
+    if (!warehouseId) {
+      throw new BadRequestException("Gudang penyimpanan belum tersedia.");
+    }
+
+    const canPrice = canSeeModulePrice(user.role, "products");
+    const providedCost =
+      canPrice && dto.unitCost !== undefined && Number.isFinite(Number(dto.unitCost)) && Number(dto.unitCost) > 0
+        ? Number(dto.unitCost)
+        : 0;
+    const existingCost = Number(product.avgCost || product.purchasePrice || 0);
+    const unitCost = providedCost > 0 ? providedCost : existingCost;
+
+    const mappings: Record<string, string> =
+      unitCost > 0 && this.mappingService ? await this.mappingService.getAll() : {};
+    const now = new Date();
+    const unitLabel = product.unit || "unit";
+    const cleanNote = dto.note?.trim() || "";
+
+    const { movement, journalId } = await this.prisma.main.$transaction(async (tx) => {
+      const balancesBefore =
+        providedCost > 0
+          ? await tx.stockBalance.findMany({
+              where: { productId: product.id },
+              select: { qty: true },
+            })
+          : [];
+      const priorQty = balancesBefore.reduce((sum, b) => sum + Math.max(0, Number(b.qty || 0)), 0);
+
+      await tx.stockBalance.upsert({
+        where: {
+          productId_warehouseId: {
+            productId: product.id,
+            warehouseId,
+          },
+        },
+        create: {
+          productId: product.id,
+          warehouseId,
+          qty: dto.qty,
+        },
+        update: {
+          qty: { increment: dto.qty },
+        },
+      });
+
+      if (providedCost > 0) {
+        const totalAfter = priorQty + dto.qty;
+        const newAvg =
+          totalAfter > 0 && priorQty > 0 && existingCost > 0
+            ? (priorQty * existingCost + dto.qty * providedCost) / totalAfter
+            : providedCost;
+        const prodUpdate: Record<string, unknown> = { avgCost: newAvg };
+        if (Number(product.purchasePrice || 0) <= 0) {
+          prodUpdate.purchasePrice = providedCost;
+        }
+        await tx.product.update({
+          where: { id: product.id },
+          data: prodUpdate,
+        });
+      } else if (unitCost > 0 && Number(product.avgCost || 0) <= 0) {
+        await tx.product.update({
+          where: { id: product.id },
+          data: { avgCost: unitCost },
+        });
+      }
+
+      const createdMovement = await tx.stockMovement.create({
+        data: {
+          date: now,
+          type: "IN",
+          category: "SALDO_AWAL",
+          productId: product.id,
+          toWarehouseId: warehouseId,
+          qty: dto.qty,
+          unitCost: unitCost > 0 ? unitCost : null,
+          totalCost: unitCost > 0 ? round(unitCost * dto.qty) : null,
+          reason: cleanNote || `Tambah stok non-SN (${dto.qty} ${unitLabel})`,
+          createdById: user.id,
+        },
+      });
+
+      let postedJournalId: number | null = null;
+      if (unitCost > 0 && this.postingService) {
+        const lines = PostingRules.buildInventoryValuationLines(
+          {
+            productName: product.name,
+            qty: dto.qty,
+            unitCost,
+            unit: product.unit,
+            contraMode: "EQUITY_INITIAL",
+            note: cleanNote || `Tambah ${dto.qty} ${unitLabel} non-SN`,
+          },
+          mappings,
+        );
+        if (lines.length > 0) {
+          const entry = await this.postingService.post(
+            {
+              date: now,
+              source: "INVENTORY_VALUATION",
+              sourceType: "StockMovement",
+              sourceId: createdMovement.id,
+              event: "non-serial-in",
+              memo: lines[0]!.memo || `Tambah Stok Non-SN: ${product.name} (${dto.qty} ${unitLabel})`,
+              refNo: product.sku,
+              createdById: user.id,
+              lines,
+            },
+            tx,
+          );
+          postedJournalId = entry?.id ?? null;
+        }
+      }
+
+      return { movement: createdMovement, journalId: postedJournalId };
+    });
+
+    const needsValuation = unitCost <= 0;
+    if (needsValuation && this.notifications) {
+      const actorName = user?.name || "Gudang";
+      void this.notifications
+        .notifyByPermission({
+          module: "accounting",
+          action: "C",
+          kind: "STOK",
+          title: "Stok Non-SN Masuk Menunggu Valuasi",
+          text: `${actorName} menambah ${dto.qty} ${unitLabel} untuk ${product.name} tanpa harga modal. Lengkapi HPP di menu Akuntansi → Valuasi Stok.`,
+          href: "/accounting?tab=valuation",
+        })
+        .catch(() => {});
+    }
+
+    return {
+      productId: product.id,
+      productName: product.name,
+      warehouseId,
+      addedQty: dto.qty,
+      unit: unitLabel,
+      movementId: movement.id,
+      journalId,
+      needsValuation,
+    };
   }
 }
