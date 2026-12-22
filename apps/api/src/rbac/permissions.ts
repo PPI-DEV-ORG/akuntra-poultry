@@ -50,6 +50,7 @@ export type ModuleKey =
   | "contracts"
   | "fileManagement"
   | "generalFiles"
+  | "lending"
   | "masterData";
 
 const ALL: Record<ModuleKey, Action[]> = {
@@ -100,6 +101,7 @@ const ALL: Record<ModuleKey, Action[]> = {
   contracts: ["M", "L", "C", "U", "A", "P", "V", "E"],
   fileManagement: ["M", "L", "C", "U", "A", "P", "V", "E"],
   generalFiles: ["M", "L", "C", "U", "A", "P", "V", "E"],
+  lending: ["M", "L", "C", "U", "A", "P", "V", "E"],
   masterData: ["M", "L", "C", "U", "A", "P", "V", "E"],
 };
 
@@ -386,6 +388,7 @@ const MODULE_ALIASES: Record<string, string[]> = {
   "file-management": ["file-management", "fileManagement"],
   generalFiles: ["generalFiles", "general-files", "drive"],
   "general-files": ["general-files", "generalFiles", "drive"],
+  lending: ["lending"],
   damageReports: ["damageReports", "damage-reports", "stock"],
   "damage-reports": ["damage-reports", "damageReports", "stock"],
   audit: ["audit", "audit-log"],
@@ -543,6 +546,7 @@ const UI_TWIN: Record<string, string> = {
   contracts: "contracts",
   fileManagement: "file-management",
   generalFiles: "general-files",
+  lending: "lending",
   audit: "audit-log",
   attendance: "hr",
   payroll: "hr",

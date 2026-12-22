@@ -11,6 +11,7 @@ const KIND_LABEL: Record<string, string> = {
   PERMINTAAN_SURVEY: "Survey",
   SURAT_JALAN: "Surat jalan",
   PENERIMAAN: "Penerimaan",
+  PEMINJAMAN_BARANG: "Peminjaman Barang",
 };
 const KIND_MODULE: Record<string, string> = {
   PENAWARAN: "quotations",
@@ -22,6 +23,7 @@ const KIND_MODULE: Record<string, string> = {
   PERMINTAAN_SURVEY: "surveys",
   SURAT_JALAN: "delivery-notes",
   PENERIMAAN: "receiving",
+  PEMINJAMAN_BARANG: "lending",
 };
 const STATUS_LABEL: Record<string, string> = {
   MENUNGGU: "Menunggu",

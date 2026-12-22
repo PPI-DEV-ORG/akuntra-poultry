@@ -58,6 +58,7 @@ export const DEFAULTS: Record<string, string> = {
   "nomor.supplier": "RNC/YYYY/MM/NNN",
   "nomor.proyek": "PRJ/YYYY/NNN",
   "nomor.kerusakan": "DMG/YYYY/MM/NNN",
+  "nomor.peminjaman": "LND/{YYYY}/{MM}/{0001}",
 };
 
 /** Pemetaan alias ramah-UI (company-profile-dialog) ke kunci SystemSetting `nomor.*`. */
@@ -80,6 +81,8 @@ const DOC_FORMAT_ALIASES: Record<string, string> = {
   invoiceIn: "nomor.supplier",
   supplier: "nomor.supplier",
   proyek: "nomor.proyek",
+  peminjaman: "nomor.peminjaman",
+  lending: "nomor.peminjaman",
 };
 
 export interface CompanyProfile {

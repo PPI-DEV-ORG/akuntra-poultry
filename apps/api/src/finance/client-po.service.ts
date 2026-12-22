@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { InvoiceOutService } from "./invoice-out.service.js";
+import { DocumentTemplatesService } from "../settings/document-templates.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -43,6 +44,7 @@ export class ClientPoService {
     private readonly stock: StockService,
     private readonly notifications: NotificationsService,
     private readonly invoiceOut: InvoiceOutService,
+    @Optional() private readonly docTemplates?: DocumentTemplatesService,
   ) {}
 
   private defaultSoNumber(id: number, date?: Date | null): string {
@@ -490,6 +492,10 @@ export class ClientPoService {
     }
     const amount = calculatedAmount ?? 0;
 
+    const templateSnapshot = this.docTemplates
+      ? ((await this.docTemplates.buildSnapshot("SO").catch(() => null)) as never)
+      : undefined;
+
     const row = await this.prisma.main.clientPO.create({
       data: {
         number: primaryNumber,
@@ -501,6 +507,7 @@ export class ClientPoService {
         date,
         fileId: dto.fileId,
         notes: dto.notes,
+        ...(templateSnapshot ? { templateSnapshot } : {}),
       },
       include: {
         customer: true,
