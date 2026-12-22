@@ -462,7 +462,7 @@ export function buildUnifiedDocDefinition(
 ): Record<string, unknown> {
   const { content: headerContent, images } = buildPdfLetterhead(lh);
   const { accentHex, panelHex } = resolveThemeColors(lh);
-  const title = DOC_TITLES[dto.docType];
+  const title = dto.customTitle?.trim() || lh.docTitle?.trim() || DOC_TITLES[dto.docType];
   const city = dto.city?.trim() || lh.city || "Bekasi";
   const dateDisplay = dto.dateText?.trim()
     ? dto.dateText.trim().includes(",")
@@ -609,7 +609,13 @@ export function buildUnifiedDocDefinition(
 
   // Catatan / Ketentuan / Pembayaran (dibungkus unbreakable agar tidak terbelah)
   const notesBlock: PdfNode[] = [];
-  const notesList = (dto.notes ?? []).map((n) => n.trim()).filter(Boolean);
+  const rawNotes =
+    dto.notes && dto.notes.length > 0
+      ? dto.notes
+      : lh.defaultNote
+        ? lh.defaultNote.split(/\r?\n/)
+        : [];
+  const notesList = rawNotes.map((n) => n.trim()).filter(Boolean);
 
   if (dto.docType === "serah-terima") {
     notesBlock.push(sectionTitle("Catatan Serah Terima", accentHex));

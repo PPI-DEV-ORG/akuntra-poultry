@@ -305,7 +305,7 @@ export function ClientPoExtras({
     if (list.length === 0) {
       return [
         { code: "1000.01", name: "Kas Kecil [1000.01]" },
-        { code: "1000.02", name: "Bank Mandiri PT GMP [1000.02]" },
+        { code: "1000.02", name: "Bank Utama [1000.02]" },
       ];
     }
     return list.map((a) => ({

@@ -1,5 +1,5 @@
 import { splitPurchasePayment } from "../accounting/purchase-vat.js";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -12,6 +12,7 @@ import { PoDto, PoListQuery, ShipmentDto } from "./dto.js";
 import { can } from "../rbac/permissions.js";
 import { PostingService } from "../accounting/posting.service.js";
 import { MappingService } from "../accounting/mapping.service.js";
+import { DocumentTemplatesService } from "../settings/document-templates.service.js";
 import { findActiveSupplierInvoices, getDirectPrepayment, hasSupplierInvoiceCashPayment } from "../accounting/purchase-payment.js";
 import {
   assertCanPaySupplier,
@@ -46,6 +47,7 @@ export class PosService {
     private readonly approvals: ApprovalsService,
     private readonly postingService: PostingService,
     private readonly mappingService: MappingService,
+    @Optional() private readonly docTemplates?: DocumentTemplatesService,
   ) {
     this.approvals.onChange("SUPPLIER_PO", (entityId, status) => this.onApproval(entityId, status));
   }
@@ -429,6 +431,11 @@ export class PosService {
     // klien tidak boleh menyetujui sendiri lewat body.
     const targetStatus = parentPr ? "DISETUJUI" : "MENUNGGU_PERSETUJUAN";
 
+    const templateSnapshot =
+      targetStatus === "DISETUJUI" && this.docTemplates
+        ? ((await this.docTemplates.buildSnapshot("PO").catch(() => null)) as never)
+        : undefined;
+
     const row = await this.prisma.main.supplierPO.create({
       data: {
         number,
@@ -444,6 +451,7 @@ export class PosService {
         fileId: dto.fileId,
         doFileId: dto.doFileId,
         createdById: user.id,
+        ...(templateSnapshot ? { templateSnapshot } : {}),
         items: {
           create: resolvedItems.map((i) => ({
             productId: i.productId ?? null,

@@ -6,7 +6,7 @@ describe("AccountingReportService — reversal net zero", () => {
     const capturedWheres: any[] = [];
     const accounts = [
       { code: "1000.01", name: "Kas Kecil", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: true, parentCode: "1000", status: "AKTIF" },
-      { code: "1000.02", name: "Bank Mandiri PT GMP", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: true, parentCode: "1000", status: "AKTIF" },
+      { code: "1000.02", name: "Bank Utama", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: true, isCash: true, parentCode: "1000", status: "AKTIF" },
       { code: "2103", name: "Hutang Biaya", category: "Kewajiban Jangka Pendek", normalBalance: "KREDIT", isPostable: true, isCash: false, parentCode: null, status: "AKTIF" },
     ];
     // Simulasi: EXP-010/PAY awalnya Cr 1000.02 100rb (status REVERSED), dibalik Dr 1000.02 100rb (status POSTED), lalu diposting ulang Cr 1000.01 100rb (status POSTED)

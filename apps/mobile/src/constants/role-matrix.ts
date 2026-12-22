@@ -34,10 +34,10 @@
  * (peran kustom hanya dilengkapi hak dasar karyawan yang belum terisi) — lihat SettingsService.upgradeRoleMatrix.
  */
 
-export const ROLE_MATRIX_VERSION = 19;
+export const ROLE_MATRIX_VERSION = 20;
 
 export const ROLE_MODULE_KEYS = [
-  "leads", "quotations", "surveys", "poc-reports", "visit-reports", "maintenance-reports", "maintenance", "fixed-assets", "subscriptions", "contracts", "file-management", "general-files", "customers", "po-client",
+  "leads", "quotations", "surveys", "poc-reports", "visit-reports", "maintenance-reports", "maintenance", "fixed-assets", "subscriptions", "contracts", "file-management", "general-files", "lending", "customers", "po-client",
   "projects", "tasks", "delivery-notes",
   "purchase-requests", "supplier-pos", "supplier-bills", "shipments", "receiving", "stock", "opname", "damage-reports",
   "suppliers", "warehouses", "products",
@@ -60,6 +60,7 @@ const EMPLOYEE: Record<string, string> = {
   products: "L",
   customers: "L",
   "general-files": "MLCUAE",
+  lending: "MLC",
 };
 
 const all = (actions: string) => Object.fromEntries(ROLE_MODULE_KEYS.map((k) => [k, actions]));
@@ -204,6 +205,7 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       stock: "MLCUP",
       opname: "MLCUV",
       "damage-reports": "MLCUV",
+      lending: "MLCUVE",
       suppliers: "MLCUAE",
       products: "MLCUAP",
       warehouses: "MLCU",
@@ -242,6 +244,7 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       "delivery-notes": "MLPV",
       opname: "MLV",
       "damage-reports": "MLV",
+      lending: "MLCUVE",
       surveys: "MLV",
       "maintenance-reports": "ML",
       receiving: "MLP",
@@ -269,6 +272,7 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       receiving: "MLCU", // konfirmasi fisik barang; persetujuan oleh Procurement
       "delivery-notes": "MLCU",
       "damage-reports": "MLCU",
+      lending: "MLCUE",
       maintenance: "", // tanpa akses Manajemen Maintenance
       "maintenance-reports": "", // tanpa akses Laporan Maintenance
       "fixed-assets": "", // tanpa akses Aset Tetap
@@ -336,6 +340,7 @@ export const STANDARD_ROLES: Record<string, { name: string; description: string;
       stock: "MLPE",
       opname: "MLE",
       "damage-reports": "MLE",
+      lending: "MLE",
       suppliers: "MLE",
       warehouses: "MLE",
       products: "MLPE",

@@ -17,6 +17,7 @@ import { ConvertProformaDto, InvoiceOutDto, PaymentDto } from "./dto.js";
 
 import { UploadService } from "../upload/upload.service.js";
 import { LetterheadService } from "../common/letterhead/letterhead.service.js";
+import { DocumentTemplatesService } from "../settings/document-templates.service.js";
 import { PostingService } from "../accounting/posting.service.js";
 import { MappingService } from "../accounting/mapping.service.js";
 import { PostingRules, withheldTax } from "../accounting/posting.rules.js";
@@ -51,6 +52,7 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
     private readonly mappingService: MappingService,
     private readonly letterhead: LetterheadService,
     @Optional() private readonly entitlements?: EntitlementsService,
+    @Optional() private readonly docTemplates?: DocumentTemplatesService,
   ) {}
 
   /**
@@ -985,6 +987,11 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
       ? Math.min((await this.proformaAdvanceOf(opts.proformaId)).gross, total)
       : 0;
 
+    const templateSnapshot =
+      initialStatus !== "DRAFT" && this.docTemplates
+        ? ((await this.docTemplates.buildSnapshot("INVOICE").catch(() => null)) as never)
+        : undefined;
+
     const row = await this.prisma.main.invoiceOut.create({
       data: {
         number,
@@ -1004,6 +1011,7 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
         status: initialStatus as never,
         fileId: dto.fileId,
         isProforma,
+        ...(templateSnapshot ? { templateSnapshot } : {}),
       },
       include: { customer: true, clientPo: { select: { id: true, number: true, amount: true } } },
     });

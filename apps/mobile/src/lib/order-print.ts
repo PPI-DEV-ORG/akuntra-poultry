@@ -61,42 +61,69 @@ export function printOrderDocument(opts: {
   summaryLines?: { label: string; amount: number }[];
   /** Perkiraan tiba / tanggal kirim yang diminta (PO). */
   deliveryDate?: string;
+  /** Override judul, warna tema, dan snapshot template dokumen terbit. */
+  customTitle?: string;
+  primaryColor?: string;
+  templateSnapshot?: {
+    title?: string;
+    subtitle?: string;
+    logoFileId?: string;
+    letterheadFileId?: string;
+    companyName?: string;
+    companyAddress?: string;
+    companyPhone?: string;
+    defaultNote?: string;
+    primaryColor?: string;
+  } | null;
 }) {
   if (typeof window === "undefined") return;
 
   const profile = readCachedCompanyProfile();
-  // Kop surat: gambar kop dari Pengaturan (bila ada) atau disusun dari logo + identitas perusahaan
-  const letterheadUrl = profile.letterheadFileId ? authFileUrl(profile.letterheadFileId) : "";
+  const snap = opts.templateSnapshot ?? null;
+  const accentColor =
+    opts.primaryColor ||
+    snap?.primaryColor ||
+    profile.accentColor ||
+    "#1f2a6b";
+  // Kop surat: gambar kop dari snapshot/Pengaturan (bila ada) atau disusun dari logo + identitas perusahaan
+  const letterheadId = snap?.letterheadFileId || profile.letterheadFileId;
+  const letterheadUrl = letterheadId ? authFileUrl(letterheadId) : "";
   // PO: penerbit = karyawan yang mencetak (bila dikirim), bukan penanda tangan default profil perusahaan
   const signatoryTitle = escapeHtml(opts.senderName ? opts.senderTitle || "" : profile.signatoryTitle || "");
-  const poTermsHtml =
-    opts.docType === "PO" && profile.poTerms?.trim()
-      ? profile.poTerms
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .map((l) => `<li>${escapeHtml(l)}</li>`)
-          .join("")
-      : "";
-  const compName = escapeHtml(opts.companyName || profile.name || "CV. GHINA MULTI PRIMA");
+  const effectiveTermsText = snap?.defaultNote?.trim() || (opts.docType === "PO" ? profile.poTerms?.trim() : "");
+  const poTermsHtml = effectiveTermsText
+    ? effectiveTermsText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => `<li>${escapeHtml(l)}</li>`)
+        .join("")
+    : "";
+  const compName = escapeHtml(opts.companyName || snap?.companyName || profile.name || "CV. GHINA MULTI PRIMA");
   const compTagline = escapeHtml(opts.companyTagline || profile.tagline || "Perdagangan Umum & Jasa");
-  const compAddress = escapeHtml(opts.companyAddress ?? profile.address ?? "");
-  const compPhone = escapeHtml(opts.companyPhone ?? profile.phone ?? "");
+  const compAddress = escapeHtml(opts.companyAddress ?? snap?.companyAddress ?? profile.address ?? "");
+  const compPhone = escapeHtml(opts.companyPhone ?? snap?.companyPhone ?? profile.phone ?? "");
   const compSignatory = escapeHtml(opts.senderName || profile.signatoryName || profile.name || "CV. GHINA MULTI PRIMA");
-  const logoUrl = opts.companyLogoUrl || (profile.logoFileId ? authFileUrl(profile.logoFileId) : "");
+  const logoId = snap?.logoFileId || profile.logoFileId;
+  const logoUrl = opts.companyLogoUrl || (logoId ? authFileUrl(logoId) : "");
 
   const isSo = opts.docType === "SO";
   const isDo = opts.docType === "DO";
-  const title = isDo
+  const defaultTitle = isDo
     ? "DELIVERY ORDER (DO) / SURAT JALAN"
     : isSo
       ? "SALES ORDER (SO)"
       : "PURCHASE ORDER (PO)";
-  const subtitle = isDo
-    ? "Dokumen Resmi Pengiriman & Serah Terima Barang (Wajib Ditandatangani Kedua Pihak)"
-    : isSo
-      ? "Dokumen Konfirmasi Pesanan & Acuan Pengiriman (Delivery Order)"
-      : "Dokumen Resmi Pemesanan Barang / Jasa (Purchase Order)";
+  const title = escapeHtml(opts.customTitle || snap?.title || defaultTitle);
+  const subtitle = escapeHtml(
+    snap?.subtitle ||
+      (isDo
+        ? "Dokumen Resmi Pengiriman & Serah Terima Barang (Wajib Ditandatangani Kedua Pihak)"
+        : isSo
+          ? "Dokumen Konfirmasi Pesanan & Acuan Pengiriman (Delivery Order)"
+          : "Dokumen Resmi Pemesanan Barang / Jasa (Purchase Order)"),
+  );
+  void accentColor;
   const refLabel = isDo ? "Referensi No. SO / PO" : isSo ? "Referensi No. PO" : "Referensi No. SO";
   const totalAmount = Number(opts.totalAmount ?? 0);
   const safeDocNumber = escapeHtml(opts.docNumber || "-");

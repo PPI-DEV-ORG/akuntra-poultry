@@ -1,6 +1,8 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { SettingsService } from "../settings/settings.service.js";
+import type { DocumentTemplateType, NumberResetRule } from "../generated/prisma/client.js";
+import { toWibDateIso } from "../common/utils/wib.js";
 
 export const DOC_TYPES = {
   penawaran: "nomor.penawaran",
@@ -14,6 +16,7 @@ export const DOC_TYPES = {
   uangJalan: "nomor.uangJalan",
   invoiceIn: "nomor.supplier",
   proyek: "nomor.proyek",
+  peminjaman: "nomor.peminjaman",
 } as const;
 
 export type DocType = keyof typeof DOC_TYPES;
@@ -30,6 +33,16 @@ export const FORMAT_UMUM: Record<DocType, string> = {
   uangJalan: "PC/YYYY/MM/NNN",
   invoiceIn: "RNC/YYYY/MM/NNN",
   proyek: "PRJ/YYYY/NNN",
+  peminjaman: "LND/{YYYY}/{MM}/{0001}",
+};
+
+const TEMPLATE_TYPE_FOR_DOC: Partial<Record<DocType, DocumentTemplateType>> = {
+  penawaran: "QUOTATION",
+  clientPO: "SO",
+  pesanan: "PO",
+  suratJalan: "SURAT_JALAN",
+  invoiceOut: "INVOICE",
+  peminjaman: "LENDING",
 };
 
 const ROMAN_MONTHS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
@@ -46,10 +59,17 @@ export function applyFormat(format: string, year: number, month: number, seq: nu
     .replace(/\{YY\}|\bYY\b/g, yy)
     .replace(/\{BULAN_ROMAWI\}|\{ROMAN_MM\}|ROMAN_MM/g, romanMonth)
     .replace(/\{BULAN\}|\{MM\}|MM/g, pad(month, 2))
+    .replace(/\{(0+1)\}/g, (_m, zeros: string) => pad(seq, zeros.length))
     .replace(/\{NNNN\}|\{SEQ4\}|N{4}/g, pad(seq, 4))
     .replace(/\{NNN\}|\{SEQ3\}|\{SEQ\}|N{3}/g, pad(seq, 3))
-    .replace(/##{3}/g, pad(seq, 3))
+    .replace(/###/g, pad(seq, 3))
     .replace(/##/g, pad(seq, 2));
+}
+
+function buildPeriodKey(year: number, month: number, resetRule: NumberResetRule): string {
+  if (resetRule === "NEVER") return "ALL";
+  if (resetRule === "YEARLY") return String(year);
+  return `${year}-${pad(month, 2)}`;
 }
 
 @Injectable()
@@ -59,8 +79,27 @@ export class DocumentNumberService {
     private readonly settings: SettingsService,
   ) {}
 
-  private async format(docType: DocType, year: number, month: number, seq: number): Promise<string> {
+  private async resolveConfig(docType: DocType): Promise<{ format: string; resetRule: NumberResetRule }> {
     let format = FORMAT_UMUM[docType];
+    let resetRule: NumberResetRule = "MONTHLY";
+
+    const tplType = TEMPLATE_TYPE_FOR_DOC[docType];
+    if (tplType) {
+      try {
+        const tpl = await this.prisma.main.documentTemplate.findUnique({
+          where: { documentType: tplType },
+          select: { numberFormat: true, resetRule: true },
+        });
+        if (tpl?.numberFormat?.trim()) {
+          format = tpl.numberFormat.trim();
+          resetRule = tpl.resetRule ?? "MONTHLY";
+          return { format, resetRule };
+        }
+      } catch {
+        /* fallback ke SystemSetting */
+      }
+    }
+
     try {
       const saved = await this.settings.getValue(DOC_TYPES[docType]);
       if (saved && saved.trim()) format = saved.trim();
@@ -72,7 +111,7 @@ export class DocumentNumberService {
     } else if (docType === "clientPO") {
       format = format.replace(/^POC\//i, "SO/");
     }
-    return applyFormat(format, year, month, seq);
+    return { format, resetRule };
   }
 
   private async existsInDb(docType: DocType, candidate: string): Promise<boolean> {
@@ -99,6 +138,8 @@ export class DocumentNumberService {
           return Boolean(await this.prisma.main.invoiceIn.findFirst({ where: { number: candidate } }));
         case "proyek":
           return Boolean(await this.prisma.main.project.findFirst({ where: { name: candidate } }));
+        case "peminjaman":
+          return Boolean(await this.prisma.main.lendingTransaction.findFirst({ where: { loanNumber: candidate } }));
         default:
           return false;
       }
@@ -107,11 +148,19 @@ export class DocumentNumberService {
     }
   }
 
-  /** Nomor berikutnya: mengunci inkrement per jenis dokumen per bulan dan mencegah nomor kembar di database. */
+  private getWibYearMonth(at: Date): { year: number; month: number } {
+    const iso = toWibDateIso(at);
+    return {
+      year: Number(iso.slice(0, 4)),
+      month: Number(iso.slice(5, 7)),
+    };
+  }
+
+  /** Nomor berikutnya: mengunci inkrement per jenis dokumen sesuai aturan reset dan mencegah nomor kembar di database. */
   async next(docType: DocType, at: Date = new Date()): Promise<string> {
-    const year = at.getFullYear();
-    const month = at.getMonth() + 1;
-    const period = `${year}-${pad(month, 2)}`;
+    const { year, month } = this.getWibYearMonth(at);
+    const { format, resetRule } = await this.resolveConfig(docType);
+    const period = buildPeriodKey(year, month, resetRule);
 
     let candidate: string;
     do {
@@ -120,7 +169,7 @@ export class DocumentNumberService {
         update: { seq: { increment: 1 } },
         create: { docType, period, seq: 1 },
       });
-      candidate = await this.format(docType, year, month, row.seq);
+      candidate = applyFormat(format, year, month, row.seq);
     } while (await this.existsInDb(docType, candidate));
 
     return candidate;
@@ -128,17 +177,17 @@ export class DocumentNumberService {
 
   /** Saran nomor (tanpa mengunci) untuk tampilan form. */
   async suggest(docType: DocType, at: Date = new Date()): Promise<string> {
-    const year = at.getFullYear();
-    const month = at.getMonth() + 1;
-    const period = `${year}-${pad(month, 2)}`;
+    const { year, month } = this.getWibYearMonth(at);
+    const { format, resetRule } = await this.resolveConfig(docType);
+    const period = buildPeriodKey(year, month, resetRule);
     const row = await this.prisma.main.documentNumber.findUnique({
       where: { docType_period: { docType, period } },
     });
     let seq = (row?.seq ?? 0) + 1;
-    let candidate = await this.format(docType, year, month, seq);
+    let candidate = applyFormat(format, year, month, seq);
     while (await this.existsInDb(docType, candidate)) {
       seq++;
-      candidate = await this.format(docType, year, month, seq);
+      candidate = applyFormat(format, year, month, seq);
     }
     return candidate;
   }

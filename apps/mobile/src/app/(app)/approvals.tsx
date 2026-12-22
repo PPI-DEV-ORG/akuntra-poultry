@@ -70,7 +70,8 @@ export default function ApprovalsScreen() {
             a.module === "surveys" ||
             a.module === "purchase-requests" ||
             a.module === "delivery-notes" ||
-            a.module === "opname";
+            a.module === "opname" ||
+            a.module === "lending";
           if (a.status === "Menunggu") {
             const hasPendingForFinance = a.steps.some(
               (st: any) =>
@@ -86,7 +87,7 @@ export default function ApprovalsScreen() {
           }
         }
       } else if (role === "procurement") {
-        if (!["opname", "receiving", "purchase-requests"].includes(a.module)) return false;
+        if (!["opname", "receiving", "purchase-requests", "lending"].includes(a.module)) return false;
       } else if (role === "gudang") {
         if (!["receiving", "purchase-requests"].includes(a.module)) return false;
       }
@@ -119,7 +120,12 @@ export default function ApprovalsScreen() {
         return {
           ...a,
           pengaju: pengaju || "-",
-          displayNilai: a.module === "opname" ? `${a.nilai} SKU selisih` : rupiah(a.nilai),
+          displayNilai:
+            a.module === "opname"
+              ? `${a.nilai} SKU selisih`
+              : a.module === "lending"
+                ? "-"
+                : rupiah(a.nilai),
           diajukanPada: formatSubmittedWib(a.createdAt),
           waktuTunggu: a.jam >= 24 ? `${Math.round(a.jam / 24)} hari` : `${a.jam} jam`,
         };
@@ -193,7 +199,10 @@ export default function ApprovalsScreen() {
           columns={APPROVAL_COLUMNS}
           rows={list}
           pageSize={8}
-          onRowPress={(r) => router.push(`/${r.module}/${r.refId}` as any)}
+          onRowPress={(r) => {
+            if (!r.module) return;
+            router.push(`/${r.module}/${r.refId}` as any);
+          }}
           renderActions={(r) => (
             <View className="flex-row items-center gap-1.5">
               {r.status === "Disetujui" ? (
@@ -231,7 +240,10 @@ export default function ApprovalsScreen() {
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2"
-                  onPress={() => router.push(`/${r.module}/${r.refId}` as any)}
+                  onPress={() => {
+                    if (!r.module) return;
+                    router.push(`/${r.module}/${r.refId}` as any);
+                  }}
                 >
                   <Text className="text-primary text-[11px]">Buka</Text>
                 </Button>
