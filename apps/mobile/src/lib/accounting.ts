@@ -31,7 +31,7 @@ export const CHART_OF_ACCOUNTS: Record<string, CoaAccount> = {
   // 1000 KAS & BANK
   "1000": { code: "1000", name: "Kas & Bank (Header)", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: false },
   "1000.01": { code: "1000.01", name: "Kas Kecil", category: "Aset Lancar", normalBalance: "DEBIT", type: "cash/bank", parentCode: "1000", isCash: true },
-  "1000.02": { code: "1000.02", name: "Bank Mandiri PT GMP", category: "Aset Lancar", normalBalance: "DEBIT", type: "cash/bank", parentCode: "1000", isCash: true },
+  "1000.02": { code: "1000.02", name: "Bank Utama", category: "Aset Lancar", normalBalance: "DEBIT", type: "cash/bank", parentCode: "1000", isCash: true },
 
   // 1100 PIUTANG
   "1100": { code: "1100", name: "Piutang (Header)", category: "Aset Lancar", normalBalance: "DEBIT", isPostable: false },
@@ -261,7 +261,7 @@ export function getKasBankAccounts(): { code: string; name: string; rawName: str
   const list = Object.values(merged);
   if (list.length === 0) {
     return [
-      { code: "1000.02", name: "Bank Mandiri PT GMP [1000.02]", rawName: "Bank Mandiri PT GMP" },
+      { code: "1000.02", name: "Bank Utama [1000.02]", rawName: "Bank Utama" },
       { code: "1000.01", name: "Kas Kecil [1000.01]", rawName: "Kas Kecil" },
     ];
   }

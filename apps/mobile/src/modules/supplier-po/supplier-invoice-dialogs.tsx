@@ -8,6 +8,8 @@ import {
   CreditCard,
   ExternalLink,
   Pencil,
+  Ban,
+  RotateCcw,
 } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -23,7 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/akuntra/basics";
 import { StatusBadge } from "@/components/akuntra/status-badge";
-import { DatePicker, formatThousands, SearchableSelect, SupplierSelect } from "@/components/akuntra/dialogs";
+import { DatePicker, formatThousands, SearchableSelect, SupplierSelect, ConfirmDialog } from "@/components/akuntra/dialogs";
 import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
 import { openFilePreview } from "@/components/akuntra/file-preview-modal";
 import { useApp } from "@/store/app-store";
@@ -62,8 +64,11 @@ export function SupplierInvoiceDetailDialog({
   canEdit?: boolean;
   onOpenPo?: (supplierPoId: string | number) => void;
 }) {
-  const { data } = useApp();
+  const { data, reload, toast } = useApp();
   const [freshInvoice, setFreshInvoice] = React.useState<Row | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = React.useState(false);
+  const [voidTarget, setVoidTarget] = React.useState<any | null>(null);
+  const [busyAction, setBusyAction] = React.useState(false);
 
   const rawId = React.useMemo(() => {
     if (!invoice) return "";
@@ -107,10 +112,57 @@ export function SupplierInvoiceDetailDialog({
   const total = Number(displayInvoice.total || 0);
   const paid = Number(displayInvoice.terbayar || 0);
   const sisa = Math.max(0, total - paid);
-  const lunas = paid >= total && total > 0;
+  const isBatal =
+    String(displayInvoice.status || "").toUpperCase() === "BATAL" ||
+    String(displayInvoice.status || "").toLowerCase() === "dibatalkan";
+  const lunas = !isBatal && paid >= total && total > 0;
   const payments: any[] = Array.isArray(displayInvoice._payments) ? displayInvoice._payments : [];
   const effectiveTransferFileId =
     displayInvoice.transferFileId || payments.find((p) => p.fileId)?.fileId || null;
+
+  async function refreshDetail() {
+    if (!rawId || String(rawId).startsWith("offline-")) return;
+    try {
+      const res = await api<any>("GET", `/invoice-in/${rawId}`);
+      if (res) setFreshInvoice(adaptRow("invoiceIn", res));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleCancelInvoice() {
+    if (!rawId || busyAction) return;
+    setBusyAction(true);
+    try {
+      await api("POST", `/invoice-in/${rawId}/status`, { status: "BATAL" });
+      await reload();
+      toast("Invoice Masuk dibatalkan & jurnal COA berhasil di-reversal");
+      setCancelConfirmOpen(false);
+      onOpenChange(false);
+    } catch (e: any) {
+      toast(e?.message ?? "Gagal membatalkan invoice masuk", "danger");
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
+  async function handleVoidPayment() {
+    if (!rawId || !voidTarget?.id || busyAction) return;
+    setBusyAction(true);
+    try {
+      await api(
+        "DELETE",
+        `/invoice-in/${rawId}/payments/${voidTarget.id}?reason=${encodeURIComponent("Pembayaran dibatalkan oleh pengguna")}`,
+      );
+      await Promise.all([reload(), refreshDetail()]);
+      toast("Pembayaran di-void & jurnal pelunasan di-reversal");
+      setVoidTarget(null);
+    } catch (e: any) {
+      toast(e?.message ?? "Gagal membatalkan pembayaran", "danger");
+    } finally {
+      setBusyAction(false);
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -336,30 +388,56 @@ export function SupplierInvoiceDetailDialog({
                       {p.date} · {p.method || "TRANSFER"} {p.reference ? `(${p.reference})` : ""}
                     </Text>
                   </View>
-                  {p.fileId || effectiveTransferFileId ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 flex-row items-center gap-1"
-                      onPress={() => openDownloadFile(p.fileId || effectiveTransferFileId)}
-                    >
-                      <Eye size={12} color={colors.primary} />
-                      <Text className="text-xs text-primary">Bukti Transfer</Text>
-                    </Button>
-                  ) : null}
+                  <View className="flex-row items-center gap-1">
+                    {p.fileId || effectiveTransferFileId ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 flex-row items-center gap-1"
+                        onPress={() => openDownloadFile(p.fileId || effectiveTransferFileId)}
+                      >
+                        <Eye size={12} color={colors.primary} />
+                        <Text className="text-xs text-primary">Bukti Transfer</Text>
+                      </Button>
+                    ) : null}
+                    {canPay && !isBatal && p.id ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyAction}
+                        className="h-7 px-2 flex-row items-center gap-1 hover:bg-danger/10"
+                        onPress={() => setVoidTarget(p)}
+                      >
+                        <RotateCcw size={12} color={colors.danger} />
+                        <Text className="text-xs text-danger">Void</Text>
+                      </Button>
+                    ) : null}
+                  </View>
                 </View>
               ))
             )}
           </View>
         </View>
 
-        <DialogFooter className="flex-row items-center justify-end gap-2 pt-2">
-          <Button variant="outline" onPress={() => onOpenChange(false)}>
+        <DialogFooter className="flex-row flex-wrap items-center justify-end gap-2 pt-2">
+          <Button variant="outline" onPress={() => onOpenChange(false)} disabled={busyAction}>
             <Text>Tutup</Text>
           </Button>
-          {canEdit && onEditPress ? (
+          {!isBatal && (canEdit || canPay) ? (
             <Button
               variant="outline"
+              disabled={busyAction}
+              onPress={() => setCancelConfirmOpen(true)}
+              className="border-danger/50 flex-row items-center gap-1.5"
+            >
+              <Ban size={14} color={colors.danger} />
+              <Text className="text-danger font-medium">Batalkan Tagihan</Text>
+            </Button>
+          ) : null}
+          {!isBatal && canEdit && onEditPress ? (
+            <Button
+              variant="outline"
+              disabled={busyAction}
               onPress={() => {
                 onOpenChange(false);
                 onEditPress(displayInvoice);
@@ -370,8 +448,9 @@ export function SupplierInvoiceDetailDialog({
               <Text className="font-medium">Edit Faktur Masuk</Text>
             </Button>
           ) : null}
-          {!lunas && canPay && onPayPress ? (
+          {!isBatal && !lunas && canPay && onPayPress ? (
             <Button
+              disabled={busyAction}
               onPress={() => {
                 onOpenChange(false);
                 onPayPress(displayInvoice);
@@ -384,6 +463,34 @@ export function SupplierInvoiceDetailDialog({
           ) : null}
         </DialogFooter>
       </DialogContent>
+
+      <ConfirmDialog
+        open={cancelConfirmOpen}
+        onOpenChange={(v) => !v && setCancelConfirmOpen(false)}
+        title="Batalkan Invoice Masuk ini?"
+        description={
+          paid > 0
+            ? `Invoice ${displayInvoice.nomor || `#${rawId}`} sudah memiliki pembayaran ${rupiah(paid)}. Membatalkan akan membalik (reversal) jurnal pelunasan dan jurnal tagihan di COA, serta mengubah status menjadi BATAL.`
+            : `Invoice ${displayInvoice.nomor || `#${rawId}`} akan dibatalkan dan jurnal tagihan terkait di COA akan dibalik (reversal).`
+        }
+        confirmLabel={busyAction ? "Memproses..." : "Ya, Batalkan & Reversal"}
+        destructive
+        onConfirm={() => {
+          void handleCancelInvoice();
+        }}
+      />
+
+      <ConfirmDialog
+        open={!!voidTarget}
+        onOpenChange={(v) => !v && setVoidTarget(null)}
+        title="Void Pembayaran ini?"
+        description={`Pembayaran sebesar ${rupiah(voidTarget?.amount || 0)} akan dibatalkan (void), jurnal pelunasan di COA akan dibalik (reversal), dan sisa tagihan akan kembali.`}
+        confirmLabel={busyAction ? "Memproses..." : "Ya, Void Pembayaran"}
+        destructive
+        onConfirm={() => {
+          void handleVoidPayment();
+        }}
+      />
     </Dialog>
   );
 }
@@ -396,6 +503,15 @@ const INVOICE_IN_CATEGORY_OPTIONS = [
   { code: "6203.02", label: "Servis Kendaraan / BBM / Operasional Lapangan [6203.02]", category: "Operasional Kendaraan" },
   { code: "6202.06", label: "Pembelian ATK & Perlengkapan Kantor [6202.06]", category: "ATK & Perlengkapan Kantor" },
   { code: "6202.07", label: "Tagihan Jasa / Operasional Umum Lainnya [6202.07]", category: "Tagihan Operasional Lainnya" },
+  { code: "6120", label: "Langganan Cloud Hosting & VPS [6120]", category: "Langganan / Subscription" },
+  { code: "6121", label: "Langganan Domain & DNS [6121]", category: "Langganan / Subscription" },
+  { code: "6122", label: "Langganan Lisensi & Software SaaS [6122]", category: "Langganan / Subscription" },
+  { code: "6123", label: "Langganan Email & Kolaborasi Bisnis [6123]", category: "Langganan / Subscription" },
+  { code: "6124", label: "Langganan Internet & Konektivitas [6124]", category: "Langganan / Subscription" },
+  { code: "6125", label: "Langganan Sertifikat SSL & Keamanan [6125]", category: "Langganan / Subscription" },
+  { code: "6126", label: "Langganan Cloud Storage & Backup [6126]", category: "Langganan / Subscription" },
+  { code: "6127", label: "Langganan API & Platform Usage [6127]", category: "Langganan / Subscription" },
+  { code: "1401", label: "Biaya Dibayar di Muka / Prepaid [1401]", category: "Langganan / Subscription" },
   { code: "1200", label: "Pembelian Barang Stok / Persediaan Gudang [1200]", category: "Tagihan Pemasok (Stok)" },
   { code: "5101", label: "Tagihan Subkon / Material Proyek [5101 - HPP Proyek]", category: "Tagihan Proyek" },
 ];
@@ -421,10 +537,21 @@ function SupplierInvoiceEditForm({
   const [selectedSupplierPoId, setSelectedSupplierPoId] = React.useState<string>(() =>
     invoice.supplierPoId ? String(invoice.supplierPoId) : ""
   );
-  const [categoryCode, setCategoryCode] = React.useState<string>(() => {
-    if (invoice.debitAccount && INVOICE_IN_CATEGORY_OPTIONS.some((o) => o.code === invoice.debitAccount)) {
-      return String(invoice.debitAccount);
+  const categoryOptions = React.useMemo(() => {
+    const rawDebit = String(invoice.debitAccount || "").trim();
+    if (rawDebit && !INVOICE_IN_CATEGORY_OPTIONS.some((o) => o.code === rawDebit)) {
+      const catName = String(invoice.category || invoice.jenis || "Tagihan Operasional Lainnya").trim();
+      return [
+        { code: rawDebit, label: `${catName} [${rawDebit}]`, category: catName },
+        ...INVOICE_IN_CATEGORY_OPTIONS,
+      ];
     }
+    return INVOICE_IN_CATEGORY_OPTIONS;
+  }, [invoice.debitAccount, invoice.category, invoice.jenis]);
+
+  const [categoryCode, setCategoryCode] = React.useState<string>(() => {
+    const rawDebit = String(invoice.debitAccount || "").trim();
+    if (rawDebit) return rawDebit;
     const foundByCat = INVOICE_IN_CATEGORY_OPTIONS.find(
       (o) => o.category.toLowerCase() === String(invoice.category || invoice.jenis || "").toLowerCase()
     );
@@ -521,8 +648,8 @@ function SupplierInvoiceEditForm({
 
       const targetId = String((invoice as any).rawId ?? String(invoice.id).replace(/^in-/, ""));
       const selectedCatOpt =
-        INVOICE_IN_CATEGORY_OPTIONS.find((o) => o.code === categoryCode) ||
-        INVOICE_IN_CATEGORY_OPTIONS[0]!;
+        categoryOptions.find((o) => o.code === categoryCode) ||
+        categoryOptions[0]!;
 
       await api("PATCH", `/invoice-in/${targetId}`, {
         number: nomor.trim(),
@@ -571,14 +698,14 @@ function SupplierInvoiceEditForm({
           <FormField label="Kategori Tagihan / Akun Beban (COA)" required>
             <SearchableSelect
               value={
-                INVOICE_IN_CATEGORY_OPTIONS.find((o) => o.code === categoryCode)?.label ||
-                INVOICE_IN_CATEGORY_OPTIONS[0]!.label
+                categoryOptions.find((o) => o.code === categoryCode)?.label ||
+                categoryOptions[0]!.label
               }
               onChange={(val) => {
-                const found = INVOICE_IN_CATEGORY_OPTIONS.find((o) => o.label === val);
+                const found = categoryOptions.find((o) => o.label === val);
                 if (found) setCategoryCode(found.code);
               }}
-              options={INVOICE_IN_CATEGORY_OPTIONS.map((o) => o.label)}
+              options={categoryOptions.map((o) => o.label)}
               placeholder="Pilih kategori tagihan / akun COA..."
             />
           </FormField>

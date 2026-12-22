@@ -4,6 +4,14 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { PageHeader } from "@/components/akuntra/basics";
 import { SearchableSelect } from "@/components/akuntra/dialogs";
 import { colors } from "@/tokens";
@@ -120,7 +128,34 @@ export function FixedAssetsScreen({
     null,
   );
 
+  const [deleteTarget, setDeleteTarget] = React.useState<FaAsset | null>(null);
+  const [reverseOnDelete, setReverseOnDelete] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+
   const [showCatLoc, setShowCatLoc] = React.useState(false);
+
+  async function handlePermanentDelete() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await api(
+        "DELETE",
+        `/fixed-assets/${deleteTarget.id}?reverseJournals=${reverseOnDelete ? "true" : "false"}`,
+      );
+      toast(
+        reverseOnDelete
+          ? `Aset ${deleteTarget.assetCode} dihapus permanen & jurnal COA terkait di-reversal`
+          : `Aset ${deleteTarget.assetCode} berhasil dihapus permanen`,
+      );
+      setDeleteTarget(null);
+      setReverseOnDelete(false);
+      await Promise.all([fetchAssets(), fetchLookups()]);
+    } catch (e: any) {
+      toast(e?.message ?? "Gagal menghapus permanen aset", "danger");
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   // Fetch Master Data
   const fetchLookups = React.useCallback(async () => {
@@ -761,7 +796,22 @@ export function FixedAssetsScreen({
                               </TooltipContent>
                             </Tooltip>
                           </>
-                        ) : null}
+                        ) : (
+                          <Tooltip delayDuration={150}>
+                            <TooltipTrigger
+                              className="h-8 w-8 items-center justify-center rounded-lg p-1.5 hover:bg-destructive/10"
+                              onPress={() => {
+                                setReverseOnDelete(false);
+                                setDeleteTarget(asset);
+                              }}
+                            >
+                              <Trash2 size={14} className="text-destructive" />
+                            </TooltipTrigger>
+                            <TooltipContent side="top">
+                              <Text>Hapus Permanen Aset</Text>
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
                       </View>
                     </View>
                   );
@@ -832,6 +882,11 @@ export function FixedAssetsScreen({
             setSelectedAssetForEdit(a);
             setShowDetail(false);
             setShowForm(true);
+          }}
+          onOpenDelete={(a) => {
+            setShowDetail(false);
+            setReverseOnDelete(false);
+            setDeleteTarget(a);
           }}
         />
       )}
@@ -905,6 +960,70 @@ export function FixedAssetsScreen({
           onRefresh={fetchLookups}
         />
       )}
+
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteTarget(null);
+            setReverseOnDelete(false);
+          }
+        }}
+      >
+        <DialogContent className="w-[92vw] max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus Permanen Aset Tetap?</DialogTitle>
+            <DialogDescription>
+              Aset {deleteTarget?.assetCode} ({deleteTarget?.name}) beserta riwayat penyusutan, mutasi, dan disposal akan dihapus permanen dari daftar Aset Tetap.
+            </DialogDescription>
+          </DialogHeader>
+
+          <TouchableOpacity
+            onPress={() => setReverseOnDelete((prev) => !prev)}
+            className="flex-row items-start gap-2.5 rounded-xl border border-border bg-muted/20 p-3 my-1"
+          >
+            <View
+              className={`mt-0.5 h-5 w-5 items-center justify-center rounded border ${
+                reverseOnDelete ? "border-destructive bg-destructive" : "border-border bg-background"
+              }`}
+            >
+              {reverseOnDelete ? <Text className="text-[11px] font-bold text-white">✓</Text> : null}
+            </View>
+            <View className="flex-1">
+              <Text className="text-xs font-semibold text-foreground">
+                Sekalian balik (reversal) semua jurnal COA aset ini
+              </Text>
+              <Text className="text-[11px] text-muted-foreground mt-0.5">
+                Centang ini jika aset tersebut salah catat / data uji sehingga jurnal perolehan, penyusutan, dan disposal di COA ikut dibatalkan. Biarkan kosong jika penjualan/write-off memang sah secara akuntansi.
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <DialogFooter className="flex-row items-center justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              disabled={deleting}
+              onPress={() => {
+                setDeleteTarget(null);
+                setReverseOnDelete(false);
+              }}
+            >
+              <Text>Batal</Text>
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleting}
+              onPress={() => {
+                void handlePermanentDelete();
+              }}
+            >
+              <Text className="text-destructive-foreground font-semibold">
+                {deleting ? "Menghapus..." : "Ya, Hapus Permanen"}
+              </Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       </View>
     </ScrollView>
   );
