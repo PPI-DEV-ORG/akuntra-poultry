@@ -538,11 +538,11 @@ export function PoultrySortingScreen() {
                 className="rounded-xl border border-border/70 bg-card p-3.5 gap-1 active:bg-muted/40"
               >
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <Text className="text-base font-bold text-foreground">
+                  <Text className="text-base font-bold text-foreground shrink">
                     {s.batch?.batchCode ?? `#${s.batchId}`} • {tanggal(s.sortingDate)}
                     {s.dailyLog?.sessionCode ? ` · ${formatSessionLabel(s.dailyLog.sessionCode)}` : ""}
                   </Text>
-                  <View className="flex-row items-center gap-2">
+                  <View className="flex-row flex-wrap items-center gap-2">
                     <StatusBadge status="SELESAI" />
                     <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">
                       <Eye size={12} color="#64748B" />

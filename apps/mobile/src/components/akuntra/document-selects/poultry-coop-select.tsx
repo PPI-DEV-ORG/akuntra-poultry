@@ -127,17 +127,22 @@ export function PoultryCoopTableSelect({
           ) : null}
 
           <View className="rounded-xl border border-border/80 overflow-hidden bg-card">
-            <View className="flex-row items-center bg-muted/50 border-b border-border/80 px-4 py-2.5 gap-3 sm:gap-4">
-              <Text className="w-28 sm:w-32 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <View className="sm:hidden bg-muted/50 border-b border-border/80 px-3.5 py-2">
+              <Text className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Pilih Kandang
+              </Text>
+            </View>
+            <View className="hidden sm:flex flex-row items-center bg-muted/50 border-b border-border/80 px-4 py-2.5 gap-4">
+              <Text className="w-32 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Kode
               </Text>
               <Text className="flex-[1.5] min-w-[120px] text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Nama Kandang
               </Text>
-              <Text className="hidden sm:flex w-28 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-right">
+              <Text className="w-28 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-right">
                 Kapasitas
               </Text>
-              <Text className="w-36 sm:w-44 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-center">
+              <Text className="w-44 text-xs font-semibold uppercase tracking-wide text-muted-foreground text-center">
                 Status Kandang
               </Text>
             </View>
@@ -168,9 +173,7 @@ export function PoultryCoopTableSelect({
                         onSelect(c);
                         setOpen(false);
                       }}
-                      className={`flex-row items-center px-4 py-3 gap-3 sm:gap-4 ${
-                        idx > 0 ? "border-t border-border/50" : ""
-                      } ${
+                      className={`${idx > 0 ? "border-t border-border/50" : ""} ${
                         isOccupied
                           ? "bg-muted/30 opacity-60"
                           : active
@@ -178,47 +181,80 @@ export function PoultryCoopTableSelect({
                             : "active:bg-muted/40"
                       }`}
                     >
-                      <View className="w-28 sm:w-32 flex-row items-center gap-1.5">
-                        {active && !isOccupied ? <Check size={14} color="#01A481" /> : null}
-                        <Text
-                          className={`text-xs sm:text-sm font-mono ${
-                            active && !isOccupied ? "font-bold text-primary" : "font-medium text-foreground"
-                          }`}
-                          numberOfLines={1}
-                        >
-                          {c.code}
-                        </Text>
-                      </View>
-                      <View className="flex-[1.5] min-w-[120px]">
-                        <Text
-                          className={`text-sm ${
-                            active && !isOccupied ? "font-bold text-primary" : "font-semibold text-foreground"
-                          }`}
-                          numberOfLines={1}
-                        >
-                          {c.name}
-                        </Text>
-                        <Text className="text-xs text-muted-foreground sm:hidden">
-                          Kapasitas {c.capacityBirds.toLocaleString("id-ID")} ekr
-                        </Text>
-                      </View>
-                      <Text className="hidden sm:flex w-28 text-sm font-medium text-foreground text-right">
-                        {c.capacityBirds.toLocaleString("id-ID")} ekr
-                      </Text>
-                      <View className="w-36 sm:w-44 items-center">
-                        {occupiedBy ? (
-                          <View className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5">
-                            <Text className="text-[11px] font-semibold text-amber-600 dark:text-amber-400" numberOfLines={1}>
-                              Terisi · {occupiedBy.batchCode}
+                      {/* Mobile Card Row */}
+                      <View className="sm:hidden px-3.5 py-3 gap-1">
+                        <View className="flex-row flex-wrap items-center justify-between gap-2">
+                          <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
+                            {active && !isOccupied ? <Check size={14} color="#01A481" /> : null}
+                            <Text
+                              className={`text-sm flex-1 min-w-0 ${
+                                active && !isOccupied ? "font-bold text-primary" : "font-semibold text-foreground"
+                              }`}
+                              numberOfLines={1}
+                            >
+                              {c.code} · {c.name}
                             </Text>
                           </View>
-                        ) : (
-                          <View className="rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5">
-                            <Text className="text-[11px] font-semibold text-primary">
-                              Kosong / Siap
-                            </Text>
-                          </View>
-                        )}
+                          {occupiedBy ? (
+                            <View className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5">
+                              <Text className="text-[11px] font-semibold text-amber-600 dark:text-amber-400" numberOfLines={1}>
+                                Terisi · {occupiedBy.batchCode}
+                              </Text>
+                            </View>
+                          ) : (
+                            <View className="rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5">
+                              <Text className="text-[11px] font-semibold text-primary">
+                                Kosong / Siap
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text className="text-xs text-muted-foreground">
+                          Kapasitas {c.capacityBirds.toLocaleString("id-ID")} ekor
+                        </Text>
+                      </View>
+
+                      {/* Tablet/Desktop Table Row */}
+                      <View className="hidden sm:flex flex-row items-center px-4 py-3 gap-4">
+                        <View className="w-32 flex-row items-center gap-1.5">
+                          {active && !isOccupied ? <Check size={14} color="#01A481" /> : null}
+                          <Text
+                            className={`text-sm font-mono ${
+                              active && !isOccupied ? "font-bold text-primary" : "font-medium text-foreground"
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {c.code}
+                          </Text>
+                        </View>
+                        <View className="flex-[1.5] min-w-[120px]">
+                          <Text
+                            className={`text-sm ${
+                              active && !isOccupied ? "font-bold text-primary" : "font-semibold text-foreground"
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {c.name}
+                          </Text>
+                        </View>
+                        <Text className="w-28 text-sm font-medium text-foreground text-right">
+                          {c.capacityBirds.toLocaleString("id-ID")} ekr
+                        </Text>
+                        <View className="w-44 items-center">
+                          {occupiedBy ? (
+                            <View className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5">
+                              <Text className="text-[11px] font-semibold text-amber-600 dark:text-amber-400" numberOfLines={1}>
+                                Terisi · {occupiedBy.batchCode}
+                              </Text>
+                            </View>
+                          ) : (
+                            <View className="rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5">
+                              <Text className="text-[11px] font-semibold text-primary">
+                                Kosong / Siap
+                              </Text>
+                            </View>
+                          )}
+                        </View>
                       </View>
                     </Pressable>
                   );

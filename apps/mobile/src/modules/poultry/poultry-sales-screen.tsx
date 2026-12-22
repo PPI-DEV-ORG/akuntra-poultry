@@ -469,8 +469,8 @@ export function PoultrySalesScreen() {
                 key={po.id}
                 className="rounded-2xl border border-border/80 bg-card p-4 gap-3"
               >
-                <View className="flex-row flex-wrap items-start justify-between gap-2">
-                  <View className="flex-1 min-w-[200px]">
+                <View className="flex-col md:flex-row md:items-start md:justify-between gap-3">
+                  <View className="w-full md:flex-1 md:min-w-0">
                     <View className="flex-row flex-wrap items-center gap-2">
                       <Text className="text-base font-bold text-foreground">{po.poNumber}</Text>
                       <StatusBadge
@@ -491,7 +491,7 @@ export function PoultrySalesScreen() {
                     </Text>
                   </View>
 
-                  <View className="flex-row flex-wrap items-center gap-2">
+                  <View className="w-full md:w-auto flex-row flex-wrap items-center gap-2">
                     <Button size="sm" variant="outline" onPress={() => setDetailPo(po)}>
                       <Eye size={14} className="text-foreground" />
                       <Text>Detail</Text>
@@ -562,9 +562,9 @@ export function PoultrySalesScreen() {
               .map((dn) => (
               <View
                 key={dn.id}
-                className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2"
+                className="rounded-xl border border-border/70 bg-card p-3.5 flex-col md:flex-row md:items-center md:justify-between gap-3"
               >
-                <View className="flex-1 min-w-[200px]">
+                <View className="w-full md:flex-1 md:min-w-0">
                   <View className="flex-row flex-wrap items-center gap-2">
                     <Text className="text-base font-bold text-foreground">{dn.sjNumber}</Text>
                     <StatusBadge
@@ -588,7 +588,7 @@ export function PoultrySalesScreen() {
                       : ""}
                   </Text>
                 </View>
-                <View className="flex-row flex-wrap items-center gap-2">
+                <View className="w-full md:w-auto flex-row flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" onPress={() => setDetailDn(dn)}>
                     <Eye size={14} className="text-foreground" />
                     <Text>Detail</Text>

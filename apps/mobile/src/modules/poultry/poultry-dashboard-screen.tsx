@@ -1663,7 +1663,12 @@ export function PoultryDashboardScreen() {
               Kelola daftar strain ayam layer dan format nomor urut batch/flock otomatis.
             </DialogDescription>
           </DialogHeader>
-          <ScrollView className="max-h-[68vh]">
+          <ScrollView
+            className="flex-1 min-h-0 max-h-[52vh] sm:max-h-[68vh]"
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 16 }}
+          >
             <View className="gap-4 py-2">
               <View className="rounded-xl border border-border/80 bg-muted/20 p-3 gap-2">
                 <Text className="text-xs font-bold uppercase text-foreground">

@@ -1061,8 +1061,8 @@ export function PoultryDailyLogScreen() {
               </FormField>
 
               <View className="rounded-xl border border-border/80 bg-background/60 p-3 gap-3">
-                <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <View className="flex-1 min-w-0">
+                <View className="flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <View className="w-full sm:flex-1 sm:min-w-0">
                     <Text className="text-sm font-semibold text-foreground">
                       Obat / Vitamin / Vaksin / Desinfektan (Multiple)
                     </Text>
@@ -1070,14 +1070,14 @@ export function PoultryDailyLogScreen() {
                       Pilih dari stok gudang (pakai satuan terkecil: gram / ml / vial) atau catat pembelian langsung Kas Kecil.
                     </Text>
                   </View>
-                  <View className="flex-row flex-wrap gap-1.5">
+                  <View className="w-full sm:w-auto flex-row flex-wrap gap-2">
                     <Button size="sm" variant="outline" onPress={() => addOvkRow(false)}>
                       <Plus size={14} color={colors.primary} />
-                      <Text className="text-xs font-semibold text-primary">+ Dari Stok</Text>
+                      <Text className="text-xs font-semibold text-primary">Dari Stok</Text>
                     </Button>
                     <Button size="sm" variant="outline" onPress={() => addOvkRow(true)}>
                       <Plus size={14} color={colors.foreground} />
-                      <Text className="text-xs font-semibold">+ Beli Langsung (Kas Kecil)</Text>
+                      <Text className="text-xs font-semibold">Beli Langsung (Kas Kecil)</Text>
                     </Button>
                   </View>
                 </View>
@@ -1425,19 +1425,19 @@ export function PoultryDailyLogScreen() {
               <Pressable
                 key={l.id}
                 onPress={() => setDetailLog(l)}
-                className="rounded-xl border border-border/70 bg-card p-3.5 flex-row flex-wrap items-center justify-between gap-2 active:bg-muted/40"
+                className="rounded-xl border border-border/70 bg-card p-3.5 gap-1.5 active:bg-muted/40"
               >
-                <View className="min-w-0 flex-1">
+                <View className="w-full min-w-0">
                   <View className="flex-row flex-wrap items-center justify-between gap-2">
-                    <View className="flex-row flex-wrap items-center gap-2">
-                      <Text className="text-base font-bold text-foreground">
-                        {tanggal(l.logDate)} · {formatSessionLabel(l.sessionCode)}
-                      </Text>
+                    <Text className="text-base font-bold text-foreground shrink">
+                      {tanggal(l.logDate)} · {formatSessionLabel(l.sessionCode)}
+                    </Text>
+                    <View className="flex-row flex-wrap items-center gap-1.5">
                       <StatusBadge status={l.status} />
-                    </View>
-                    <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">
-                      <Eye size={12} color="#64748B" />
-                      <Text className="text-[11px] font-medium text-muted-foreground">Detail</Text>
+                      <View className="flex-row items-center gap-1 rounded-md border border-border/80 px-2 py-0.5">
+                        <Eye size={12} color="#64748B" />
+                        <Text className="text-[11px] font-medium text-muted-foreground">Detail</Text>
+                      </View>
                     </View>
                   </View>
                   <View className="flex-row flex-wrap gap-2 mt-1.5">
