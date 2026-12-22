@@ -378,7 +378,13 @@ export function DataTable({
                             {c.label}
                           </Text>
                           <View className="flex-1 items-end">
-                            <Cell fmt={c.fmt} value={val} />
+                            {c.bold ? (
+                              <Text className="text-xs font-bold text-foreground" numberOfLines={1}>
+                                {String(val ?? "-")}
+                              </Text>
+                            ) : (
+                              <Cell fmt={c.fmt} value={val} />
+                            )}
                           </View>
                         </View>
                       );
@@ -507,6 +513,10 @@ export function DataTable({
                       >
                         {c.primary ? (
                           <Text className="text-sm font-semibold text-foreground" numberOfLines={1} ellipsizeMode="tail">
+                            {String(r[c.key] ?? "-")}
+                          </Text>
+                        ) : c.bold ? (
+                          <Text className="text-sm font-bold text-foreground" numberOfLines={1} ellipsizeMode="tail">
                             {String(r[c.key] ?? "-")}
                           </Text>
                         ) : (

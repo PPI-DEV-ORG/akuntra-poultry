@@ -124,6 +124,7 @@ export default function StockScreen() {
         (p) =>
           String(p.nama ?? "").toLowerCase().includes(q) ||
           String(p.sku ?? "").toLowerCase().includes(q) ||
+          String(p.merk ?? p.brand ?? "").toLowerCase().includes(q) ||
           String(p.kategori ?? "").toLowerCase().includes(q)
       );
     }
