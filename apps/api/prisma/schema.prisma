@@ -758,13 +758,10 @@ model Customer {
   visitReports       VisitReport[]
   maintenanceReports MaintenanceReport[]
   calendarEvents     CalendarEvent[]     @relation("CalendarCustomer")
-<<<<<<< HEAD
   lpSalesOrders      LpSalesOrder[]
   lpBatchDisposals   LpBatchDisposal[]
   lpDepletionEvents  LpBatchDepletionEvent[]
-=======
   lendingBorrowings  LendingTransaction[] @relation("LendingCustomer")
->>>>>>> main
 
   @@index([name])
   @@index([status])
@@ -5157,6 +5154,8 @@ model LpDailyOvkItem {
   @@index([dailyLogId])
   @@index([productId])
   @@map("lp_daily_ovk_items")
+}
+
 // ─────────────── Pengaturan Template Dokumen Independen ───────────────
 
 enum DocumentTemplateType {
