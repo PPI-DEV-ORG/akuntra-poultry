@@ -55,9 +55,8 @@ export type ModuleKey =
   | "poultryDailyLogs"
   | "poultrySorting"
   | "poultrySales"
-  | "poultryAnalytics";
-  | "lending"
-  | "masterData";
+  | "poultryAnalytics"
+  | "lending";
 
 const ALL: Record<ModuleKey, Action[]> = {
   dashboard: ["M", "L", "C", "U", "A", "P", "V", "E"],
