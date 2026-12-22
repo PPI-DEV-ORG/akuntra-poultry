@@ -1,7 +1,12 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import type ExcelJS from "exceljs";
 import { SettingsService, type CompanyProfile } from "../../settings/settings.service.js";
+import {
+  DocumentTemplatesService,
+  type DocumentTemplateSnapshot,
+} from "../../settings/document-templates.service.js";
 import { UploadService } from "../../upload/upload.service.js";
+import type { DocumentTemplateType } from "../../generated/prisma/client.js";
 
 export const DEFAULT_COMPANY_NAME = "CV. GHINA MULTI PRIMA";
 export const DEFAULT_COMPANY_TAGLINE = "Perdagangan Umum & Jasa";
@@ -69,6 +74,8 @@ export interface ResolvedLetterhead {
   signatoryTitle: string;
   poTerms: string;
   accentColor?: string;
+  docTitle?: string;
+  defaultNote?: string;
   letterheadImage?: ResolvedImage;
   logoImage?: ResolvedImage;
 }
@@ -365,6 +372,7 @@ export class LetterheadService {
   constructor(
     private readonly settings: SettingsService,
     private readonly upload: UploadService,
+    @Optional() private readonly docTemplates?: DocumentTemplatesService,
   ) {}
 
   private async readImage(fileIdRaw?: string | number | null): Promise<ResolvedImage | undefined> {
@@ -411,6 +419,45 @@ export class LetterheadService {
       signatoryTitle: profile?.signatoryTitle?.trim() || "",
       poTerms: profile?.poTerms?.trim() || "",
       accentColor: normalizeAccentHex(profile?.accentColor),
+      letterheadImage,
+      logoImage,
+    };
+  }
+
+  /** Resolusi kop surat & warna tema spesifik jenis dokumen (atau snapshot dokumen yang sudah terbit). */
+  async resolveForTemplate(
+    docType?: DocumentTemplateType,
+    snapshot?: Partial<DocumentTemplateSnapshot> | null,
+  ): Promise<ResolvedLetterhead> {
+    const base = await this.resolve();
+    if (!docType && !snapshot) return base;
+
+    let src: Partial<DocumentTemplateSnapshot> | null = snapshot ?? null;
+    if (!src && docType && this.docTemplates) {
+      try {
+        src = await this.docTemplates.getByType(docType);
+      } catch {
+        src = null;
+      }
+    }
+    if (!src) return base;
+
+    const [letterheadImage, logoImage] = await Promise.all([
+      src.letterheadFileId ? this.readImage(src.letterheadFileId) : Promise.resolve(base.letterheadImage),
+      src.logoFileId ? this.readImage(src.logoFileId) : Promise.resolve(base.logoImage),
+    ]);
+
+    return {
+      ...base,
+      companyName: src.companyName?.trim() || base.companyName,
+      address: src.companyAddress?.trim() || base.address,
+      phone: src.companyPhone?.trim() || base.phone,
+      email: src.companyEmail?.trim() || base.email,
+      website: src.companyWebsite?.trim() || base.website,
+      npwp: src.companyNpwp?.trim() || base.npwp,
+      accentColor: src.primaryColor ? normalizeAccentHex(src.primaryColor) : base.accentColor,
+      docTitle: src.title?.trim() || undefined,
+      defaultNote: src.defaultNote ?? undefined,
       letterheadImage,
       logoImage,
     };

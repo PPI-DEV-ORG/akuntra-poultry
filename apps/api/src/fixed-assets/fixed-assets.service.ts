@@ -636,42 +636,103 @@ export class FixedAssetsService implements OnModuleInit {
     });
   }
 
-  async deleteAsset(id: number, user?: any) {
+  async deleteAsset(
+    id: number,
+    user?: any,
+    options?: { reverseJournals?: boolean },
+  ) {
     const asset = await this.getAsset(id);
-    if (Number(asset.accumulatedDepreciation) > 0) {
+    const isFinalizedDisposal =
+      asset.status === "DISPOSED" || asset.status === "WRITTEN_OFF";
+
+    if (!isFinalizedDisposal && Number(asset.accumulatedDepreciation) > 0) {
       throw new ConflictException(
-        `Aset '${asset.assetCode}' telah memiliki penyusutan buku dan tidak dapat dihapus permanen. Gunakan fitur Pelepasan Aset (Disposal).`,
+        `Aset '${asset.assetCode}' masih aktif dan telah memiliki penyusutan buku. Lakukan Pelepasan Aset (Disposal / Write-Off) terlebih dahulu sebelum menghapus permanen.`,
       );
     }
-    // Delete schedules & references
-    await this.db().faDepreciationSchedule.deleteMany({ where: { assetId: id } });
-    await this.db().faAmortizationSchedule.deleteMany({ where: { assetId: id } });
-    await this.db().faDepreciationBook.deleteMany({ where: { assetId: id } });
-    await this.db().faAssetAssignment.deleteMany({ where: { assetId: id } });
-    await this.db().faAssetTransfer.deleteMany({ where: { assetId: id } });
-    await this.db().faAssetLedger.deleteMany({ where: { assetId: id } });
 
-    // Reverse jurnal perolehan aset jika ada
-    try {
-      const acqJournal = await this.db().journalEntry.findFirst({
-        where: {
-          source: "FIXED_ASSET_ACQUISITION",
-          sourceId: id,
-          status: "POSTED",
-        },
-      });
-      if (acqJournal) {
-        await this.postingService.reverse(
-          acqJournal.id,
-          "Pembatalan perolehan aset tetap yang dihapus",
-          user?.id,
-        );
-      }
-    } catch (err: any) {
-      console.warn("Gagal reverse jurnal perolehan aset:", err);
-    }
+    const shouldReverseJournals =
+      options?.reverseJournals === true || !isFinalizedDisposal;
 
-    return this.db().faAsset.delete({ where: { id } });
+    const deleted = await this.db().$transaction(
+      async (tx: any) => {
+        if (shouldReverseJournals) {
+          // Kumpulkan semua jurnal terkait aset ini (perolehan, penyusutan, disposal, ledger)
+          const [acqJournals, disposals, depSchedules, ledgers] = await Promise.all([
+            tx.journalEntry.findMany({
+              where: {
+                source: "FIXED_ASSET_ACQUISITION",
+                sourceId: id,
+                status: "POSTED",
+              },
+              select: { id: true },
+            }),
+            tx.faAssetDisposal.findMany({
+              where: { assetId: id, journalEntryId: { not: null } },
+              select: { journalEntryId: true },
+            }),
+            tx.faDepreciationSchedule.findMany({
+              where: { assetId: id, journalEntryId: { not: null } },
+              select: { journalEntryId: true },
+            }),
+            tx.faAssetLedger.findMany({
+              where: { assetId: id, journalEntryId: { not: null } },
+              select: { journalEntryId: true },
+            }),
+          ]);
+
+          const candidateIds = Array.from(
+            new Set(
+              [
+                ...acqJournals.map((j: any) => j.id),
+                ...disposals.map((d: any) => d.journalEntryId),
+                ...depSchedules.map((s: any) => s.journalEntryId),
+                ...ledgers.map((l: any) => l.journalEntryId),
+              ]
+                .map((v) => Number(v))
+                .filter((v) => Number.isInteger(v) && v > 0),
+            ),
+          );
+
+          if (candidateIds.length > 0) {
+            const postedJournals = await tx.journalEntry.findMany({
+              where: { id: { in: candidateIds }, status: "POSTED" },
+              orderBy: { id: "desc" },
+              select: { id: true },
+            });
+            for (const je of postedJournals) {
+              await this.postingService.reverse(
+                je.id,
+                `Pembatalan jurnal aset tetap ${asset.assetCode} yang dihapus permanen`,
+                undefined,
+                undefined,
+                user?.id,
+                tx,
+              );
+            }
+          }
+        }
+
+        // Bersihkan seluruh relasi anak agar tidak terkena FK constraint
+        await tx.faDepreciationSchedule.deleteMany({ where: { assetId: id } });
+        await tx.faAmortizationSchedule.deleteMany({ where: { assetId: id } });
+        await tx.faDepreciationBook.deleteMany({ where: { assetId: id } });
+        await tx.faAssetAssignment.deleteMany({ where: { assetId: id } });
+        await tx.faAssetTransfer.deleteMany({ where: { assetId: id } });
+        await tx.faAssetDisposal.deleteMany({ where: { assetId: id } });
+        await tx.faAssetDocument.deleteMany({ where: { assetId: id } });
+        await tx.faAssetRevaluation.deleteMany({ where: { assetId: id } });
+        await tx.faAssetAuditItem.deleteMany({ where: { assetId: id } });
+        await tx.faAssetMaintenanceRef.deleteMany({ where: { assetId: id } });
+        await tx.faAssetLedger.deleteMany({ where: { assetId: id } });
+        await tx.maintPlanAsset.deleteMany({ where: { assetId: id } }).catch(() => null);
+
+        return tx.faAsset.delete({ where: { id } });
+      },
+      { timeout: 20_000 },
+    );
+
+    return deleted;
   }
 
   // ───────────────────────────────────────────────

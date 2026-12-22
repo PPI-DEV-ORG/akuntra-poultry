@@ -387,7 +387,9 @@ function DetailContent({
       ),
     ),
   );
-  const pendingCancellation = (sub.cancellationRequests ?? []).find((r) => r.status === "PENDING");
+  const pendingCancellation = (sub.cancellationRequests ?? []).find(
+    (r) => r.status === "PENDING" || r.status === "APPROVED",
+  );
   const latestUsage = (sub.usageRecords ?? [])[0];
   const allChecks = pendingCancellation
     ? [
@@ -928,15 +930,17 @@ function DetailContent({
                         <Button size="sm" variant="outline" onPress={() => decideCancellation(pendingCancellation.id, "REJECTED")}>
                           <Text className="text-[11px]">Tolak</Text>
                         </Button>
-                        <Button size="sm" variant="outline" onPress={() => decideCancellation(pendingCancellation.id, "APPROVED")}>
-                          <Text className="text-[11px]">Setujui</Text>
-                        </Button>
+                        {pendingCancellation.status === "PENDING" ? (
+                          <Button size="sm" variant="outline" onPress={() => decideCancellation(pendingCancellation.id, "APPROVED")}>
+                            <Text className="text-[11px]">Setujui</Text>
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           onPress={() => decideCancellation(pendingCancellation.id, "EXECUTED")}
                           disabled={!allChecks}
                         >
-                          <Text className="text-[11px]">Eksekusi</Text>
+                          <Text className="text-[11px]">Eksekusi Pembatalan</Text>
                         </Button>
                       </View>
                     ) : null}

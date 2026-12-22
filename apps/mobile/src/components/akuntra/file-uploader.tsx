@@ -458,12 +458,12 @@ export function FileUploader({
             <Text className="text-muted-foreground text-center text-[13px]">{hintProp ?? LIMIT[kind]}</Text>
           </div>
           {allowsPhoto ? (
-            <View className="flex-row flex-wrap gap-2">
-              <Button variant="outline" size="sm" onPress={openCamera} disabled={busy} className="gap-1.5">
+            <View className="flex-row flex-wrap justify-center gap-2 w-full">
+              <Button variant="outline" size="sm" onPress={openCamera} disabled={busy} className="flex-1 min-w-[140px] justify-center gap-1.5">
                 <Camera size={15} color={colors.primary} />
                 <Text className="text-xs font-semibold">Ambil Foto (Kamera)</Text>
               </Button>
-              <Button variant="outline" size="sm" onPress={() => webInputRef.current?.click()} disabled={busy} className="gap-1.5">
+              <Button variant="outline" size="sm" onPress={() => webInputRef.current?.click()} disabled={busy} className="flex-1 min-w-[140px] justify-center gap-1.5">
                 <ImageIcon size={15} color={colors.text} />
                 <Text className="text-xs font-medium">Pilih dari Galeri / File</Text>
               </Button>
@@ -473,21 +473,21 @@ export function FileUploader({
       ) : (
         <View className="border-border bg-panel/40 items-center gap-2 rounded-xl border border-dashed px-4 py-5">
           <Upload size={20} color={colors.muted} />
-          <View className="flex-row flex-wrap justify-center gap-2">
+          <View className="flex-row flex-wrap justify-center gap-2 w-full">
             {allowsPhoto ? (
-              <Button variant="outline" size="sm" onPress={openCamera} disabled={busy} className="gap-1.5">
+              <Button variant="outline" size="sm" onPress={openCamera} disabled={busy} className="flex-1 min-w-[130px] justify-center gap-1.5">
                 <Camera size={15} color={colors.primary} />
                 <Text className="text-xs font-semibold">{busy ? "Memproses..." : "Ambil Foto (Kamera)"}</Text>
               </Button>
             ) : null}
             {allowsDocument ? (
-              <Button variant="outline" size="sm" onPress={() => void pickDocumentAndStage()} disabled={busy} className="gap-1.5">
+              <Button variant="outline" size="sm" onPress={() => void pickDocumentAndStage()} disabled={busy} className="flex-1 min-w-[130px] justify-center gap-1.5">
                 <FileText size={15} color={colors.primary} />
                 <Text className="text-xs font-semibold">Pilih File / Dokumen</Text>
               </Button>
             ) : null}
             {allowsPhoto || kind === "video" ? (
-              <Button variant="outline" size="sm" onPress={add} disabled={busy} className="gap-1.5">
+              <Button variant="outline" size="sm" onPress={add} disabled={busy} className="flex-1 min-w-[130px] justify-center gap-1.5">
                 <Paperclip size={15} color={colors.text} />
                 <Text className="text-xs font-medium">Pilih dari Galeri</Text>
               </Button>

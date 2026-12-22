@@ -75,6 +75,20 @@ export class UpdateCoaAccountDto {
   status?: string;
 }
 
+export class ZeroOutCoaAccountDto {
+  @IsString()
+  @MinLength(1)
+  counterAccountCode!: string;
+
+  @IsOptional()
+  @IsString()
+  date?: string;
+
+  @IsOptional()
+  @IsString()
+  memo?: string;
+}
+
 export class RemitWithholdingDto {
   @IsIn(["PPH21", "PPH23", "PPH42", "BPJS", "PPH25"])
   taxType!: "PPH21" | "PPH23" | "PPH42" | "BPJS" | "PPH25";

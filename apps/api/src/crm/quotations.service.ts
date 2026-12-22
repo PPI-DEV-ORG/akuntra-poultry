@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -13,6 +14,7 @@ import { ApprovalsService } from "../approvals/approvals.service.js";
 import { UploadService } from "../upload/upload.service.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { LetterheadService } from "../common/letterhead/letterhead.service.js";
+import { DocumentTemplatesService } from "../settings/document-templates.service.js";
 import { ReservationsService } from "../stock/reservations.service.js";
 import { paginate, type PageQuery } from "../common/dto/page-query.js";
 import { orderBy, pageSkip } from "../common/utils/query.js";
@@ -71,6 +73,7 @@ export class QuotationsService {
     private readonly reservations: ReservationsService,
     private readonly settings: SettingsService,
     private readonly letterhead: LetterheadService,
+    @Optional() private readonly docTemplates?: DocumentTemplatesService,
   ) {}
 
   private async resolveKopDefaults(meta?: any): Promise<{ kopText?: string; kopLogoDataUrl?: string }> {
@@ -338,6 +341,11 @@ export class QuotationsService {
     const mappedStatus =
       normalizeQuotationStatus(dto?.status) ?? (grandTotal > 0 || items.length > 0 ? "DRAFT" : "NOT_YET");
 
+    const templateSnapshot =
+      mappedStatus !== "DRAFT" && mappedStatus !== "NOT_YET" && this.docTemplates
+        ? ((await this.docTemplates.buildSnapshot("QUOTATION").catch(() => null)) as never)
+        : undefined;
+
     const row = await this.prisma.main.quotation.create({
       data: {
         number,
@@ -351,6 +359,7 @@ export class QuotationsService {
         currentVersion: 0,
         validUntil: dto?.validUntil ? new Date(dto.validUntil) : undefined,
         status: mappedStatus as never,
+        ...(templateSnapshot ? { templateSnapshot } : {}),
       },
       include: {
         lead: { select: { id: true, name: true, stage: true } },

@@ -1,12 +1,24 @@
-import { Injectable, BadRequestException, NotFoundException } from "@nestjs/common";
+import { Injectable, BadRequestException, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { PostingService } from "./posting.service.js";
+import { toWibDateIso } from "../common/utils/wib.js";
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly postingService?: PostingService,
+  ) {}
 
-  async list(filters?: { isCash?: boolean; isPostable?: boolean; category?: string; search?: string }) {
+  async list(filters?: {
+    isCash?: boolean;
+    isPostable?: boolean;
+    category?: string;
+    search?: string;
+    includeInactive?: boolean;
+  }) {
     const where: any = {};
+    if (!filters?.includeInactive) where.status = "AKTIF";
     if (filters?.isCash !== undefined) where.isCash = filters.isCash;
     if (filters?.isPostable !== undefined) where.isPostable = filters.isPostable;
     if (filters?.category) where.category = filters.category;
@@ -171,5 +183,163 @@ export class AccountsService {
       where: { code },
       data: updateData,
     });
+  }
+
+  /** Hitung saldo bersih debit (totalDebit - totalCredit) dari seluruh jurnal POSTED pada akun tertentu. */
+  private async computePostedNetDebit(code: string): Promise<number> {
+    const agg = await (this.prisma.main as any).journalLine.aggregate({
+      where: {
+        accountCode: code,
+        entry: { status: "POSTED" },
+      },
+      _sum: { debit: true, credit: true },
+    });
+    const debit = Number(agg?._sum?.debit ?? 0);
+    const credit = Number(agg?._sum?.credit ?? 0);
+    return Math.round((debit - credit) * 100) / 100;
+  }
+
+  /**
+   * Nol-kan saldo akhir suatu akun COA melalui Jurnal Koreksi resmi (PostingService)
+   * dengan memindahkan saldonya ke akun lawan agar Neraca tetap balance.
+   */
+  async zeroOut(
+    code: string,
+    dto: { counterAccountCode: string; date?: string; memo?: string },
+    userId?: number,
+  ) {
+    if (!this.postingService) {
+      throw new BadRequestException("Layanan posting jurnal tidak tersedia.");
+    }
+    const sourceCode = code.trim();
+    const counterCode = dto.counterAccountCode.trim();
+    if (sourceCode === counterCode) {
+      throw new BadRequestException("Akun lawan tidak boleh sama dengan akun yang akan dinolkan.");
+    }
+
+    const [sourceAcc, counterAcc] = await Promise.all([
+      this.getByCode(sourceCode),
+      this.getByCode(counterCode),
+    ]);
+    if (!sourceAcc.isPostable) {
+      throw new BadRequestException(`Akun header [${sourceCode}] tidak dapat diposting langsung.`);
+    }
+    if (!counterAcc.isPostable || counterAcc.status !== "AKTIF") {
+      throw new BadRequestException(
+        `Akun lawan [${counterCode}] harus berstatus AKTIF dan postable.`,
+      );
+    }
+
+    const netDebit = await this.computePostedNetDebit(sourceCode);
+    const amount = Math.round(Math.abs(netDebit));
+    if (amount <= 0) {
+      throw new BadRequestException(`Saldo akun [${sourceCode}] ${sourceAcc.name} sudah Rp 0.`);
+    }
+
+    const entryDate = dto.date ? new Date(dto.date) : new Date(`${toWibDateIso()}T00:00:00.000Z`);
+    const memoText =
+      dto.memo?.trim() ||
+      `Koreksi nol-kan saldo akun [${sourceCode}] ${sourceAcc.name} ke [${counterCode}] ${counterAcc.name}`;
+
+    const lines =
+      netDebit > 0
+        ? [
+            {
+              accountCode: counterCode,
+              debit: amount,
+              credit: 0,
+              memo: memoText,
+            },
+            {
+              accountCode: sourceCode,
+              debit: 0,
+              credit: amount,
+              memo: memoText,
+            },
+          ]
+        : [
+            {
+              accountCode: sourceCode,
+              debit: amount,
+              credit: 0,
+              memo: memoText,
+            },
+            {
+              accountCode: counterCode,
+              debit: 0,
+              credit: amount,
+              memo: memoText,
+            },
+          ];
+
+    const journal = await this.postingService.post({
+      date: entryDate,
+      source: "MANUAL",
+      sourceType: "CoaZeroOut",
+      memo: memoText,
+      refNo: `ZERO-${sourceCode}`,
+      createdById: userId ?? null,
+      lines,
+    });
+
+    return {
+      success: true,
+      code: sourceCode,
+      counterAccountCode: counterCode,
+      clearedAmount: amount,
+      journalId: journal?.id ?? null,
+      journalNumber: journal?.number ?? null,
+    };
+  }
+
+  /**
+   * Hapus permanen akun COA bila belum pernah dipakai transaksi (0 jurnal),
+   * atau nonaktifkan (arsipkan) bila pernah dipakai transaksi dan saldo akhirnya sudah Rp 0.
+   */
+  async remove(code: string) {
+    const info = await this.getEditInfo(code);
+    const main = this.prisma.main as any;
+
+    if (info.isSystem) {
+      throw new BadRequestException(
+        `Akun [${code}] ${info.name} merupakan akun sistem bawaan dan tidak dapat dihapus.`,
+      );
+    }
+    if (info.isMapped) {
+      throw new BadRequestException(
+        `Akun [${code}] ${info.name} sedang digunakan pada pemetaan akun otomatis (AccountMapping). Ubah pemetaan terlebih dahulu.`,
+      );
+    }
+    if (info.hasChildren) {
+      throw new BadRequestException(
+        `Akun [${code}] ${info.name} masih memiliki ${info.childCount} sub-akun turunan.`,
+      );
+    }
+
+    if (info.journalLineCount === 0) {
+      await main.coaAccount.delete({ where: { code } });
+      return {
+        action: "DELETED" as const,
+        code,
+        message: `Akun [${code}] ${info.name} berhasil dihapus permanen.`,
+      };
+    }
+
+    const netDebit = await this.computePostedNetDebit(code);
+    if (Math.round(Math.abs(netDebit)) > 0) {
+      throw new BadRequestException(
+        `Saldo akun [${code}] ${info.name} masih Rp ${Math.round(Math.abs(netDebit)).toLocaleString("id-ID")}. Nol-kan saldo terlebih dahulu lewat Jurnal Koreksi sebelum menonaktifkan akun.`,
+      );
+    }
+
+    await main.coaAccount.update({
+      where: { code },
+      data: { status: "NONAKTIF" },
+    });
+    return {
+      action: "DEACTIVATED" as const,
+      code,
+      message: `Akun [${code}] ${info.name} memiliki histori jurnal dengan saldo Rp 0, sehingga dinonaktifkan (diarsipkan dari daftar COA aktif).`,
+    };
   }
 }

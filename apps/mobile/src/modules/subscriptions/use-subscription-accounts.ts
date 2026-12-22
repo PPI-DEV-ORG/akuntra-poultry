@@ -10,7 +10,7 @@ export type AccountOption = {
 };
 
 export const FALLBACK_CASH_ACCOUNTS: AccountOption[] = [
-  { code: "1000.02", name: "Bank Mandiri PT GMP", label: "1000.02 - Bank Mandiri PT GMP", category: "Aset Lancar", isCash: true },
+  { code: "1000.02", name: "Bank Utama", label: "1000.02 - Bank Utama", category: "Aset Lancar", isCash: true },
   { code: "1000.01", name: "Kas Operasional", label: "1000.01 - Kas Operasional", category: "Aset Lancar", isCash: true },
   { code: "1000.03", name: "Kas Kecil (Petty Cash)", label: "1000.03 - Kas Kecil (Petty Cash)", category: "Aset Lancar", isCash: true },
 ];

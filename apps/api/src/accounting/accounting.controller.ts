@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Post,
   Put,
@@ -24,6 +25,7 @@ import {
   RemitWithholdingDto,
   SalesReturnDto,
   UpdateCoaAccountDto,
+  ZeroOutCoaAccountDto,
 } from "./dto/accounting.dto.js";
 
 /**
@@ -50,12 +52,14 @@ export class AccountingController {
     @Query("postable") isPostable?: string,
     @Query("category") category?: string,
     @Query("search") search?: string,
+    @Query("includeInactive") includeInactive?: string,
   ) {
     return this.accountsService.list({
       isCash: isCash !== undefined ? isCash === "true" : undefined,
       isPostable: isPostable !== undefined ? isPostable === "true" : undefined,
       category,
       search,
+      includeInactive: includeInactive === "true" || includeInactive === "1",
     });
   }
 
@@ -74,6 +78,22 @@ export class AccountingController {
   @Require("accounting", "U")
   async updateAccount(@Param("code") code: string, @Body() dto: UpdateCoaAccountDto) {
     return this.accountsService.update(code, dto);
+  }
+
+  @Post("accounts/:code/zero-out")
+  @Require("accounting", "C")
+  async zeroOutAccount(
+    @Param("code") code: string,
+    @Body() dto: ZeroOutCoaAccountDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.accountsService.zeroOut(code, dto, user?.id);
+  }
+
+  @Delete("accounts/:code")
+  @Require("accounting", "U")
+  async deleteAccount(@Param("code") code: string) {
+    return this.accountsService.remove(code);
   }
 
   @Get("mappings")

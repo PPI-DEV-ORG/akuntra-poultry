@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put } from "@nestjs/common";
-import { IsArray, IsObject, IsOptional, IsString, Matches, MinLength } from "class-validator";
+import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches, MinLength } from "class-validator";
 import { SettingsService, type CompanyProfile } from "./settings.service.js";
+import { DocumentTemplatesService, type UpsertDocumentTemplateInput } from "./document-templates.service.js";
 import { Require } from "../common/decorators/require-permission.decorator.js";
 import { CurrentUser, type RequestUser } from "../common/decorators/current-user.decorator.js";
 
@@ -46,9 +47,34 @@ class ApplyStandardDto {
   @IsOptional() @IsArray() @IsString({ each: true }) codes?: string[];
 }
 
+class UpsertDocumentTemplateDto implements UpsertDocumentTemplateInput {
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() subtitle?: string;
+  @IsOptional() @IsString() logoFileId?: string;
+  @IsOptional() @IsString() letterheadFileId?: string;
+  @IsOptional() @IsString() companyName?: string;
+  @IsOptional() @IsString() companyAddress?: string;
+  @IsOptional() @IsString() companyPhone?: string;
+  @IsOptional() @IsString() companyEmail?: string;
+  @IsOptional() @IsString() companyWebsite?: string;
+  @IsOptional() @IsString() companyNpwp?: string;
+  @IsOptional() @IsString() defaultNote?: string;
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^#[0-9a-fA-F]{6}$/, { message: "Warna tema harus berformat hex #RRGGBB" })
+  primaryColor?: string;
+  @IsOptional() @IsString() numberFormat?: string;
+  @IsOptional()
+  @IsIn(["MONTHLY", "YEARLY", "NEVER"], { message: "Aturan reset harus MONTHLY, YEARLY, atau NEVER" })
+  resetRule?: "MONTHLY" | "YEARLY" | "NEVER";
+}
+
 @Controller("settings")
 export class SettingsController {
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly docTemplates: DocumentTemplatesService,
+  ) {}
 
   @Get("company")
   getCompany() {
@@ -81,6 +107,32 @@ export class SettingsController {
   @Require("settings", "U")
   updateTemplateNotes(@Body() notes: Record<string, string>, @CurrentUser() user: RequestUser) {
     return this.settings.updateTemplateNotes(notes, user);
+  }
+
+  @Get("document-templates")
+  listDocumentTemplates() {
+    return this.docTemplates.listAll();
+  }
+
+  @Get("document-templates/:docType")
+  getDocumentTemplate(@Param("docType") docType: string) {
+    return this.docTemplates.getByType(docType);
+  }
+
+  @Put("document-templates/:docType")
+  @Require("settings", "U")
+  updateDocumentTemplate(
+    @Param("docType") docType: string,
+    @Body() dto: UpsertDocumentTemplateDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.docTemplates.upsert(docType, dto, user);
+  }
+
+  @Post("document-templates/:docType/reset")
+  @Require("settings", "U")
+  resetDocumentTemplate(@Param("docType") docType: string, @CurrentUser() user: RequestUser) {
+    return this.docTemplates.resetToDefault(docType, user);
   }
 
   @Get("roles")

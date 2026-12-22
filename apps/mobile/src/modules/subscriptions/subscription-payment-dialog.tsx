@@ -90,6 +90,7 @@ function PaymentContent({ subscription, onClose, onSuccess }: Props & { subscrip
     subscription.prepaidAccountCode || "1401",
   );
   const [saving, setSaving] = React.useState(false);
+  const savingRef = React.useRef(false);
 
   const amountNumber = Number(amount.replace(/\D/g, "")) || 0;
   const taxNumber = Number(tax.replace(/\D/g, "")) || 0;
@@ -97,6 +98,7 @@ function PaymentContent({ subscription, onClose, onSuccess }: Props & { subscrip
   const total = amountNumber + taxNumber;
 
   async function save() {
+    if (savingRef.current) return;
     if (amountNumber <= 0) {
       toast("Nominal pembayaran harus lebih dari 0", "danger");
       return;
@@ -105,6 +107,7 @@ function PaymentContent({ subscription, onClose, onSuccess }: Props & { subscrip
       toast("Bukti pembayaran wajib diunggah untuk mencatat pembayaran lunas", "danger");
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     const effectiveInvoiceNumber =
       invoiceNumber.trim() ||
@@ -136,6 +139,7 @@ function PaymentContent({ subscription, onClose, onSuccess }: Props & { subscrip
     } catch (e: any) {
       toast(e?.message ?? "Gagal mencatat pembayaran", "danger");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

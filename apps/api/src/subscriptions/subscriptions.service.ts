@@ -107,6 +107,7 @@ function extractFileId(url?: string | null): number | null {
 @Injectable()
 export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
+  private readonly activeRenewals = new Set<number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1245,13 +1246,25 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
 
   async remove(id: number, user?: RequestUser) {
     const existing = await this.get(id, user);
-    const hasPostedJournal =
-      (existing.paymentRecords ?? []).some((p: any) => p.financeJournalId != null) ||
-      (existing.prepaidSchedules ?? []).some((s: any) => s.isPosted) ||
-      (existing.billingSchedules ?? []).some((b: any) => b.status === "POSTED");
-    if (hasPostedJournal) {
+    const journalIds = Array.from(
+      new Set(
+        [
+          ...(existing.paymentRecords ?? []).map((p: any) => p.financeJournalId),
+          ...(existing.prepaidSchedules ?? []).map((s: any) => s.journalEntryId),
+          ...(existing.billingSchedules ?? []).map((b: any) => b.journalEntryId),
+        ]
+          .map((v) => Number(v))
+          .filter((v) => Number.isInteger(v) && v > 0),
+      ),
+    );
+    const activePostedCount = journalIds.length
+      ? await this.db().journalEntry.count({
+          where: { id: { in: journalIds }, status: "POSTED" },
+        })
+      : 0;
+    if (activePostedCount > 0) {
       throw new ConflictException(
-        "Langganan yang sudah memiliki jurnal akuntansi terposting tidak dapat dihapus permanen. Gunakan pembatalan.",
+        "Langganan masih memiliki jurnal akuntansi aktif (POSTED). Batalkan Invoice Masuk terkait terlebih dahulu agar jurnal di-reversal, atau eksekusi pembatalan langganan.",
       );
     }
     const isTimeExpired = Boolean(
@@ -1263,7 +1276,7 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
       existing.status === "EXPIRED";
     if (!isTerminalStatus && !isTimeExpired && existing.paymentRecords?.length) {
       throw new ConflictException(
-        "Langganan berjalan yang sudah memiliki catatan pembayaran tidak dapat dihapus. Gunakan pembatalan.",
+        "Langganan berjalan yang sudah memiliki catatan pembayaran tidak dapat dihapus. Gunakan pembatalan terlebih dahulu.",
       );
     }
     await this.db().subSubscription.delete({ where: { id } });
@@ -1281,6 +1294,20 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────────── Renewal & perubahan paket ─────────────────────────────
 
   async renew(id: number, dto: RenewSubscriptionDto, user?: RequestUser) {
+    if (this.activeRenewals.has(id)) {
+      throw new ConflictException(
+        "Proses perpanjangan untuk langganan ini sedang berjalan. Tunggu beberapa detik lalu muat ulang.",
+      );
+    }
+    this.activeRenewals.add(id);
+    try {
+      return await this.renewInternal(id, dto, user);
+    } finally {
+      this.activeRenewals.delete(id);
+    }
+  }
+
+  private async renewInternal(id: number, dto: RenewSubscriptionDto, user?: RequestUser) {
     const existing = await this.get(id, user);
     if (existing.status === "CANCELLED") {
       throw new BadRequestException("Langganan yang sudah dibatalkan tidak dapat diperpanjang.");
@@ -1311,6 +1338,23 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     let finalRenewalCode = renewalCode;
 
     await this.db().$transaction(async (tx: any) => {
+      if (approvalStatus === "APPROVED") {
+        const duplicateRenewal = await tx.subRenewalHistory.findFirst({
+          where: {
+            subscriptionId: id,
+            approvalStatus: "APPROVED",
+            newPeriodStart: newStart,
+            newPeriodEnd: newEnd,
+          },
+          select: { id: true, renewalCode: true },
+        });
+        if (duplicateRenewal) {
+          throw new ConflictException(
+            `Periode perpanjangan ini sudah pernah diproses (${duplicateRenewal.renewalCode}). Muat ulang halaman untuk melihat data terbaru.`,
+          );
+        }
+      }
+
       const pendingRenewal = await tx.subRenewalHistory.findFirst({
         where: { subscriptionId: id, approvalStatus: "PENDING" },
         orderBy: { id: "desc" },
@@ -1571,48 +1615,192 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    let finalInvNo = params.invoiceNumber.trim();
+    const finalInvNo = params.invoiceNumber.trim();
     const dupInv = await this.db().invoiceIn.findFirst({
-      where: { supplierId: supplier.id, number: finalInvNo },
+      where: {
+        supplierId: supplier.id,
+        number: finalInvNo,
+        status: { not: "BATAL" },
+      },
+      select: { id: true, number: true },
     });
     if (dupInv) {
-      finalInvNo = `${finalInvNo}-${Date.now().toString().slice(-4)}`;
+      throw new ConflictException(
+        `Invoice Masuk dengan nomor ${finalInvNo} sudah tercatat. Gunakan nomor invoice lain atau batalkan invoice sebelumnya terlebih dahulu.`,
+      );
     }
 
     const invoiceFileId = extractFileId(params.invoiceFileUrl);
     const payFileId = extractFileId(params.paymentProofUrl);
     const total = round2(params.amount + params.tax);
 
-    // 1. Buat Invoice Masuk (InvoiceIn)
-    const invoiceIn = await this.db().invoiceIn.create({
-      data: {
-        number: finalInvNo,
-        supplierId: supplier.id,
-        amount: params.amount,
-        ppn: params.tax,
-        total,
-        paidAmount: params.isPaid ? total : 0,
-        dueDate: params.dueDate,
-        date: params.invoiceDate,
-        status: params.isPaid ? "PAID" : "UNPAID",
-        fileId: invoiceFileId ?? payFileId ?? null,
-        transferFileId: params.isPaid ? payFileId : null,
-        category: "Langganan / Subscription",
-        debitAccount: params.debitAccount,
-        coaAccount: params.fundingAccount,
-        notes:
-          params.notes ||
-          `Tagihan langganan ${params.subscriptionCode} · ${params.serviceName}`,
-        items: [
-          {
-            name: `${params.serviceName} (${params.subscriptionCode})`,
-            qty: 1,
-            price: params.amount,
-            total: params.amount,
+    let effectiveDebit = params.debitAccount;
+    if (params.postJournal) {
+      await this.ensureRequiredCoaAccounts();
+      const debitExists = await this.db().coaAccount.findUnique({
+        where: { code: effectiveDebit },
+        select: { code: true, isPostable: true, status: true },
+      });
+      if (!debitExists || !debitExists.isPostable || debitExists.status !== "AKTIF") {
+        const fallback = await this.db().coaAccount.findFirst({
+          where: { category: "Beban Operasional", isPostable: true, status: "AKTIF" },
+          orderBy: { code: "asc" },
+        });
+        if (fallback) effectiveDebit = fallback.code;
+      }
+    }
+
+    const { invoiceIn, paymentId, journalId } = await this.db().$transaction(
+      async (tx: any) => {
+        // 1. Buat Invoice Masuk (InvoiceIn)
+        const createdInv = await tx.invoiceIn.create({
+          data: {
+            number: finalInvNo,
+            supplierId: supplier.id,
+            amount: params.amount,
+            ppn: params.tax,
+            total,
+            paidAmount: params.isPaid ? total : 0,
+            dueDate: params.dueDate,
+            date: params.invoiceDate,
+            status: params.isPaid ? "PAID" : "UNPAID",
+            fileId: invoiceFileId ?? payFileId ?? null,
+            transferFileId: params.isPaid ? payFileId : null,
+            category: "Langganan / Subscription",
+            debitAccount: params.debitAccount,
+            coaAccount: params.fundingAccount,
+            notes:
+              params.notes ||
+              `Tagihan langganan ${params.subscriptionCode} · ${params.serviceName}`,
+            items: [
+              {
+                name: `${params.serviceName} (${params.subscriptionCode})`,
+                qty: 1,
+                price: params.amount,
+                total: params.amount,
+              },
+            ],
           },
-        ],
+        });
+
+        let txJournalId: number | null = null;
+        let txPaymentId: number | null = null;
+
+        // 2. Posting Jurnal COA dari InvoiceIn (tidak dobel dari SubPaymentRecord)
+        if (params.postJournal) {
+          const invLines: Array<{
+            accountCode: string;
+            debit: number;
+            credit: number;
+            memo: string;
+            partyType?: string;
+            partyId?: number;
+          }> = [
+            {
+              accountCode: effectiveDebit,
+              debit: params.amount,
+              credit: 0,
+              memo: `${params.isPrepaid ? "Biaya dibayar di muka" : "Beban langganan"} ${params.serviceName} (#${finalInvNo})`,
+              partyType: "SUPPLIER",
+              partyId: supplier.id,
+            },
+          ];
+          if (params.tax > 0) {
+            invLines.push({
+              accountCode: VAT_IN_ACCOUNT,
+              debit: params.tax,
+              credit: 0,
+              memo: `PPN Masukan Tagihan #${finalInvNo} (${params.subscriptionCode})`,
+              partyType: "SUPPLIER",
+              partyId: supplier.id,
+            });
+          }
+          invLines.push({
+            accountCode: DEFAULT_AP_ACCOUNT,
+            debit: 0,
+            credit: total,
+            memo: `Hutang Usaha Supplier #${finalInvNo} (${providerClean})`,
+            partyType: "SUPPLIER",
+            partyId: supplier.id,
+          });
+
+          const invJournal = await this.postingService.repost(
+            {
+              sourceType: "InvoiceIn",
+              sourceId: createdInv.id,
+              event: "issued",
+              source: "INVOICE_IN",
+              date: params.invoiceDate,
+              memo: `Tagihan Supplier #${finalInvNo} (${providerClean} · ${params.subscriptionCode})`,
+              refNo: finalInvNo,
+              createdById: params.userId ?? null,
+              lines: invLines as any,
+            },
+            tx,
+          );
+          txJournalId = invJournal?.id ?? null;
+        }
+
+        // 3. Jika dibayar lunas (Kas/Bank), catat Payment pada InvoiceIn & posting Jurnal Pelunasan InvoiceIn
+        if (params.isPaid) {
+          const payMethod =
+            params.fundingAccount === "1000.01" || params.fundingAccount === "1000.03"
+              ? "TUNAI"
+              : "TRANSFER";
+          const paymentRow = await tx.payment.create({
+            data: {
+              invoiceInId: createdInv.id,
+              amount: total,
+              date: params.paymentDate,
+              method: payMethod,
+              reference: `[AKUN:${params.fundingAccount}] Pelunasan ${params.subscriptionCode} (${finalInvNo})`,
+              accountCode: params.fundingAccount,
+              fileId: payFileId ?? undefined,
+              createdById: params.userId ?? null,
+            },
+          });
+          txPaymentId = paymentRow.id;
+
+          if (params.postJournal) {
+            const payJournal = await this.postingService.post(
+              {
+                sourceType: "Payment",
+                sourceId: paymentRow.id,
+                event: "settled",
+                source: "INVOICE_IN_PAYMENT",
+                date: params.paymentDate,
+                memo: `Pembayaran Tagihan Supplier #${finalInvNo} (${params.subscriptionCode} · ${params.serviceName})`,
+                refNo: `${finalInvNo}/PAY`,
+                createdById: params.userId ?? null,
+                lines: [
+                  {
+                    accountCode: DEFAULT_AP_ACCOUNT,
+                    debit: total,
+                    credit: 0,
+                    memo: `Pelunasan Hutang Usaha #${finalInvNo} (${params.subscriptionCode})`,
+                    partyType: "SUPPLIER",
+                    partyId: supplier.id,
+                  },
+                  {
+                    accountCode: params.fundingAccount,
+                    debit: 0,
+                    credit: total,
+                    memo: `Pengeluaran Kas/Bank Pelunasan #${finalInvNo} (${params.subscriptionCode})`,
+                    partyType: "SUPPLIER",
+                    partyId: supplier.id,
+                  },
+                ] as any,
+              },
+              tx,
+            );
+            if (payJournal?.id) txJournalId = payJournal.id;
+          }
+        }
+
+        return { invoiceIn: createdInv, paymentId: txPaymentId, journalId: txJournalId };
       },
-    });
+      { timeout: 20_000 },
+    );
 
     if (invoiceFileId) {
       await this.db()
@@ -1659,128 +1847,6 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
         .catch(() => null);
     }
 
-    let journalId: number | null = null;
-    let paymentId: number | null = null;
-
-    // 2. Posting Jurnal COA dari InvoiceIn (tidak dobel dari SubPaymentRecord)
-    if (params.postJournal) {
-      await this.ensureRequiredCoaAccounts();
-      let effectiveDebit = params.debitAccount;
-      const debitExists = await this.db().coaAccount.findUnique({
-        where: { code: effectiveDebit },
-        select: { code: true, isPostable: true, status: true },
-      });
-      if (!debitExists || !debitExists.isPostable || debitExists.status !== "AKTIF") {
-        const fallback = await this.db().coaAccount.findFirst({
-          where: { category: "Beban Operasional", isPostable: true, status: "AKTIF" },
-          orderBy: { code: "asc" },
-        });
-        if (fallback) effectiveDebit = fallback.code;
-      }
-
-      const invLines: Array<{
-        accountCode: string;
-        debit: number;
-        credit: number;
-        memo: string;
-        partyType?: string;
-        partyId?: number;
-      }> = [
-        {
-          accountCode: effectiveDebit,
-          debit: params.amount,
-          credit: 0,
-          memo: `${params.isPrepaid ? "Biaya dibayar di muka" : "Beban langganan"} ${params.serviceName} (#${finalInvNo})`,
-          partyType: "SUPPLIER",
-          partyId: supplier.id,
-        },
-      ];
-      if (params.tax > 0) {
-        invLines.push({
-          accountCode: VAT_IN_ACCOUNT,
-          debit: params.tax,
-          credit: 0,
-          memo: `PPN Masukan Tagihan #${finalInvNo} (${params.subscriptionCode})`,
-          partyType: "SUPPLIER",
-          partyId: supplier.id,
-        });
-      }
-      invLines.push({
-        accountCode: DEFAULT_AP_ACCOUNT,
-        debit: 0,
-        credit: total,
-        memo: `Hutang Usaha Supplier #${finalInvNo} (${providerClean})`,
-        partyType: "SUPPLIER",
-        partyId: supplier.id,
-      });
-
-      const invJournal = await this.postingService.repost({
-        sourceType: "InvoiceIn",
-        sourceId: invoiceIn.id,
-        event: "issued",
-        source: "INVOICE_IN",
-        date: params.invoiceDate,
-        memo: `Tagihan Supplier #${finalInvNo} (${providerClean} · ${params.subscriptionCode})`,
-        refNo: finalInvNo,
-        createdById: params.userId ?? null,
-        lines: invLines as any,
-      });
-      journalId = invJournal?.id ?? null;
-    }
-
-    // 3. Jika dibayar lunas (Kas/Bank), catat Payment pada InvoiceIn & posting Jurnal Pelunasan InvoiceIn
-    if (params.isPaid) {
-      const payMethod =
-        params.fundingAccount === "1000.01" || params.fundingAccount === "1000.03"
-          ? "TUNAI"
-          : "TRANSFER";
-      const paymentRow = await this.db().payment.create({
-        data: {
-          invoiceInId: invoiceIn.id,
-          amount: total,
-          date: params.paymentDate,
-          method: payMethod,
-          reference: `[AKUN:${params.fundingAccount}] Pelunasan ${params.subscriptionCode} (${finalInvNo})`,
-          accountCode: params.fundingAccount,
-          fileId: payFileId ?? undefined,
-          createdById: params.userId ?? null,
-        },
-      });
-      paymentId = paymentRow.id;
-
-      if (params.postJournal) {
-        const payJournal = await this.postingService.post({
-          sourceType: "Payment",
-          sourceId: paymentRow.id,
-          event: "settled",
-          source: "INVOICE_IN_PAYMENT",
-          date: params.paymentDate,
-          memo: `Pembayaran Tagihan Supplier #${finalInvNo} (${params.subscriptionCode} · ${params.serviceName})`,
-          refNo: `${finalInvNo}/PAY`,
-          createdById: params.userId ?? null,
-          lines: [
-            {
-              accountCode: DEFAULT_AP_ACCOUNT,
-              debit: total,
-              credit: 0,
-              memo: `Pelunasan Hutang Usaha #${finalInvNo} (${params.subscriptionCode})`,
-              partyType: "SUPPLIER",
-              partyId: supplier.id,
-            },
-            {
-              accountCode: params.fundingAccount,
-              debit: 0,
-              credit: total,
-              memo: `Pengeluaran Kas/Bank Pelunasan #${finalInvNo} (${params.subscriptionCode})`,
-              partyType: "SUPPLIER",
-              partyId: supplier.id,
-            },
-          ] as any,
-        });
-        if (payJournal?.id) journalId = payJournal.id;
-      }
-    }
-
     this.notifications.dataChange("invoiceIn", "create", invoiceIn.id);
     return { invoiceInId: invoiceIn.id, paymentId, journalId };
   }
@@ -1807,6 +1873,21 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
     const invoiceNumber =
       optionalString(dto.invoiceNumber) ||
       `INV/${existing.subscriptionCode}/${formatPeriodLabel(paymentDate)}`;
+
+    // Cegah duplikat pembayaran/invoice dari klik ganda atau submit ulang untuk nomor yang sama
+    const recentDupPayment = await this.db().subPaymentRecord.findFirst({
+      where: {
+        subscriptionId: id,
+        invoiceNumber,
+        createdAt: { gte: new Date(Date.now() - 60_000) },
+      },
+      select: { id: true },
+    });
+    if (recentDupPayment) {
+      throw new ConflictException(
+        `Pembayaran untuk nomor invoice ${invoiceNumber} baru saja dicatat. Muat ulang halaman untuk melihat data terbaru.`,
+      );
+    }
 
     const payment = await this.db().subPaymentRecord.create({
       data: {
@@ -2196,9 +2277,15 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException("Langganan sudah dibatalkan.");
     }
     const pending = await this.db().subCancellationRequest.findFirst({
-      where: { subscriptionId: id, status: "PENDING" },
+      where: { subscriptionId: id, status: { in: ["PENDING", "APPROVED"] } },
     });
-    if (pending) throw new ConflictException("Sudah ada permintaan pembatalan yang menunggu.");
+    if (pending) {
+      throw new ConflictException(
+        pending.status === "APPROVED"
+          ? "Sudah ada permintaan pembatalan yang disetujui dan menunggu eksekusi."
+          : "Sudah ada permintaan pembatalan yang menunggu.",
+      );
+    }
     const effectiveDate = dateOnly(dto.effectiveCancellationDate);
     if (!effectiveDate) throw new BadRequestException("Tanggal pembatalan tidak valid.");
     const cancellationCode = await this.generateCode("CAN");

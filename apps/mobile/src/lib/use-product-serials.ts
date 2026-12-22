@@ -6,7 +6,7 @@ import type { Row } from "@/constants/modules";
 interface UseProductSerialsOptions {
   productId?: string | number | null;
   warehouseId?: string | number | null;
-  status?: "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK" | "";
+  status?: "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK" | "DIPINJAM" | "HILANG" | "";
   enabled?: boolean;
 }
 
@@ -20,8 +20,10 @@ export function useProductSerials({
   status = "DI_GUDANG",
   enabled = true,
 }: UseProductSerialsOptions) {
-  const pid = productId != null && String(productId).trim() !== "" ? String(productId) : "";
-  const wid = warehouseId != null && String(warehouseId).trim() !== "" ? String(warehouseId) : "";
+  const rawPid = productId != null ? String(productId).trim() : "";
+  const pid = /^\d+$/.test(rawPid) ? rawPid : (rawPid.match(/(\d+)$/)?.[1] ?? "");
+  const rawWid = warehouseId != null ? String(warehouseId).trim() : "";
+  const wid = /^\d+$/.test(rawWid) ? rawWid : (rawWid.match(/(\d+)$/)?.[1] ?? "");
   const queryKey = enabled && pid ? `${pid}|${wid}|${status}` : "";
 
   const [result, setResult] = React.useState<{ key: string; items: Row[] } | null>(null);
@@ -49,7 +51,8 @@ export function useProductSerials({
         setResult({ key: queryKey, items: items.map((r) => adaptRow("serials", r)) });
       })
       .catch(() => {
-        if (alive) setResult({ key: queryKey, items: [] });
+        // Jangan menimpa fallback cache lokal dengan [] saat request gagal
+        if (alive) setResult(null);
       })
       .finally(() => {
         if (alive) setLoadingKey((prev) => (prev === queryKey ? "" : prev));

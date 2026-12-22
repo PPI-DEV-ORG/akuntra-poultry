@@ -28,6 +28,8 @@ function plan(kind: ApprovalKind, needsBos: boolean): Group[] {
       return [{ roles: ["PM", "BOS", "FINANCE"], mode: "any" }];
     case "SURAT_JALAN":
       return [{ roles: ["FINANCE", "BOS"], mode: "any" }];
+    case "PEMINJAMAN_BARANG":
+      return [{ roles: ["FINANCE", "PROCUREMENT", "BOS"], mode: "any" }];
     default:
       return needsBos
         ? [{ roles: ["FINANCE", "BOS"], mode: "any" }, { roles: ["BOS"], mode: "all" }]

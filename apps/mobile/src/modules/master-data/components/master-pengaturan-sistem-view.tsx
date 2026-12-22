@@ -1,6 +1,6 @@
 import * as React from "react";
 import { View } from "react-native";
-import { ArrowLeft, Building2, FileText, Shield } from "lucide-react-native";
+import { ArrowLeft, Building2, FileText, Palette, Shield } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
@@ -10,6 +10,7 @@ import { rupiah } from "@/lib/format";
 import { api } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { CompanyProfileDialog } from "@/modules/settings/company-profile-dialog";
+import { DocumentTemplatesDialog } from "@/modules/settings/document-templates-dialog";
 import { RoleManagementDialog } from "@/modules/users/role-management-dialog";
 
 interface MasterPengaturanSistemViewProps {
@@ -28,6 +29,7 @@ export function MasterPengaturanSistemView({
   const [ppnInput, setPpnInput] = React.useState("11");
   const [companyDialogOpen, setCompanyDialogOpen] = React.useState(false);
   const [companyDialogTab, setCompanyDialogTab] = React.useState<"company" | "formats">("company");
+  const [templatesDialogOpen, setTemplatesDialogOpen] = React.useState(false);
   const [roleDialogOpen, setRoleDialogOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -181,6 +183,32 @@ export function MasterPengaturanSistemView({
       </Panel>
 
       <Panel
+        title="Pengaturan Template Dokumen Independen"
+        subtitle="Konfigurasi header, logo, warna tema, catatan footer, dan format nomor (+ reset bulanan/tahunan/tidak pernah) secara terpisah untuk Invoice, Surat Jalan, Penawaran, SO, PO, dan Peminjaman."
+        right={
+          canEditSettings ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => setTemplatesDialogOpen(true)}
+              className="flex-row items-center gap-1.5"
+            >
+              <Palette size={14} color={colors.primary} />
+              <Text className="text-xs font-semibold text-primary">Atur Template & Live Preview</Text>
+            </Button>
+          ) : null
+        }
+      >
+        <View className="flex-row flex-wrap gap-1.5">
+          {["Invoice", "Surat Jalan", "Penawaran", "Sales Order (SO)", "Purchase Order (PO)", "Peminjaman"].map((lbl) => (
+            <View key={lbl} className="bg-panel border border-border rounded-lg px-2.5 py-1">
+              <Text className="text-xs font-medium text-foreground">{lbl}</Text>
+            </View>
+          ))}
+        </View>
+      </Panel>
+
+      <Panel
         title="Format Penomoran Dokumen Otomatis"
         subtitle="Template kode penomoran yang di-generate otomatis oleh modul (mendukung {YYYY}, {MM}, {ROMAN_MM}, {NNN})."
         right={
@@ -219,6 +247,10 @@ export function MasterPengaturanSistemView({
         open={companyDialogOpen}
         onOpenChange={setCompanyDialogOpen}
         initialTab={companyDialogTab}
+      />
+      <DocumentTemplatesDialog
+        open={templatesDialogOpen}
+        onOpenChange={setTemplatesDialogOpen}
       />
       <RoleManagementDialog open={roleDialogOpen} onOpenChange={setRoleDialogOpen} />
     </View>
