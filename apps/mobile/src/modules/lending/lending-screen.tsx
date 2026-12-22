@@ -8,6 +8,7 @@ import { Text } from "@/components/ui/text";
 import { KpiCard, KpiRow, PageHeader } from "@/components/akuntra/basics";
 import { api, downloadLendingReport } from "@/services/api";
 import { useApp } from "@/store/app-store";
+import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { cn } from "@/lib/utils";
 import {
   LENDING_STATUS_META,
@@ -31,6 +32,7 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
 export function LendingScreen() {
   const router = useRouter();
   const { can, toast } = useApp();
+  const { isMobile } = useBreakpoint();
   const [items, setItems] = React.useState<LendingTransactionRecord[]>([]);
   const [summary, setSummary] = React.useState<LendingDashboardSummary>({
     onLoanCount: 0,
@@ -206,29 +208,27 @@ export function LendingScreen() {
           </Button>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row gap-1.5 py-0.5">
-            {STATUS_FILTERS.map((f) => (
-              <Pressable
-                key={f.value}
-                onPress={() => setStatusFilter(f.value)}
+        <View className="flex-row flex-wrap gap-1.5 pt-0.5">
+          {STATUS_FILTERS.map((f) => (
+            <Pressable
+              key={f.value}
+              onPress={() => setStatusFilter(f.value)}
+              className={cn(
+                "px-2.5 py-1 rounded-full border",
+                statusFilter === f.value ? "bg-primary border-primary" : "bg-panel border-border",
+              )}
+            >
+              <Text
                 className={cn(
-                  "px-3 py-1.5 rounded-full border",
-                  statusFilter === f.value ? "bg-primary border-primary" : "bg-panel border-border",
+                  "text-[11px] font-medium",
+                  statusFilter === f.value ? "text-primary-foreground" : "text-foreground",
                 )}
               >
-                <Text
-                  className={cn(
-                    "text-xs font-medium",
-                    statusFilter === f.value ? "text-primary-foreground" : "text-foreground",
-                  )}
-                >
-                  {f.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
+                {f.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       {/* Daftar Transaksi */}
@@ -270,23 +270,40 @@ export function LendingScreen() {
                   </View>
                 </View>
 
-                <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <View className="flex-1 min-w-[180px]">
+                <View className={cn("gap-2", isMobile ? "flex-col" : "flex-row items-center justify-between")}>
+                  <View className="flex-1 min-w-0">
                     <Text className="text-sm font-bold text-foreground" numberOfLines={1}>
                       {row.borrowerName}
                     </Text>
-                    <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                    <Text className="text-xs text-muted-foreground" numberOfLines={2}>
                       {row.purpose} · Lokasi: {row.usageLocation}
                     </Text>
                   </View>
-                  <View className="items-end">
-                    <Text className="text-xs text-muted-foreground">
-                      Gudang: <Text className="font-semibold text-foreground">{row.warehouse?.name || "-"}</Text>
-                    </Text>
-                    <Text className="text-xs text-muted-foreground">
-                      Jatuh Tempo: <Text className="font-bold text-foreground">{String(row.dueDate).slice(0, 10)}</Text>
-                    </Text>
-                  </View>
+                  {isMobile ? (
+                    <View className="bg-panel/60 rounded-lg px-2.5 py-1.5 gap-1">
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-[11px] text-muted-foreground">Gudang</Text>
+                        <Text className="text-xs font-semibold text-foreground" numberOfLines={1}>
+                          {row.warehouse?.name || "-"}
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text className="text-[11px] text-muted-foreground">Jatuh Tempo</Text>
+                        <Text className="text-xs font-bold text-foreground">
+                          {String(row.dueDate).slice(0, 10)}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <View className="items-end shrink-0">
+                      <Text className="text-xs text-muted-foreground">
+                        Gudang: <Text className="font-semibold text-foreground">{row.warehouse?.name || "-"}</Text>
+                      </Text>
+                      <Text className="text-xs text-muted-foreground">
+                        Jatuh Tempo: <Text className="font-bold text-foreground">{String(row.dueDate).slice(0, 10)}</Text>
+                      </Text>
+                    </View>
+                  )}
                 </View>
 
                 <View className="flex-row flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/60">

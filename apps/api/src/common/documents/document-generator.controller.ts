@@ -84,6 +84,9 @@ export class DocumentGeneratorController {
 
   private assertAccess(user: RequestUser, docType: GeneratedDocType): void {
     const mod = DOC_RBAC_MODULE[docType];
+    if (docType === "serah-terima" && (can(user.role, "delivery", "L") || can(user.role, "lending", "L"))) {
+      return;
+    }
     if (!can(user.role, mod, "L")) {
       throw new ForbiddenException("Anda tidak memiliki izin untuk mengunduh jenis dokumen ini");
     }

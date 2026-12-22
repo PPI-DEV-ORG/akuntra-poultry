@@ -9,8 +9,8 @@ import {
   ClipboardCheck,
   Edit3,
   ExternalLink,
+  FileDown,
   FileText,
-  Printer,
   RotateCcw,
   Send,
   XCircle,
@@ -20,7 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { PageHeader, Panel } from "@/components/akuntra/basics";
 import { FileUploader } from "@/components/akuntra/file-uploader";
-import { api, authFileUrl, downloadLendingReceiptPdf } from "@/services/api";
+import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
+import { api, authFileUrl } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { colors } from "@/tokens";
@@ -70,8 +71,8 @@ function flowStepIndex(status: string): number {
 
 export function LendingDetailScreen({ id }: { id: number }) {
   const router = useRouter();
-  const { user, can, toast } = useApp();
-  const { isDesktop } = useBreakpoint();
+  const { user, companyProfile, can, toast } = useApp();
+  const { isDesktop, isMobile } = useBreakpoint();
   const [loan, setLoan] = React.useState<LendingTransactionRecord | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [tab, setTab] = React.useState<DetailTab>("items");
@@ -83,6 +84,7 @@ export function LendingDetailScreen({ id }: { id: number }) {
   const [handoverOpen, setHandoverOpen] = React.useState(false);
   const [returnOpen, setReturnOpen] = React.useState(false);
   const [extensionOpen, setExtensionOpen] = React.useState(false);
+  const [docGenOpen, setDocGenOpen] = React.useState(false);
 
   const canApprove = can("lending", "V");
   const canWarehouse = can("lending", "U");
@@ -193,17 +195,26 @@ export function LendingDetailScreen({ id }: { id: number }) {
         }
       />
 
-      {/* Stepper Alur Peminjaman */}
-      <View className="bg-card border border-border rounded-2xl p-3.5">
-        <View className="flex-row flex-wrap items-center justify-between gap-2">
+      {/* Stepper Alur Peminjaman — seluruh 5 langkah tampil sekaligus & rapi di semua lebar layar */}
+      <View className="bg-card border border-border rounded-2xl px-2.5 py-3">
+        <View className="flex-row items-start">
           {FLOW_STEPS.map((st, idx) => {
             const done = idx < currentStep || (idx === 4 && currentStep === 4);
             const active = idx === currentStep;
+            const isLast = idx === FLOW_STEPS.length - 1;
             return (
-              <View key={st.key} className="flex-row items-center gap-2 flex-1 min-w-[90px]">
+              <View key={st.key} className="flex-1 items-center relative">
+                {!isLast ? (
+                  <View
+                    className={cn(
+                      "absolute top-3 left-1/2 right-[-50%] h-[2px]",
+                      idx < currentStep ? "bg-primary" : "bg-border",
+                    )}
+                  />
+                ) : null}
                 <View
                   className={cn(
-                    "w-6 h-6 rounded-full items-center justify-center",
+                    "w-6 h-6 rounded-full items-center justify-center z-10",
                     done || active ? "bg-primary" : "bg-panel border border-border",
                   )}
                 >
@@ -217,8 +228,10 @@ export function LendingDetailScreen({ id }: { id: number }) {
                   </Text>
                 </View>
                 <Text
+                  numberOfLines={1}
                   className={cn(
-                    "text-xs",
+                    "mt-1 text-center",
+                    isMobile ? "text-[10px]" : "text-xs",
                     active ? "font-bold text-primary" : done ? "font-semibold text-foreground" : "text-muted-foreground",
                   )}
                 >
@@ -231,11 +244,16 @@ export function LendingDetailScreen({ id }: { id: number }) {
       </View>
 
       {/* Toolbar Aksi Operasional */}
-      <View className="bg-card border border-border rounded-2xl p-3.5 gap-3">
-        <View className="flex-row flex-wrap items-center gap-2">
+      <View className="bg-card border border-border rounded-2xl p-3.5 gap-2.5">
+        <View className={cn("flex-row flex-wrap gap-2", isMobile && "w-full")}>
           {(loan.status === "DRAFT" || loan.status === "REJECTED") && (isOwner || canWarehouse) ? (
             <>
-              <Button size="sm" variant="outline" onPress={() => setEditOpen(true)} className="flex-row items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => setEditOpen(true)}
+                className={cn("flex-row items-center justify-center gap-1.5", isMobile && "flex-1 min-w-[130px]")}
+              >
                 <Edit3 size={14} color={colors.text} />
                 <Text className="text-xs">Edit Draf</Text>
               </Button>
@@ -243,7 +261,7 @@ export function LendingDetailScreen({ id }: { id: number }) {
                 size="sm"
                 disabled={busy}
                 onPress={() => runAction(() => api("POST", `/lending/${loan.id}/submit`, {}), "Pengajuan dikirim untuk persetujuan.")}
-                className="flex-row items-center gap-1.5"
+                className={cn("flex-row items-center justify-center gap-1.5", isMobile && "w-full")}
               >
                 <Send size={14} color="#ffffff" />
                 <Text className="text-xs font-semibold text-primary-foreground">Ajukan Persetujuan</Text>
@@ -257,17 +275,17 @@ export function LendingDetailScreen({ id }: { id: number }) {
                 size="sm"
                 disabled={busy}
                 onPress={() => runAction(() => api("POST", `/lending/${loan.id}/approve`, {}), "Peminjaman disetujui & stok direservasi.")}
-                className="flex-row items-center gap-1.5"
+                className={cn("flex-row items-center justify-center gap-1.5", isMobile && "flex-1 min-w-[130px]")}
               >
                 <CheckCircle2 size={14} color="#ffffff" />
-                <Text className="text-xs font-semibold text-primary-foreground">Setujui Peminjaman</Text>
+                <Text className="text-xs font-semibold text-primary-foreground">Setujui</Text>
               </Button>
               <Button
                 size="sm"
                 variant="destructive"
                 disabled={busy}
                 onPress={() => setShowRejectBox((v) => !v)}
-                className="flex-row items-center gap-1.5"
+                className={cn("flex-row items-center justify-center gap-1.5", isMobile && "flex-1 min-w-[100px]")}
               >
                 <XCircle size={14} color="#ffffff" />
                 <Text className="text-xs font-semibold text-white">Tolak</Text>
@@ -276,23 +294,36 @@ export function LendingDetailScreen({ id }: { id: number }) {
           ) : null}
 
           {loan.status === "APPROVED" && canWarehouse ? (
-            <Button size="sm" onPress={() => setHandoverOpen(true)} className="flex-row items-center gap-1.5">
+            <Button
+              size="sm"
+              onPress={() => setHandoverOpen(true)}
+              className={cn("flex-row items-center justify-center gap-1.5", isMobile && "w-full")}
+            >
               <ClipboardCheck size={14} color="#ffffff" />
               <Text className="text-xs font-semibold text-primary-foreground">Tandai Dipinjam (Serah Terima)</Text>
             </Button>
           ) : null}
 
           {isActiveLoan && canWarehouse ? (
-            <Button size="sm" onPress={() => setReturnOpen(true)} className="flex-row items-center gap-1.5">
+            <Button
+              size="sm"
+              onPress={() => setReturnOpen(true)}
+              className={cn("flex-row items-center justify-center gap-1.5", isMobile && "w-full")}
+            >
               <RotateCcw size={14} color="#ffffff" />
               <Text className="text-xs font-semibold text-primary-foreground">Catat Pengembalian</Text>
             </Button>
           ) : null}
 
           {isActiveLoan ? (
-            <Button size="sm" variant="outline" onPress={() => setExtensionOpen(true)} className="flex-row items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => setExtensionOpen(true)}
+              className={cn("flex-row items-center justify-center gap-1.5", isMobile && "flex-1 min-w-[130px]")}
+            >
               <CalendarPlus size={14} color={colors.text} />
-              <Text className="text-xs">Perpanjang Waktu</Text>
+              <Text className="text-xs">Perpanjang</Text>
             </Button>
           ) : null}
 
@@ -302,10 +333,10 @@ export function LendingDetailScreen({ id }: { id: number }) {
               variant="outline"
               disabled={busy}
               onPress={() => runAction(() => api("POST", `/lending/${loan.id}/remind`, {}), "Pengingat berhasil dikirim ke peminjam.")}
-              className="flex-row items-center gap-1.5"
+              className={cn("flex-row items-center justify-center gap-1.5", isMobile && "flex-1 min-w-[130px]")}
             >
               <Bell size={14} color={colors.text} />
-              <Text className="text-xs">Kirim Pengingat</Text>
+              <Text className="text-xs">Pengingat</Text>
             </Button>
           ) : null}
 
@@ -313,13 +344,11 @@ export function LendingDetailScreen({ id }: { id: number }) {
             size="sm"
             variant="outline"
             disabled={busy}
-            onPress={() =>
-              runAction(() => downloadLendingReceiptPdf(loan.id, loan.loanNumber), "Bukti serah terima PDF berhasil diunduh.")
-            }
-            className="flex-row items-center gap-1.5"
+            onPress={() => setDocGenOpen(true)}
+            className={cn("flex-row items-center justify-center gap-1.5", isMobile && "w-full")}
           >
-            <Printer size={14} color={colors.text} />
-            <Text className="text-xs">Cetak Surat Serah Terima PDF</Text>
+            <FileDown size={14} color={colors.primary} />
+            <Text className="text-xs font-semibold text-primary">Generate Dokumen</Text>
           </Button>
         </View>
 
@@ -473,60 +502,62 @@ export function LendingDetailScreen({ id }: { id: number }) {
       </View>
 
       {/* Tabs Barang / Pengembalian / Perpanjangan / Audit */}
-      <View className="bg-card border border-border rounded-2xl p-4 gap-3">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row gap-2">
-            {(
-              [
-                { id: "items", label: `Daftar Barang (${loan.items.length})` },
-                { id: "returns", label: `Riwayat Pengembalian (${loan.returns?.length ?? 0})` },
-                { id: "extensions", label: `Perpanjangan (${loan.extensions?.length ?? 0})` },
-                { id: "audit", label: `Log Audit (${loan.auditLogs?.length ?? 0})` },
-              ] as const
-            ).map((t) => (
-              <Pressable
-                key={t.id}
-                onPress={() => setTab(t.id)}
-                className={cn(
-                  "px-3.5 py-2 rounded-xl border",
-                  tab === t.id ? "bg-primary border-primary" : "bg-panel border-border",
-                )}
-              >
-                <Text className={cn("text-xs font-semibold", tab === t.id ? "text-primary-foreground" : "text-foreground")}>
-                  {t.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
+      <View className="bg-card border border-border rounded-2xl p-3.5 gap-3">
+        <View className="flex-row flex-wrap gap-2">
+          {(
+            [
+              { id: "items", label: `Barang (${loan.items.length})` },
+              { id: "returns", label: `Pengembalian (${loan.returns?.length ?? 0})` },
+              { id: "extensions", label: `Perpanjangan (${loan.extensions?.length ?? 0})` },
+              { id: "audit", label: `Audit (${loan.auditLogs?.length ?? 0})` },
+            ] as const
+          ).map((t) => (
+            <Pressable
+              key={t.id}
+              onPress={() => setTab(t.id)}
+              className={cn(
+                "px-3 py-1.5 rounded-xl border",
+                tab === t.id ? "bg-primary border-primary" : "bg-panel border-border",
+              )}
+            >
+              <Text className={cn("text-xs font-semibold", tab === t.id ? "text-primary-foreground" : "text-foreground")}>
+                {t.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
 
         {tab === "items" ? (
           <View className="gap-2.5">
             {loan.items.map((it) => {
               const rem = Math.max(0, it.qtyBorrowed - it.qtyReturned - it.qtyLostDamaged);
               return (
-                <View key={it.id} className="border border-border rounded-xl p-3.5 bg-panel/40 gap-1.5">
-                  <View className="flex-row flex-wrap items-center justify-between gap-2">
-                    <Text className="text-sm font-bold text-foreground flex-1">
+                <View key={it.id} className="border border-border rounded-xl p-3 bg-panel/40 gap-2">
+                  <View className="flex-row items-start justify-between gap-2">
+                    <Text className="text-sm font-bold text-foreground flex-1 min-w-0">
                       {it.product?.name || "-"} {it.product?.brand ? `(${it.product.brand})` : ""}
                     </Text>
-                    <Text className="text-xs font-mono font-bold text-primary">
-                      Dipinjam: {it.qtyBorrowed} {it.product?.unit || "unit"}
-                    </Text>
+                    <View className="px-2 py-0.5 rounded-md bg-primary/10 shrink-0">
+                      <Text className="text-[11px] font-mono font-bold text-primary">
+                        {it.qtyBorrowed} {it.product?.unit || "unit"}
+                      </Text>
+                    </View>
                   </View>
                   <Text className="text-xs text-muted-foreground">
                     SKU: {it.product?.sku || "-"}
                     {it.serialNumber ? ` · SN: ${it.serialNumber}` : ""}
-                    {` · Gudang: ${it.warehouse?.name || loan.warehouse?.name || "-"}`}
+                    {` · ${it.warehouse?.name || loan.warehouse?.name || "-"}`}
                   </Text>
-                  <View className="flex-row flex-wrap items-center gap-4 pt-1">
-                    <Text className="text-xs font-semibold text-emerald-700">
-                      Kembali Baik (Masuk Gudang): {it.qtyReturned}
-                    </Text>
-                    <Text className="text-xs font-semibold text-rose-700">
-                      Rusak / Hilang: {it.qtyLostDamaged}
-                    </Text>
-                    <Text className="text-xs font-bold text-foreground">Sisa Belum Kembali: {rem}</Text>
+                  <View className="flex-row flex-wrap items-center gap-1.5 pt-0.5">
+                    <View className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200">
+                      <Text className="text-[11px] font-semibold text-emerald-700">Baik: {it.qtyReturned}</Text>
+                    </View>
+                    <View className="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200">
+                      <Text className="text-[11px] font-semibold text-rose-700">Rusak/Hilang: {it.qtyLostDamaged}</Text>
+                    </View>
+                    <View className="px-2 py-0.5 rounded-md bg-card border border-border">
+                      <Text className="text-[11px] font-bold text-foreground">Sisa: {rem}</Text>
+                    </View>
                   </View>
                   {it.notes ? <Text className="text-xs text-muted-foreground">Catatan: {it.notes}</Text> : null}
                 </View>
@@ -673,6 +704,65 @@ export function LendingDetailScreen({ id }: { id: number }) {
         onOpenChange={setExtensionOpen}
         loan={loan}
         onDone={() => void loadDetail()}
+      />
+      <DocumentGeneratorModal
+        open={docGenOpen}
+        onOpenChange={setDocGenOpen}
+        initialPayload={{
+          docType: "serah-terima",
+          docNumber: loan.loanNumber,
+          dateText: String(loan.loanDate).slice(0, 10),
+          city: companyProfile?.city || "Bekasi",
+          showSerialColumn: true,
+          projectName: loan.usageLocation || "",
+          refPoLabel: "Jatuh Tempo Kembali",
+          refPoNumber: String(loan.dueDate).slice(0, 10),
+          intro: `Dengan ini, PIHAK PERTAMA menyerahkan barang pinjaman kepada PIHAK KEDUA untuk keperluan "${loan.purpose}" (Lokasi: ${loan.usageLocation}) dengan batas waktu pengembalian pada ${String(loan.dueDate).slice(0, 10)}, dengan rincian sebagai berikut:`,
+          noteText: loan.handoverNotes || "",
+          partyLeft: {
+            company: companyProfile?.name || "CV. GHINA MULTI PRIMA",
+            pic: loan.handoverBy?.name || user?.name || "Admin Gudang",
+            title: "Admin Gudang / Petugas",
+          },
+          partyRight: {
+            company: loan.borrowerOrg || loan.borrowerName,
+            pic: loan.picName || loan.borrowerName,
+            title: loan.borrowerType === "INTERNAL" ? "Karyawan / Peminjam" : "Peminjam Eksternal",
+            phone: loan.picContact,
+          },
+          items: loan.items.map((it) => ({
+            sku: it.product?.sku || "",
+            description: `${it.product?.name || "Barang"}${it.product?.brand ? ` (${it.product.brand})` : ""}`,
+            serialNumber: it.serialNumber || it.serialUnit?.sn || "",
+            qty: it.qtyBorrowed,
+            unit: it.product?.unit || "unit",
+            condition: LENDING_CONDITION_META[it.conditionOut]?.label || "Baik",
+            remark: it.notes || "",
+          })),
+          signatures: [
+            {
+              heading: "PIHAK PERTAMA",
+              subtitle: "Yang Menyerahkan (Gudang)",
+              name: loan.handoverBy?.name || "",
+              title: "Admin Gudang",
+              company: companyProfile?.name || "CV. GHINA MULTI PRIMA",
+            },
+            {
+              heading: "MENYETUJUI",
+              subtitle: "Approver",
+              name: loan.approvedBy?.name || "",
+              title: "Finance / Procurement",
+              company: companyProfile?.name || "CV. GHINA MULTI PRIMA",
+            },
+            {
+              heading: "PIHAK KEDUA",
+              subtitle: "Yang Meminjam / Menerima",
+              name: loan.picName || loan.borrowerName,
+              title: loan.borrowerType === "INTERNAL" ? "Karyawan" : "PIC Peminjam",
+              company: loan.borrowerOrg || loan.borrowerName,
+            },
+          ],
+        }}
       />
     </ScrollView>
   );
