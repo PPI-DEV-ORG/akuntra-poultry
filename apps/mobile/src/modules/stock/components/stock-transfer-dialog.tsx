@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { FormField } from "@/components/akuntra/basics";
 import { SearchableSelect } from "@/components/akuntra/dialogs";
 import { api, type DocumentGeneratePayload } from "@/services/api";
+import { useProductSerials } from "@/lib/use-product-serials";
 import { colors } from "@/tokens";
 
 interface StockTransferDialogProps {
@@ -94,13 +95,12 @@ export function StockTransferDialog({
     (prod: any): number => {
       if (!fromWh) return 0;
       const pid = String(prod.id);
-      if (prod.berSN) {
-        return availableSerialsFor(pid).length;
-      }
       const sumRow = stockSummary.find(
         (s) => String(s.productId) === pid && String(s.warehouseId) === String(fromWh.id),
       );
-      return Number(sumRow?.saldo ?? 0);
+      const fromSummary = Number(sumRow?.saldo ?? 0);
+      if (fromSummary > 0 || !prod.berSN) return fromSummary;
+      return availableSerialsFor(pid).length;
     },
     [fromWh, stockSummary, availableSerialsFor],
   );
@@ -180,9 +180,18 @@ export function StockTransferDialog({
   const snModalProduct = snModalProductId
     ? products.find((p) => String(p.id) === snModalProductId)
     : null;
+  const { serials: remoteSnModalSerials } = useProductSerials({
+    productId: snModalProductId,
+    warehouseId: fromWh?.id,
+    status: "DI_GUDANG",
+    enabled: open && Boolean(snModalProductId && fromWh?.id),
+  });
   const snModalAvailable = React.useMemo(
-    () => (snModalProductId ? availableSerialsFor(snModalProductId) : []),
-    [snModalProductId, availableSerialsFor],
+    () =>
+      snModalProductId
+        ? (remoteSnModalSerials ?? availableSerialsFor(snModalProductId))
+        : [],
+    [snModalProductId, remoteSnModalSerials, availableSerialsFor],
   );
   const snModalFiltered = React.useMemo(() => {
     const q = snSearch.trim().toLowerCase();

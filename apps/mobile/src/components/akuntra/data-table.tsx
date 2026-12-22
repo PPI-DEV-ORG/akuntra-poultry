@@ -96,6 +96,7 @@ export function DataTable({
   bulkActions,
   searchable = false,
   searchPlaceholder = "Cari data...",
+  hidePagination = false,
 }: {
   columns: Col[];
   rows: Row[];
@@ -111,6 +112,7 @@ export function DataTable({
   bulkActions?: (selectedIds: string[], clearSelection: () => void) => React.ReactNode;
   searchable?: boolean;
   searchPlaceholder?: string;
+  hidePagination?: boolean;
 }) {
   const { isMobile } = useBreakpoint();
   const pathname = usePathname();
@@ -184,7 +186,7 @@ export function DataTable({
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / limit));
   const validPage = Math.min(currentPage, totalPages);
   const startIndex = (validPage - 1) * limit;
-  const currentRows = sortedRows.slice(startIndex, startIndex + limit);
+  const currentRows = hidePagination ? sortedRows : sortedRows.slice(startIndex, startIndex + limit);
 
   function handleSelectAll() {
     const currentPageIds = currentRows.map((r) => String(r.id));
@@ -542,6 +544,7 @@ export function DataTable({
       )}
 
       {/* Pagination Footer */}
+      {!hidePagination ? (
       <View className="border-border/60 bg-card/60 flex-row flex-wrap items-center justify-between border-t px-4 py-3 gap-3">
         <View className="flex-row flex-wrap items-center gap-2">
           <Text className="text-xs text-muted-foreground">Tampilkan:</Text>
@@ -655,6 +658,7 @@ export function DataTable({
           </Button>
         </View>
       </View>
+      ) : null}
     </View>
   );
 

@@ -73,6 +73,7 @@ export default function StockScreen() {
   const [itemFilter, setItemFilter] = React.useState<"all" | "sn" | "non-sn" | "jasa">("all");
   const [selectedWarehouse, setSelectedWarehouse] = React.useState("");
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [serialTabRefreshKey, setSerialTabRefreshKey] = React.useState(0);
 
   const [addItemOpen, setAddItemOpen] = React.useState(false);
   const [transferOpen, setTransferOpen] = React.useState(false);
@@ -135,19 +136,6 @@ export default function StockScreen() {
     }
     return [...list].sort(compareDesc);
   }, [products, searchQuery, itemFilter]);
-
-  const filteredSerials = React.useMemo(() => {
-    const list = !searchQuery.trim()
-      ? serials
-      : serials.filter(
-          (s) =>
-            String(s.sn ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-            String(s.produk ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-            String(s.gudang ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-            String(s.project ?? "").toLowerCase().includes(searchQuery.toLowerCase())
-        );
-    return [...list].sort(compareDesc);
-  }, [serials, searchQuery]);
 
   const filteredMovements = React.useMemo(() => {
     const list = !searchQuery.trim()
@@ -331,7 +319,9 @@ export default function StockScreen() {
 
       {activeTab === "Per Serial Number" && (
         <StockSerialTab
-          filteredSerials={filteredSerials}
+          searchQuery={searchQuery}
+          warehouses={warehouses}
+          refreshKey={serialTabRefreshKey}
           onSelectDetail={(target) => setSelectedDetail(target)}
         />
       )}
@@ -421,7 +411,10 @@ export default function StockScreen() {
         onClose={() => setSelectedDetail(null)}
         stockSummary={stockSummary}
         serials={serials}
-        onRefresh={reload}
+        onRefresh={async () => {
+          await reload();
+          setSerialTabRefreshKey((k) => k + 1);
+        }}
         onOpenBatchSn={(prodId) => {
           setBatchSnDefaultProductId(prodId);
           setBatchSnOpen(true);
@@ -434,7 +427,10 @@ export default function StockScreen() {
 
       <BatchSerialRegisterModal
         open={batchSnOpen}
-        onClose={() => setBatchSnOpen(false)}
+        onClose={() => {
+          setBatchSnOpen(false);
+          setSerialTabRefreshKey((k) => k + 1);
+        }}
         defaultProductId={batchSnDefaultProductId}
         allowNonSerial
       />

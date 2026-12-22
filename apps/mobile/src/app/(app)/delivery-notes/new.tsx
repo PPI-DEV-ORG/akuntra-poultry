@@ -16,6 +16,7 @@ import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file
 import { useApp } from "@/store/app-store";
 import { isPackageEnabled } from "@/lib/entitlements";
 import { api } from "@/services/api";
+import { findSerialOnServer } from "@/lib/use-product-serials";
 import { colors } from "@/tokens";
 import type { QuotationItem } from "@/modules/quotation/types";
 import { Row } from "@/constants/modules";
@@ -589,7 +590,7 @@ export default function NewDeliveryNoteScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialProjectId, editId, data.projects]);
 
-  function handleQuickScan(rawText: string) {
+  async function handleQuickScan(rawText: string) {
     const tokens = rawText
       .split(/[\r\n,;\s]+/)
       .map((t) => t.trim().toUpperCase())
@@ -616,8 +617,11 @@ export default function NewDeliveryNoteScreen() {
     const newItems: QuotationItem[] = [];
 
     for (const token of tokens) {
-      // 1. Cek apakah token cocok dengan Serial Number di master serial
-      const snMatch = serialsList.find((s) => String(s.sn || "").trim().toUpperCase() === token);
+      // 1. Cek apakah token cocok dengan Serial Number di master serial (fallback server untuk SN di luar 1.000 cache)
+      let snMatch = serialsList.find((s) => String(s.sn || "").trim().toUpperCase() === token);
+      if (!snMatch) {
+        snMatch = (await findSerialOnServer(token)) ?? undefined;
+      }
       if (snMatch) {
         const cleanSn = String(snMatch.sn).trim().toUpperCase();
         if (existingSnSet.has(cleanSn)) {

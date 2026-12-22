@@ -109,7 +109,7 @@ export class TransferBatchDto {
 }
 
 export class SerialListQuery extends PageQuery {
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(5000)
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10000)
   override limit = 1000;
 
   @IsOptional() @IsString()
