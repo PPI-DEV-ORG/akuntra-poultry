@@ -43,7 +43,7 @@ const NAV_GROUPS: { title: string; keys: string[] }[] = [
   { title: "Penjualan", keys: ["leads", "customers", "quotations", "poc-reports", "visit-reports", "po-client"] },
   { title: "Proyek", keys: ["surveys", "projects", "maintenance-reports", "tasks"] },
   { title: "Pembelian", keys: ["purchase-requests", "supplier-pos", "purchase-orders", "shipments"] },
-  { title: "Gudang", keys: ["receiving", "stock", "delivery-notes", "opname", "damage-reports"] },
+  { title: "Gudang", keys: ["receiving", "stock", "lending", "delivery-notes", "opname", "damage-reports"] },
   { title: "Manajemen", keys: ["contracts", "subscriptions", "fixed-assets", "maintenance", "file-management", "general-files"] },
   { title: "Keuangan", keys: ["invoices", "accounting"] },
   // Milik tiap karyawan: saldo petty cash, pengeluaran & absensi sendiri

@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsIn,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   ValidateNested,
@@ -141,6 +142,12 @@ export class GenerateDocumentDto {
   @IsOptional() @IsString() bankName?: string;
   @IsOptional() @IsString() bankAccount?: string;
   @IsOptional() @IsString() bankHolder?: string;
+
+  /** Judul dokumen override (opsional, dari template independen) */
+  @IsOptional() @IsString() customTitle?: string;
+
+  /** Snapshot template dokumen yang sudah terbit (opsional) */
+  @IsOptional() @IsObject() templateSnapshot?: Record<string, unknown>;
 
   /** Daftar catatan / syarat & ketentuan bernomor */
   @IsOptional() @IsArray() @IsString({ each: true })

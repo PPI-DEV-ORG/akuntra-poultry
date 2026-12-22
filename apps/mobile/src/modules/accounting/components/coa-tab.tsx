@@ -4,7 +4,7 @@ import { Text } from "@/components/ui/text";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/akuntra/basics";
-import { Plus, Search, ChevronLeft, ChevronRight, ArrowRight, Pencil, Trash2, RefreshCw } from "lucide-react-native";
+import { Plus, Search, ChevronLeft, ChevronRight, ArrowRight, Pencil, Trash2, RefreshCw, RotateCcw } from "lucide-react-native";
 import { colors } from "@/tokens";
 import { rupiah } from "@/lib/format";
 import { CoaTrialBalanceRow } from "@/lib/accounting";
@@ -29,6 +29,7 @@ interface CoaTabProps {
   onSelectLedger: (code: string) => void;
   canEditCoa?: boolean;
   onEditCoa?: (acc: CoaTrialBalanceRow) => void;
+  onZeroOutCoa?: (acc: CoaTrialBalanceRow) => void;
   onDeleteCoa: (acc: CoaTrialBalanceRow) => void;
 }
 
@@ -49,6 +50,7 @@ export function CoaTab({
   onSelectLedger,
   canEditCoa = false,
   onEditCoa,
+  onZeroOutCoa,
   onDeleteCoa,
 }: CoaTabProps) {
   return (
@@ -126,8 +128,8 @@ export function CoaTab({
                 <Text className="w-[110px] text-xs font-bold text-center">Saldo Normal</Text>
                 <Text className="w-[130px] text-xs font-bold text-right pr-4">Mutasi Debit</Text>
                 <Text className="w-[130px] text-xs font-bold text-right pr-4">Mutasi Kredit</Text>
-                <Text className="w-[150px] text-xs font-bold text-right pr-8">Saldo Akhir</Text>
-                <Text className="w-[250px] text-xs font-bold text-center pl-4">Aksi</Text>
+                <Text className="w-[150px] text-xs font-bold text-right pr-6">Saldo Akhir</Text>
+                <Text className="w-[330px] text-xs font-bold text-right pr-2">Aksi</Text>
               </View>
               {(pagedCoa || []).map((acc) => {
                 if (!acc) return null;
@@ -213,15 +215,26 @@ export function CoaTab({
                     >
                       {rupiah(acc.totalKredit)}
                     </Text>
-                    <Text className="w-[150px] text-xs font-bold font-mono text-right text-primary pr-8">
+                    <Text className="w-[150px] text-xs font-bold font-mono text-right text-primary pr-6">
                       {rupiah(acc.endingBalance)}
                     </Text>
-                    <View className="w-[250px] flex-row items-center justify-center gap-1.5 pl-4">
+                    <View className="w-[330px] flex-row items-center justify-end gap-1.5">
+                      {!isHeader && canEditCoa && onZeroOutCoa && Math.round(Math.abs(acc.endingBalance)) > 0 ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => onZeroOutCoa(acc)}
+                          className="h-7 px-2 flex-row items-center gap-1 border border-amber-500/40 hover:bg-amber-500/10 shrink-0"
+                        >
+                          <RotateCcw size={12} color="#d97706" />
+                          <Text className="text-[11px] text-amber-600 font-medium">Nol-kan</Text>
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="ghost"
                         onPress={() => onSelectLedger(code)}
-                        className="h-7 px-2 flex-row items-center gap-1 border border-border/60"
+                        className="h-7 px-2 flex-row items-center gap-1 border border-border/60 shrink-0"
                       >
                         <ArrowRight size={12} color={colors.primary} />
                         <Text className="text-[11px] text-primary font-medium">Buku Besar</Text>
@@ -231,7 +244,7 @@ export function CoaTab({
                           size="sm"
                           variant="ghost"
                           onPress={() => onEditCoa(acc)}
-                          className="h-7 px-2 flex-row items-center gap-1 border border-border/60"
+                          className="h-7 px-2 flex-row items-center gap-1 border border-border/60 shrink-0"
                         >
                           <Pencil size={12} color={colors.text} />
                           <Text className="text-[11px] text-foreground font-medium">Edit</Text>
@@ -241,7 +254,7 @@ export function CoaTab({
                         size="sm"
                         variant="ghost"
                         onPress={() => onDeleteCoa(acc)}
-                        className="h-7 px-2 flex-row items-center gap-1 hover:bg-danger/10 border border-danger/30"
+                        className="h-7 px-2 flex-row items-center gap-1 hover:bg-danger/10 border border-danger/30 shrink-0"
                       >
                         <Trash2 size={12} color={colors.danger} />
                         <Text className="text-[11px] text-danger font-medium">Hapus</Text>

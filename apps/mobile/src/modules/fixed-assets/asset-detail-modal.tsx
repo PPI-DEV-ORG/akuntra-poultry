@@ -31,6 +31,7 @@ type Props = {
   onOpenTransfer: (asset: FaAsset) => void;
   onOpenDisposal: (asset: FaAsset) => void;
   onOpenEdit: (asset: FaAsset) => void;
+  onOpenDelete?: (asset: FaAsset) => void;
 };
 
 export function AssetDetailModal(props: Props) {
@@ -47,6 +48,7 @@ function AssetDetailContent({
   onOpenTransfer,
   onOpenDisposal,
   onOpenEdit,
+  onOpenDelete,
 }: Props & { assetId: number }) {
   const [asset, setAsset] = React.useState<FaAsset | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -158,6 +160,16 @@ function AssetDetailContent({
                         <Text className="text-xs text-destructive">Disposal</Text>
                       </Button>
                     </>
+                  ) : onOpenDelete ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5 h-8 px-2.5 border-destructive/40 hover:bg-destructive/10"
+                      onPress={() => onOpenDelete(asset)}
+                    >
+                      <Trash2 size={13} className="text-destructive" />
+                      <Text className="text-xs text-destructive font-medium">Hapus Permanen</Text>
+                    </Button>
                   ) : null}
                   <Button
                     variant="ghost"

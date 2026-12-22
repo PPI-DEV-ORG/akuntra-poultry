@@ -1305,6 +1305,78 @@ export const poultryApi = {
       body,
     ),
 };
+export type DocumentTemplateType = "INVOICE" | "SURAT_JALAN" | "QUOTATION" | "SO" | "PO" | "LENDING";
+export type NumberResetRule = "MONTHLY" | "YEARLY" | "NEVER";
+
+export interface DocumentTemplateConfig {
+  documentType: DocumentTemplateType;
+  label: string;
+  title: string;
+  subtitle: string;
+  logoFileId: string;
+  letterheadFileId: string;
+  companyName: string;
+  companyAddress: string;
+  companyPhone: string;
+  companyEmail: string;
+  companyWebsite: string;
+  companyNpwp: string;
+  defaultNote: string;
+  primaryColor: string;
+  numberFormat: string;
+  resetRule: NumberResetRule;
+  currentSequence: number;
+  sampleNumber: string;
+  isCustomized: boolean;
+  updatedAt: string | null;
+}
+
+export async function getDocumentTemplates(): Promise<DocumentTemplateConfig[]> {
+  return api<DocumentTemplateConfig[]>("GET", "/settings/document-templates");
+}
+
+export async function getDocumentTemplate(docType: DocumentTemplateType): Promise<DocumentTemplateConfig> {
+  return api<DocumentTemplateConfig>("GET", `/settings/document-templates/${docType}`);
+}
+
+export async function updateDocumentTemplate(
+  docType: DocumentTemplateType,
+  payload: Partial<DocumentTemplateConfig>,
+): Promise<DocumentTemplateConfig> {
+  return api<DocumentTemplateConfig>("PUT", `/settings/document-templates/${docType}`, payload);
+}
+
+export async function resetDocumentTemplate(docType: DocumentTemplateType): Promise<DocumentTemplateConfig> {
+  return api<DocumentTemplateConfig>("POST", `/settings/document-templates/${docType}/reset`);
+}
+
+// ── Modul Manajemen Peminjaman Barang (Lending) ──
+
+export async function downloadLendingReceiptPdf(id: number, loanNumber?: string) {
+  await hydrateTokens();
+  const token = getAccess();
+  const res = await fetch(`${apiBase()}/lending/${id}/pdf`, {
+    method: "GET",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  return deliverDownloadedResponse(res, `Peminjaman-${loanNumber || id}.pdf`, "application/pdf");
+}
+
+export async function downloadLendingReport(format: "pdf" | "excel", queryString = "") {
+  await hydrateTokens();
+  const token = getAccess();
+  const ext = format === "excel" ? "xlsx" : "pdf";
+  const mime =
+    format === "excel"
+      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      : "application/pdf";
+  const qs = queryString ? `?${queryString.replace(/^\?/, "")}` : "";
+  const res = await fetch(`${apiBase()}/lending/export/${format}${qs}`, {
+    method: "GET",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  return deliverDownloadedResponse(res, `Laporan-Peminjaman.${ext}`, mime);
+}
 
 
 

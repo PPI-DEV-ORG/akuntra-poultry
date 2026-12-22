@@ -366,7 +366,7 @@ export function TaxTab({ onRefreshParent }: TaxTabProps) {
               <View className="flex-1 min-w-[140px]">
                 <Text className="text-[10px] text-muted-foreground mb-1">Akun Kas/Bank:</Text>
                 <View className="bg-card border border-border rounded-lg px-2.5 py-1.5">
-                  <Text className="text-xs font-mono text-foreground">[1000.02] Bank Mandiri PT GMP</Text>
+                  <Text className="text-xs font-mono text-foreground">[1000.02] Bank Utama</Text>
                 </View>
               </View>
               <View className="flex-row items-end gap-2 pt-3">

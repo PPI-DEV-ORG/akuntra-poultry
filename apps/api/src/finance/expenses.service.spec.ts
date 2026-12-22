@@ -38,7 +38,7 @@ function makeHarness(initialExpense: Record<string, any>) {
       coaAccount: {
         findUnique: vi.fn(async ({ where }: any) => {
           if (where.code === "1000.01") return { code: "1000.01", name: "Kas Kecil" };
-          if (where.code === "1000.02") return { code: "1000.02", name: "Bank Mandiri PT GMP" };
+          if (where.code === "1000.02") return { code: "1000.02", name: "Bank Utama" };
           return null;
         }),
       },

@@ -18,16 +18,18 @@ import type {
 
 const DELETE_SERIAL_ROLES = new Set(["SUPER_ADMIN", "ADMIN", "BOS"]);
 
-type SerialStatus = "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK";
+type SerialStatus = "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK" | "DIPINJAM" | "HILANG";
 
 /** Transisi status SN (PRD: SN unik, status tercatat, keluar harus diretur dulu). */
 const ALLOWED: Record<SerialStatus, SerialStatus[]> = {
-  DI_GUDANG: ["RESERVED", "DIKIRIM", "RUSAK"],
-  RESERVED: ["DI_GUDANG", "DIKIRIM", "RUSAK"],
+  DI_GUDANG: ["RESERVED", "DIKIRIM", "DIPINJAM", "RUSAK"],
+  RESERVED: ["DI_GUDANG", "DIKIRIM", "DIPINJAM", "RUSAK"],
   DIKIRIM: ["TERPASANG", "RETUR", "DI_GUDANG", "RUSAK"],
   TERPASANG: ["RETUR", "RUSAK"],
   RETUR: ["DI_GUDANG", "RUSAK"],
   RUSAK: ["DI_GUDANG"],
+  DIPINJAM: ["DI_GUDANG", "RUSAK", "HILANG"],
+  HILANG: ["DI_GUDANG"],
   DIGANTI: [],
 };
 

@@ -272,6 +272,8 @@ enum MovementCategory {
   PENGGANTIAN
   PENYESUAIAN_OPNAME
   SALDO_AWAL
+  PEMINJAMAN_KELUAR
+  PENGEMBALIAN_PINJAM
   LAINNYA
 }
 
@@ -283,6 +285,8 @@ enum SerialStatus {
   RETUR
   DIGANTI
   RUSAK
+  DIPINJAM
+  HILANG
 }
 
 enum DeliveryStatus {
@@ -315,6 +319,7 @@ enum ApprovalKind {
   SURAT_JALAN
   PENGELUARAN
   OPNAME
+  PEMINJAMAN_BARANG
 }
 
 enum OpnameStatus {
@@ -490,6 +495,15 @@ model User {
   maintNotifications     MaintNotification[]     @relation("MaintNotificationRecipient")
   aiChatSessions         AiChatSession[]
   pushTokens             UserPushToken[]
+  docTemplatesUpdated    DocumentTemplate[]      @relation("DocTemplateUpdater")
+  lendingsCreated        LendingTransaction[]    @relation("LendingCreator")
+  lendingsBorrowed       LendingTransaction[]    @relation("LendingBorrower")
+  lendingsApproved       LendingTransaction[]    @relation("LendingApprover")
+  lendingsHandedOver     LendingTransaction[]    @relation("LendingHandoverBy")
+  lendingReturnsReceived LendingReturn[]         @relation("LendingReturnReceiver")
+  lendingExtRequested    LendingExtension[]      @relation("LendingExtRequester")
+  lendingExtApproved     LendingExtension[]      @relation("LendingExtApprover")
+  lendingAuditLogs       LendingAuditLog[]       @relation("LendingAuditPerformer")
 
   @@index([role, status])
   @@index([warehouseId])
@@ -744,9 +758,13 @@ model Customer {
   visitReports       VisitReport[]
   maintenanceReports MaintenanceReport[]
   calendarEvents     CalendarEvent[]     @relation("CalendarCustomer")
+<<<<<<< HEAD
   lpSalesOrders      LpSalesOrder[]
   lpBatchDisposals   LpBatchDisposal[]
   lpDepletionEvents  LpBatchDepletionEvent[]
+=======
+  lendingBorrowings  LendingTransaction[] @relation("LendingCustomer")
+>>>>>>> main
 
   @@index([name])
   @@index([status])
@@ -792,6 +810,7 @@ model Supplier {
   invoiceIns       InvoiceIn[]
   calendarEvents   CalendarEvent[]   @relation("CalendarSupplier")
   lpBatches        LpBatch[]
+  lendingBorrowings LendingTransaction[] @relation("LendingSupplier")
 }
 
 model SupplierItemTag {
@@ -860,6 +879,7 @@ model Product {
   lpDailyFeedItems  LpDailyFeedItem[]     @relation("LpDailyFeedItemProduct")
   lpDailyOvkItems   LpDailyOvkItem[]      @relation("LpDailyOvkItemProduct")
   lpOvkBalances     LpOvkBalance[]        @relation("LpOvkBalanceProduct")
+  lendingItems      LendingItem[]
 
   @@index([name])
   @@index([categoryId])
@@ -894,6 +914,8 @@ model Warehouse {
   lpOvkBalances       LpOvkBalance[]
   lpDeliveryNotes     LpDeliveryNote[]
   deliveryNoteItems DeliveryNoteItem[]
+  lendingTransactions LendingTransaction[]
+  lendingItems        LendingItem[]
 
   @@index([name])
 }
@@ -1088,6 +1110,7 @@ model Quotation {
   emergencyPrId        Int?
   emergencyPr          PurchaseRequest? @relation("QuotationEmergencyPr", fields: [emergencyPrId], references: [id], onDelete: SetNull)
   emergencyPrNumber    String?
+  templateSnapshot     Json?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
@@ -1167,6 +1190,7 @@ model ClientPO {
   coaAccount         String?
   settledAt          DateTime?
   goodsDispatched    Boolean   @default(false)
+  templateSnapshot   Json?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -1249,6 +1273,7 @@ model InvoiceOut {
   latestFileId         Int?
   latestFile           File?            @relation("InvoiceOut_latestFileId", fields: [latestFileId], references: [id], onDelete: SetNull)
   latestFileName       String?
+  templateSnapshot     Json?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
@@ -1715,6 +1740,7 @@ model SupplierPO {
   pphMode          String?
   tipePph          String?
   pph              Decimal?         @db.Decimal(18, 2)
+  templateSnapshot Json?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -1893,6 +1919,7 @@ model SerialUnit {
   movements     StockMovement[]
   reservations  StockReservation[]
   damageReports DamageReport[]
+  lendingItems  LendingItem[]
 
   @@index([status])
   @@index([warehouseId])
@@ -1931,10 +1958,12 @@ model StockReservation {
   serialUnitId      Int?
   serialUnit        SerialUnit?         @relation(fields: [serialUnitId], references: [id])
   qty               Int                 @default(1)
-  requirementId     Int?
-  requirement       ProjectRequirement? @relation("ReservationRequirement", fields: [requirementId], references: [id], onDelete: SetNull)
-  releasedAt        DateTime?
-  createdAt         DateTime            @default(now())
+  requirementId        Int?
+  requirement          ProjectRequirement? @relation("ReservationRequirement", fields: [requirementId], references: [id], onDelete: SetNull)
+  lendingTransactionId Int?
+  lendingTransaction   LendingTransaction? @relation(fields: [lendingTransactionId], references: [id], onDelete: SetNull)
+  releasedAt           DateTime?
+  createdAt            DateTime            @default(now())
 
   @@index([projectId])
   @@index([quotationId])
@@ -1942,6 +1971,7 @@ model StockReservation {
   @@index([purchaseRequestId])
   @@index([productId])
   @@index([serialUnitId])
+  @@index([lendingTransactionId])
   @@index([releasedAt])
 }
 
@@ -2046,6 +2076,7 @@ model DeliveryNote {
   reportFileId     Int?
   reportFile       File?          @relation("DeliveryNote_reportFileId", fields: [reportFileId], references: [id], onDelete: SetNull)
   reportAt         DateTime?
+  templateSnapshot Json?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -5126,4 +5157,235 @@ model LpDailyOvkItem {
   @@index([dailyLogId])
   @@index([productId])
   @@map("lp_daily_ovk_items")
+// ─────────────── Pengaturan Template Dokumen Independen ───────────────
+
+enum DocumentTemplateType {
+  INVOICE
+  SURAT_JALAN
+  QUOTATION
+  SO
+  PO
+  LENDING
+}
+
+enum NumberResetRule {
+  MONTHLY
+  YEARLY
+  NEVER
+}
+
+model DocumentTemplate {
+  id               Int                  @id @default(autoincrement())
+  documentType     DocumentTemplateType @unique
+  title            String               @db.VarChar(191)
+  subtitle         String?              @db.VarChar(255)
+  logoFileId       String?              @db.VarChar(191)
+  letterheadFileId String?              @db.VarChar(191)
+  companyName      String?              @db.VarChar(191)
+  companyAddress   String?              @db.Text
+  companyPhone     String?              @db.VarChar(100)
+  companyEmail     String?              @db.VarChar(191)
+  companyWebsite   String?              @db.VarChar(191)
+  companyNpwp      String?              @db.VarChar(100)
+  defaultNote      String?              @db.Text
+  primaryColor     String               @default("#1f2a6b") @db.VarChar(16)
+  numberFormat     String               @db.VarChar(120)
+  resetRule        NumberResetRule      @default(MONTHLY)
+  updatedById      Int?
+  updatedBy        User?                @relation("DocTemplateUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@map("document_templates")
+}
+
+// ─────────────── Modul Manajemen Peminjaman Barang ───────────────
+
+enum LendingBorrowerType {
+  INTERNAL
+  EXTERNAL
+}
+
+enum LendingStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  ON_LOAN
+  OVERDUE
+  PARTIALLY_RETURNED
+  RETURNED
+  LOST_DAMAGED
+  CANCELLED
+}
+
+enum LendingCondition {
+  BAIK
+  RUSAK_RINGAN
+  RUSAK_BERAT
+  HILANG
+}
+
+enum LendingExtensionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model LendingTransaction {
+  id                 Int                 @id @default(autoincrement())
+  loanNumber         String              @unique @db.VarChar(64)
+  borrowerType       LendingBorrowerType
+  borrowerUserId     Int?
+  borrowerUser       User?               @relation("LendingBorrower", fields: [borrowerUserId], references: [id], onDelete: SetNull)
+  borrowerCustomerId Int?
+  borrowerCustomer   Customer?           @relation("LendingCustomer", fields: [borrowerCustomerId], references: [id], onDelete: SetNull)
+  borrowerSupplierId Int?
+  borrowerSupplier   Supplier?           @relation("LendingSupplier", fields: [borrowerSupplierId], references: [id], onDelete: SetNull)
+  borrowerName       String              @db.VarChar(191)
+  borrowerOrg        String?             @db.VarChar(191)
+  picName            String?             @db.VarChar(191)
+  picContact         String              @db.VarChar(120)
+  picIdentity        String?             @db.VarChar(120)
+  warehouseId        Int
+  warehouse          Warehouse           @relation(fields: [warehouseId], references: [id])
+  usageLocation      String              @db.VarChar(255)
+  purpose            String              @db.Text
+  loanDate           DateTime            @db.Date
+  dueDate            DateTime            @db.Date
+  originalDueDate    DateTime            @db.Date
+  status             LendingStatus       @default(DRAFT)
+  handoverNotes      String?             @db.Text
+  handoverAt         DateTime?
+  handoverById       Int?
+  handoverBy         User?               @relation("LendingHandoverBy", fields: [handoverById], references: [id], onDelete: SetNull)
+  handoverPhotoIds   Json?
+  supportingDocIds   Json?
+  approvedById       Int?
+  approvedBy         User?               @relation("LendingApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt         DateTime?
+  rejectionReason    String?             @db.Text
+  lastReminderAt     DateTime?
+  templateSnapshot   Json?
+  createdById        Int
+  createdBy          User                @relation("LendingCreator", fields: [createdById], references: [id])
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  items        LendingItem[]
+  returns      LendingReturn[]
+  extensions   LendingExtension[]
+  auditLogs    LendingAuditLog[]
+  reservations StockReservation[]
+
+  @@index([status])
+  @@index([borrowerType])
+  @@index([borrowerUserId])
+  @@index([warehouseId])
+  @@index([dueDate])
+  @@index([createdById])
+  @@map("lending_transactions")
+}
+
+model LendingItem {
+  id             Int              @id @default(autoincrement())
+  transactionId  Int
+  transaction    LendingTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  productId      Int
+  product        Product          @relation(fields: [productId], references: [id])
+  warehouseId    Int
+  warehouse      Warehouse        @relation(fields: [warehouseId], references: [id])
+  serialUnitId   Int?
+  serialUnit     SerialUnit?      @relation(fields: [serialUnitId], references: [id], onDelete: SetNull)
+  serialNumber   String?          @db.VarChar(191)
+  qtyBorrowed    Int
+  qtyReturned    Int              @default(0)
+  qtyLostDamaged Int              @default(0)
+  conditionOut   LendingCondition @default(BAIK)
+  conditionIn    LendingCondition?
+  notes          String?          @db.Text
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  returnItems LendingReturnItem[]
+
+  @@index([transactionId])
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([serialUnitId])
+  @@map("lending_items")
+}
+
+model LendingReturn {
+  id                Int                @id @default(autoincrement())
+  transactionId     Int
+  transaction       LendingTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  returnNumber      String             @db.VarChar(64)
+  returnDate        DateTime           @db.Date
+  receivedById      Int
+  receivedBy        User               @relation("LendingReturnReceiver", fields: [receivedById], references: [id])
+  remarks           String?            @db.Text
+  attachmentFileIds Json?
+  createdAt         DateTime           @default(now())
+
+  items LendingReturnItem[]
+
+  @@index([transactionId])
+  @@index([returnDate])
+  @@map("lending_returns")
+}
+
+model LendingReturnItem {
+  id              Int              @id @default(autoincrement())
+  returnId        Int
+  returnRecord    LendingReturn    @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  lendingItemId   Int
+  lendingItem     LendingItem      @relation(fields: [lendingItemId], references: [id], onDelete: Cascade)
+  qtyReturned     Int
+  conditionStatus LendingCondition
+  damageNotes     String?          @db.Text
+  photoFileIds    Json?
+  createdAt       DateTime         @default(now())
+
+  @@index([returnId])
+  @@index([lendingItemId])
+  @@map("lending_return_items")
+}
+
+model LendingExtension {
+  id               Int                    @id @default(autoincrement())
+  transactionId    Int
+  transaction      LendingTransaction     @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  previousDueDate  DateTime               @db.Date
+  requestedDueDate DateTime               @db.Date
+  reason           String                 @db.Text
+  status           LendingExtensionStatus @default(PENDING)
+  requestedById    Int
+  requestedBy      User                   @relation("LendingExtRequester", fields: [requestedById], references: [id])
+  approvedById     Int?
+  approvedBy       User?                  @relation("LendingExtApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt       DateTime?
+  decisionNote     String?                @db.Text
+  createdAt        DateTime               @default(now())
+
+  @@index([transactionId])
+  @@index([status])
+  @@map("lending_extensions")
+}
+
+model LendingAuditLog {
+  id            Int                @id @default(autoincrement())
+  transactionId Int
+  transaction   LendingTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  action        String             @db.VarChar(80)
+  performedById Int?
+  performedBy   User?              @relation("LendingAuditPerformer", fields: [performedById], references: [id], onDelete: SetNull)
+  oldValue      Json?
+  newValue      Json?
+  note          String?            @db.Text
+  createdAt     DateTime           @default(now())
+
+  @@index([transactionId])
+  @@index([createdAt])
+  @@map("lending_audit_logs")
 }

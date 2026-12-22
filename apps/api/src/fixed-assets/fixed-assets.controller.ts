@@ -264,8 +264,14 @@ export class FixedAssetsController {
 
   @Delete(":id")
   @Require("fixedAssets", "A")
-  delete(@Param("id", ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
-    return this.service.deleteAsset(id, user);
+  delete(
+    @Param("id", ParseIntPipe) id: number,
+    @Query("reverseJournals") reverseJournals: string | undefined,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.deleteAsset(id, user, {
+      reverseJournals: reverseJournals === "true" || reverseJournals === "1",
+    });
   }
 
   // ───────────────────────────────────────────────

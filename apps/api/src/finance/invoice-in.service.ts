@@ -833,22 +833,61 @@ export class InvoiceInService {
     if (!["UNPAID", "BATAL"].includes(status)) {
       throw new BadRequestException(`Status tidak dikenal: ${status}`);
     }
-    const row = await this.prisma.main.invoiceIn.findUnique({ where: { id } });
+    const row = await this.prisma.main.invoiceIn.findUnique({
+      where: { id },
+      include: { payments: { select: { id: true, amount: true } } },
+    });
     if (!row) throw new NotFoundException("Invoice supplier tidak ditemukan");
 
     if (status === "BATAL") {
-      if (Number(row.paidAmount) > 0) {
-        throw new BadRequestException(
-          `Tagihan sudah dibayar Rp${Number(row.paidAmount).toLocaleString("id-ID")}. Void pembayarannya dulu sebelum membatalkan.`,
-        );
-      }
-      // Balik jurnal hutang (event "issued"); wajib berhasil.
-      await this.postingService.reverseAllForSource("InvoiceIn", id, "Invoice supplier dibatalkan", user.id);
+      if (row.status === "BATAL") return this.sync(row);
+      const hasPayments = row.payments.length > 0 || Number(row.paidAmount) > 0;
+      if (hasPayments) assertCanPaySupplier(user.role);
+
+      const updated = await this.prisma.main.$transaction(
+        async (tx) => {
+          // Balik semua jurnal pembayaran terlebih dahulu lalu hapus baris pembayaran terkait
+          for (const pay of row.payments) {
+            await this.postingService.reverseAllForSource(
+              "Payment",
+              pay.id,
+              "Pembayaran dibatalkan bersama pembatalan invoice supplier",
+              user.id,
+              tx,
+            );
+            await tx.payment.delete({ where: { id: pay.id } });
+          }
+          // Balik jurnal hutang / tagihan (event "issued"); wajib berhasil dalam transaksi yang sama
+          await this.postingService.reverseAllForSource(
+            "InvoiceIn",
+            id,
+            "Invoice supplier dibatalkan",
+            user.id,
+            tx,
+          );
+          return tx.invoiceIn.update({
+            where: { id },
+            data: { status: "BATAL" as never, paidAmount: 0 },
+          });
+        },
+        { timeout: 20_000 },
+      );
+
+      await this.audit.log({
+        actor: user,
+        action: "UBAH_STATUS_INVOICE_MASUK",
+        entityType: "invoice-in",
+        entityId: id,
+        detail: `${row.status} → BATAL${hasPayments ? ` (${row.payments.length} pembayaran & jurnal di-reversal)` : " (jurnal di-reversal)"}`,
+      });
+      this.notifications.dataChange("invoiceIn", "status", id);
+      if (row.supplierPoId) this.notifications.dataChange("supplier-pos", "update", row.supplierPoId);
+      return this.sync(updated);
     }
 
     const updated = await this.prisma.main.invoiceIn.update({
       where: { id },
-      data: { status: (status === "BATAL" ? "BATAL" : this.statusAfterPayment(row)) as never },
+      data: { status: this.statusAfterPayment(row) as never },
     });
 
     if (status === "UNPAID" && row.status === "BATAL") {

@@ -399,8 +399,8 @@ export function useInvoiceForm({
       return [
         {
           code: "1000.02",
-          name: "Bank Mandiri PT GMP [1000.02]",
-          rawName: "Bank Mandiri PT GMP",
+          name: "Bank Utama [1000.02]",
+          rawName: "Bank Utama",
         },
         { code: "1000.01", name: "Kas Kecil [1000.01]", rawName: "Kas Kecil" },
       ];

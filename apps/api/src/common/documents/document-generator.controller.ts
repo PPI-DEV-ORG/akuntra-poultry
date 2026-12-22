@@ -21,8 +21,18 @@ import {
   GenerateDocumentDto,
   type GeneratedDocType,
 } from "./document-types.js";
+import type { DocumentTemplateType } from "../../generated/prisma/client.js";
+import type { DocumentTemplateSnapshot } from "../../settings/document-templates.service.js";
 import { buildUnifiedDocumentPdf } from "./document-pdf.builder.js";
 import { buildUnifiedDocumentExcel } from "./document-excel.builder.js";
+
+const DOC_TEMPLATE_MAP: Partial<Record<GeneratedDocType, DocumentTemplateType>> = {
+  invoice: "INVOICE",
+  "surat-jalan": "SURAT_JALAN",
+  penawaran: "QUOTATION",
+  so: "SO",
+  po: "PO",
+};
 
 const DOC_RBAC_MODULE: Record<GeneratedDocType, ModuleKey> = {
   "serah-terima": "delivery",
@@ -74,6 +84,9 @@ export class DocumentGeneratorController {
 
   private assertAccess(user: RequestUser, docType: GeneratedDocType): void {
     const mod = DOC_RBAC_MODULE[docType];
+    if (docType === "serah-terima" && (can(user.role, "delivery", "L") || can(user.role, "lending", "L"))) {
+      return;
+    }
     if (!can(user.role, mod, "L")) {
       throw new ForbiddenException("Anda tidak memiliki izin untuk mengunduh jenis dokumen ini");
     }
@@ -86,7 +99,10 @@ export class DocumentGeneratorController {
     @Res() res: Response,
   ) {
     this.assertAccess(user, dto.docType);
-    const lh = await this.letterhead.resolve();
+    const lh = await this.letterhead.resolveForTemplate(
+      DOC_TEMPLATE_MAP[dto.docType],
+      dto.templateSnapshot as Partial<DocumentTemplateSnapshot> | undefined,
+    );
     const buffer = await buildUnifiedDocumentPdf(dto, lh);
     const prefix = DOC_FILE_PREFIX[dto.docType];
     const safeNo = sanitizeFilename(dto.docNumber || toWibDateIso());
@@ -104,7 +120,10 @@ export class DocumentGeneratorController {
     @Res() res: Response,
   ) {
     this.assertAccess(user, dto.docType);
-    const lh = await this.letterhead.resolve();
+    const lh = await this.letterhead.resolveForTemplate(
+      DOC_TEMPLATE_MAP[dto.docType],
+      dto.templateSnapshot as Partial<DocumentTemplateSnapshot> | undefined,
+    );
     const buffer = await buildUnifiedDocumentExcel(dto, lh);
     const prefix = DOC_FILE_PREFIX[dto.docType];
     const safeNo = sanitizeFilename(dto.docNumber || toWibDateIso());

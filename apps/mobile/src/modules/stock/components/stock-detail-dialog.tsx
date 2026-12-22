@@ -140,10 +140,35 @@ export function StockDetailDialog({
 
           return (
             <View className="gap-4 py-2">
-              <View className="flex-row items-center justify-between border-b border-border pb-3">
-                <View className="flex-1 pr-2">
+              <View className="flex-row items-start justify-between border-b border-border pb-3 gap-2">
+                <View className="flex-1 min-w-0 gap-1.5">
                   <Text className="text-base font-bold text-foreground">{p.nama}</Text>
-                  <Text className="text-xs text-muted-foreground">SKU: {p.sku} • Kategori: {p.kategori}</Text>
+                  {(() => {
+                    const rawBrand = String(p.merk ?? p.brand ?? "").trim();
+                    const hasBrand = Boolean(rawBrand && rawBrand !== "-");
+                    return (
+                      <View className="flex-row flex-wrap items-center gap-2">
+                        <View
+                          className={`rounded-md border px-2 py-0.5 ${
+                            hasBrand
+                              ? "bg-primary/15 border-primary/40"
+                              : "bg-muted/50 border-border"
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-bold ${
+                              hasBrand ? "text-primary" : "text-muted-foreground"
+                            }`}
+                          >
+                            Brand: {hasBrand ? rawBrand : "Tanpa Brand"}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })()}
+                  <Text className="text-xs text-muted-foreground">
+                    SKU: {p.sku} • Kategori: {p.kategori}
+                  </Text>
                 </View>
                 <StatusBadge status={p.statusStok ?? "Tersedia"} />
               </View>
@@ -168,7 +193,13 @@ export function StockDetailDialog({
                 </View>
                 <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
                   <Text className="text-[11px] text-muted-foreground">Garansi</Text>
-                  <Text className="text-base font-bold text-foreground">{p.garansi ? `${p.garansi} Bln` : "-"}</Text>
+                  <Text className="text-base font-bold text-foreground">
+                    {!p.garansi || String(p.garansi).trim() === "-"
+                      ? "-"
+                      : /bln|bulan/i.test(String(p.garansi))
+                        ? String(p.garansi)
+                        : `${p.garansi} Bln`}
+                  </Text>
                 </View>
                 {p.weightPerUnitKg ? (
                   <View className="bg-card border-border min-w-[46%] flex-1 rounded-lg border p-3 sm:min-w-[22%]">
@@ -183,12 +214,12 @@ export function StockDetailDialog({
               {canPrice ? (
               <View className="flex-col sm:flex-row gap-3">
                 {p.hargaBeli ? (
-                  <View className="flex-1 bg-card border-border rounded-lg border p-3">
+                  <View className="w-full sm:flex-1 bg-card border-border rounded-lg border p-3">
                     <Text className="text-[11px] text-muted-foreground">Estimasi Harga Beli / Modal</Text>
                     <Text className="text-sm font-semibold text-foreground">{rupiah(p.hargaBeli)}</Text>
                   </View>
                 ) : null}
-                <View className="flex-1 bg-card border-border rounded-lg border p-3">
+                <View className="w-full sm:flex-1 bg-card border-border rounded-lg border p-3">
                   <Text className="text-[11px] text-muted-foreground">Harga Jual Acuan (Katalog)</Text>
                   <Text className={`text-sm font-bold ${p.hargaJual || p.price ? "text-primary" : "text-muted-foreground"}`}>
                     {p.hargaJual || p.price ? rupiah(p.hargaJual || p.price) : "Belum ditentukan"}
@@ -290,11 +321,7 @@ export function StockDetailDialog({
                             className="h-8 text-xs"
                           />
                         ) : null}
-                        <ScrollView
-                          style={{ maxHeight: 230 }}
-                          nestedScrollEnabled
-                          className="bg-card border-border rounded-lg border"
-                        >
+                        <View className="bg-card border-border rounded-lg border overflow-hidden">
                           {visibleRows.length === 0 ? (
                             <Text className="p-3 text-center text-xs text-muted-foreground">
                               SN tidak ditemukan.
@@ -305,24 +332,26 @@ export function StockDetailDialog({
                               return (
                                 <View
                                   key={s.id}
-                                  className={`flex-row items-center justify-between p-2.5 ${
+                                  className={`flex-row items-center justify-between gap-2 p-2.5 ${
                                     idx > 0 ? "border-t border-border/60" : ""
                                   }`}
                                 >
-                                  <View className="flex-1 pr-2">
+                                  <View className="flex-1 min-w-0 pr-1">
                                     <Text className="font-mono text-xs font-semibold text-foreground">
                                       #{idx + 1} • {s.sn}
                                     </Text>
-                                    <Text className="text-[10px] text-muted-foreground">
+                                    <Text className="text-[10px] text-muted-foreground mt-0.5">
                                       Lokasi: {s.gudang || "-"} • {isRes ? `Di-reserve: ${s.project}` : "Stok Bebas (Tersedia)"}
                                     </Text>
                                   </View>
-                                  <StatusBadge status={isRes ? "Reserved" : (s.status ?? "Tersedia")} />
+                                  <View className="shrink-0">
+                                    <StatusBadge status={isRes ? "Reserved" : (s.status ?? "Tersedia")} />
+                                  </View>
                                 </View>
                               );
                             })
                           )}
-                        </ScrollView>
+                        </View>
                         {remaining > 0 ? (
                           <View className="flex-row items-center justify-between gap-2">
                             <Text className="text-[11px] text-muted-foreground">
@@ -384,9 +413,9 @@ export function StockDetailDialog({
                       </Pressable>
 
                       {showInstalled && (
-                        <View className="bg-card/70 border-border max-h-56 divide-y divide-border overflow-y-auto rounded-lg border mt-2">
+                        <View className="bg-card/70 border-border rounded-lg border mt-2 overflow-hidden">
                           {installedSerials.map((s: any, idx: number) => (
-                            <View key={s.id} className="flex-row items-center justify-between p-2.5 bg-muted/15">
+                            <View key={s.id} className={`flex-row items-center justify-between gap-2 p-2.5 bg-muted/15 ${idx > 0 ? "border-t border-border/60" : ""}`}>
                               <View className="flex-1 pr-2">
                                 <Text className="font-mono text-xs font-semibold text-foreground">
                                   #{idx + 1} • {s.sn}
@@ -426,9 +455,9 @@ export function StockDetailDialog({
                       </Pressable>
 
                       {showShipped && (
-                        <View className="bg-card/70 border-border max-h-56 divide-y divide-border overflow-y-auto rounded-lg border mt-2">
+                        <View className="bg-card/70 border-border rounded-lg border mt-2 overflow-hidden">
                           {shippedSerials.map((s: any, idx: number) => (
-                            <View key={s.id} className="flex-row items-center justify-between p-2.5 bg-muted/15">
+                            <View key={s.id} className={`flex-row items-center justify-between gap-2 p-2.5 bg-muted/15 ${idx > 0 ? "border-t border-border/60" : ""}`}>
                               <View className="flex-1 pr-2">
                                 <Text className="font-mono text-xs font-semibold text-foreground">
                                   #{idx + 1} • {s.sn}

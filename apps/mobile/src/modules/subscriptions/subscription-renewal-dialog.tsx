@@ -87,6 +87,7 @@ function RenewalContent({ subscription, onClose, onSuccess }: Props & { subscrip
   const [postJournal, setPostJournal] = React.useState(true);
 
   const [saving, setSaving] = React.useState(false);
+  const savingRef = React.useRef(false);
 
   const costNumber = Number(cost.replace(/\D/g, "")) || 0;
   const taxNumber = Number(tax.replace(/\D/g, "")) || 0;
@@ -101,6 +102,7 @@ function RenewalContent({ subscription, onClose, onSuccess }: Props & { subscrip
   }
 
   async function save() {
+    if (savingRef.current) return;
     if (!newStart || !newEnd) {
       toast("Periode baru wajib diisi", "danger");
       return;
@@ -154,11 +156,14 @@ function RenewalContent({ subscription, onClose, onSuccess }: Props & { subscrip
     } catch (e: any) {
       toast(e?.message ?? "Gagal memproses renewal", "danger");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function reject() {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await api.post(`/subscriptions/${subscription.id}/reject-renewal`, {
@@ -170,6 +175,7 @@ function RenewalContent({ subscription, onClose, onSuccess }: Props & { subscrip
     } catch (e: any) {
       toast(e?.message ?? "Gagal menolak perpanjangan", "danger");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

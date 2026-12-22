@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { ApprovalsService } from "../approvals/approvals.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -6,6 +6,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { StockService } from "../stock/stock.service.js";
 import { DocumentNumberService } from "../document-number/document-number.service.js";
 import { SettingsService } from "../settings/settings.service.js";
+import { DocumentTemplatesService } from "../settings/document-templates.service.js";
 import { PostingService } from "../accounting/posting.service.js";
 import { MappingService } from "../accounting/mapping.service.js";
 import { PostingRules } from "../accounting/posting.rules.js";
@@ -32,6 +33,7 @@ export class DeliveryService implements OnModuleInit {
     private readonly settings: SettingsService,
     private readonly postingService: PostingService,
     private readonly mappingService: MappingService,
+    @Optional() private readonly docTemplates?: DocumentTemplatesService,
   ) {
     this.approvals.onChange("SURAT_JALAN", (entityId, status) => this.onApproval(entityId, status));
   }
@@ -204,9 +206,16 @@ export class DeliveryService implements OnModuleInit {
       },
     };
 
+    const templateSnapshot = this.docTemplates
+      ? ((await this.docTemplates.buildSnapshot("SURAT_JALAN").catch(() => null)) as never)
+      : undefined;
+
     // reportText sudah LONGTEXT di skema; tidak ada lagi ALTER TABLE saat runtime.
     const row = await this.prisma.main.deliveryNote.create({
-      data: createData,
+      data: {
+        ...createData,
+        ...(templateSnapshot ? { templateSnapshot } : {}),
+      },
       include: includeSelect,
     });
 

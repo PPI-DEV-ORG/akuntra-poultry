@@ -199,12 +199,13 @@ export function SerialItemPickerModal({
   );
 
   const { serials: remoteProductSerials } = useProductSerials({
-    productId: selectedProduct?.id,
+    productId: selectedProduct?.rawId ?? selectedProduct?.id,
     status: "",
     enabled: open && Boolean(selectedProduct && (selectedProduct.berSN || selectedProduct.hasSerial)),
   });
 
-  const effectiveSerials = remoteProductSerials ?? serials;
+  const effectiveSerials =
+    remoteProductSerials && remoteProductSerials.length > 0 ? remoteProductSerials : serials;
 
   // Filter SNs for selected product, sorted FIFO (ID ascending)
   const warehouseStockOptions = React.useMemo(() => {
@@ -232,17 +233,19 @@ export function SerialItemPickerModal({
   // Serials for selected product (filtered by selectedWarehouseObj if chosen)
   const productSerials = React.useMemo(() => {
     if (!selectedProduct) return [];
-    const selId = String(selectedProduct.id);
+    const selId = String(selectedProduct.rawId ?? selectedProduct.id);
     const selSku = String(selectedProduct.sku || "").trim().toLowerCase();
     const selName = String(selectedProduct.nama || "").trim().toLowerCase();
 
     const list = effectiveSerials
       .filter((s: any) => {
         const rawSt = String(s.rawStatus || s.status || "").toUpperCase();
-        // Sembunyikan SN yang sudah dikirim atau terpasang
+        // Sembunyikan SN yang sudah dikirim, terpasang, dipinjam, atau hilang
         if (
           rawSt === "DIKIRIM" ||
           rawSt === "TERPASANG" ||
+          rawSt === "DIPINJAM" ||
+          rawSt === "HILANG" ||
           s.status === "Dikirim" ||
           s.status === "Terpasang"
         ) {

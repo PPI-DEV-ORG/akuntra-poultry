@@ -115,8 +115,8 @@ export class SerialListQuery extends PageQuery {
   @IsOptional() @IsString()
   sn?: string;
 
-  @IsOptional() @IsIn(["DI_GUDANG", "RESERVED", "DIKIRIM", "TERPASANG", "RETUR", "DIGANTI", "RUSAK"])
-  status?: "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK";
+  @IsOptional() @IsIn(["DI_GUDANG", "RESERVED", "DIKIRIM", "TERPASANG", "RETUR", "DIGANTI", "RUSAK", "DIPINJAM", "HILANG"])
+  status?: "DI_GUDANG" | "RESERVED" | "DIKIRIM" | "TERPASANG" | "RETUR" | "DIGANTI" | "RUSAK" | "DIPINJAM" | "HILANG";
 
   @IsOptional() @Type(() => Number) @IsInt()
   productId?: number;

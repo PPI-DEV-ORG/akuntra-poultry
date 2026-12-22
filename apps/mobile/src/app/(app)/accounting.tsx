@@ -9,9 +9,19 @@ import {
   FileText,
 } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
-import { PageHeader } from "@/components/akuntra/basics";
-import { ConfirmDialog } from "@/components/akuntra/dialogs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { FormField, PageHeader } from "@/components/akuntra/basics";
+import { ConfirmDialog, DatePicker, SearchableSelect } from "@/components/akuntra/dialogs";
+import { rupiah } from "@/lib/format";
 import { useApp } from "@/store/app-store";
 import { api } from "@/services/api";
 import { colors } from "@/tokens";
@@ -89,6 +99,11 @@ export default function AccountingScreen() {
     () => loadDeletedCoaCodes(),
   );
   const [deleteCoaTarget, setDeleteCoaTarget] = React.useState<CoaTrialBalanceRow | null>(null);
+  const [zeroOutTarget, setZeroOutTarget] = React.useState<CoaTrialBalanceRow | null>(null);
+  const [zeroOutCounterCode, setZeroOutCounterCode] = React.useState("");
+  const [zeroOutDate, setZeroOutDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [zeroOutMemo, setZeroOutMemo] = React.useState("");
+  const [zeroOutBusy, setZeroOutBusy] = React.useState(false);
   const [deleteJournalTarget, setDeleteJournalTarget] = React.useState<{ id: string; journalNo?: string; keterangan?: string } | null>(null);
 
   const fin = React.useMemo(
@@ -640,28 +655,78 @@ export default function AccountingScreen() {
   const handleDeleteCoaAccount = async () => {
     if (!deleteCoaTarget) return;
     const targetCode = deleteCoaTarget.code;
-
-    const nextCustom = customAccounts.filter((a) => a.code !== targetCode);
-    setCustomAccounts(nextCustom);
-    saveCustomCoa(nextCustom);
-
-    if (CHART_OF_ACCOUNTS[targetCode]) {
-      const nextDeleted = Array.from(new Set([...deletedCoaCodes, targetCode]));
-      setDeletedCoaCodes(nextDeleted);
-      saveDeletedCoaCodes(nextDeleted);
-    }
+    const targetName = deleteCoaTarget.name;
     setDeleteCoaTarget(null);
 
     try {
-      await Promise.allSettled([
-        api("DELETE", `/accounting/accounts/${encodeURIComponent(targetCode)}`),
-        api("DELETE", `/coa-accounts/${encodeURIComponent(targetCode)}`),
-      ]);
-    } finally {
+      const res = await api<{ action?: string; message?: string }>(
+        "DELETE",
+        `/accounting/accounts/${encodeURIComponent(targetCode)}`,
+      );
+      const nextCustom = customAccounts.filter((a) => a.code !== targetCode);
+      setCustomAccounts(nextCustom);
+      saveCustomCoa(nextCustom);
+      if (CHART_OF_ACCOUNTS[targetCode]) {
+        const nextDeleted = Array.from(new Set([...deletedCoaCodes, targetCode]));
+        setDeletedCoaCodes(nextDeleted);
+        saveDeletedCoaCodes(nextDeleted);
+      }
       await refreshAccountingData();
+      toast(
+        res?.message || `Akun [${targetCode}] ${targetName} berhasil dihapus dari COA.`,
+        "success",
+      );
+    } catch (err: any) {
+      toast(
+        err?.message || `Gagal menghapus akun [${targetCode}] ${targetName}.`,
+        "danger",
+      );
     }
+  };
 
-    toast(`Akun [${targetCode}] ${deleteCoaTarget.name} berhasil dihapus dari COA.`, "success");
+  const zeroOutCounterOptions = React.useMemo(() => {
+    if (!zeroOutTarget) return [] as { code: string; label: string }[];
+    return Object.values(allAccountsMap)
+      .filter((a) => a.code !== zeroOutTarget.code && a.isPostable !== false)
+      .sort((a, b) => a.code.localeCompare(b.code))
+      .map((a) => ({ code: a.code, label: `${a.code} — ${a.name}` }));
+  }, [allAccountsMap, zeroOutTarget]);
+
+  const handleOpenZeroOut = (acc: CoaTrialBalanceRow) => {
+    setZeroOutTarget(acc);
+    setZeroOutCounterCode("");
+    setZeroOutDate(new Date().toISOString().slice(0, 10));
+    setZeroOutMemo(`Koreksi nol-kan saldo [${acc.code}] ${acc.name}`);
+  };
+
+  const handleConfirmZeroOut = async () => {
+    if (!zeroOutTarget || zeroOutBusy) return;
+    if (!zeroOutCounterCode) {
+      toast("Pilih akun lawan / tujuan terlebih dahulu agar neraca tetap balance.", "danger");
+      return;
+    }
+    setZeroOutBusy(true);
+    try {
+      const res = await api<{ journalNumber?: string; clearedAmount?: number }>(
+        "POST",
+        `/accounting/accounts/${encodeURIComponent(zeroOutTarget.code)}/zero-out`,
+        {
+          counterAccountCode: zeroOutCounterCode,
+          date: zeroOutDate,
+          memo: zeroOutMemo.trim() || undefined,
+        },
+      );
+      await refreshAccountingData();
+      toast(
+        `Saldo [${zeroOutTarget.code}] berhasil dinolkan (${rupiah(res?.clearedAmount || 0)})${res?.journalNumber ? ` · Jurnal ${res.journalNumber}` : ""}.`,
+        "success",
+      );
+      setZeroOutTarget(null);
+    } catch (err: any) {
+      toast(err?.message || "Gagal membuat jurnal koreksi nol-kan saldo.", "danger");
+    } finally {
+      setZeroOutBusy(false);
+    }
   };
 
   const handleDeleteManualJournal = async () => {
@@ -1163,9 +1228,13 @@ export default function AccountingScreen() {
             }}
             canEditCoa={canEditCoa}
             onEditCoa={handleOpenEditCoa}
+            onZeroOutCoa={handleOpenZeroOut}
             onDeleteCoa={(acc) => {
-              if (acc.totalDebit > 0 || acc.totalKredit > 0) {
-                toast(`Akun [${acc.code}] memiliki transaksi mutasi dan tidak dapat dihapus.`, "danger");
+              if (Math.round(Math.abs(acc.endingBalance)) > 0) {
+                toast(
+                  `Saldo akun [${acc.code}] masih ${rupiah(acc.endingBalance)}. Klik "Nol-kan" dulu lewat Jurnal Koreksi sebelum menghapus/menonaktifkan akun.`,
+                  "danger",
+                );
                 return;
               }
               setDeleteCoaTarget(acc);
@@ -1237,16 +1306,100 @@ export default function AccountingScreen() {
         onSave={handleSaveCoaAccount}
       />
 
-      {/* Dialog Konfirmasi Hapus Akun COA */}
+      {/* Dialog Konfirmasi Hapus / Nonaktifkan Akun COA */}
       <ConfirmDialog
         open={!!deleteCoaTarget}
         onOpenChange={(v) => !v && setDeleteCoaTarget(null)}
-        title="Hapus Akun COA?"
-        description={`Apakah Anda yakin ingin menghapus akun [${deleteCoaTarget?.code}] ${deleteCoaTarget?.name}? Akun yang dihapus tidak akan lagi muncul di bagan akun (COA).`}
-        confirmLabel="Ya, Hapus Akun"
+        title={
+          (deleteCoaTarget?.totalDebit || 0) > 0 || (deleteCoaTarget?.totalKredit || 0) > 0
+            ? "Nonaktifkan Akun COA?"
+            : "Hapus Akun COA?"
+        }
+        description={
+          (deleteCoaTarget?.totalDebit || 0) > 0 || (deleteCoaTarget?.totalKredit || 0) > 0
+            ? `Akun [${deleteCoaTarget?.code}] ${deleteCoaTarget?.name} sudah bersaldo Rp 0 namun memiliki riwayat jurnal. Akun akan dinonaktifkan (hilang dari daftar COA aktif & pilihan transaksi) agar histori laporan lama tetap utuh.`
+            : `Apakah Anda yakin ingin menghapus akun [${deleteCoaTarget?.code}] ${deleteCoaTarget?.name} secara permanen?`
+        }
+        confirmLabel={
+          (deleteCoaTarget?.totalDebit || 0) > 0 || (deleteCoaTarget?.totalKredit || 0) > 0
+            ? "Ya, Nonaktifkan Akun"
+            : "Ya, Hapus Akun"
+        }
         destructive
         onConfirm={handleDeleteCoaAccount}
       />
+
+      {/* Modal Nol-kan Saldo Akun COA (Jurnal Koreksi) */}
+      <Dialog
+        open={!!zeroOutTarget}
+        onOpenChange={(open) => {
+          if (!open && !zeroOutBusy) setZeroOutTarget(null);
+        }}
+      >
+        <DialogContent className="w-[92vw] max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Nol-kan Saldo Akun COA</DialogTitle>
+            <DialogDescription>
+              Membuat 1 jurnal koreksi resmi untuk memindahkan saldo [{zeroOutTarget?.code}] {zeroOutTarget?.name} ke akun lawan sehingga saldo akhir menjadi Rp 0 dan Neraca tetap balance.
+            </DialogDescription>
+          </DialogHeader>
+
+          <View className="gap-3 py-2">
+            <View className="rounded-xl border border-border bg-panel p-3 flex-row items-center justify-between">
+              <Text className="text-xs text-muted-foreground">Saldo Saat Ini</Text>
+              <Text className="text-sm font-bold font-mono text-primary">
+                {rupiah(zeroOutTarget?.endingBalance || 0)}
+              </Text>
+            </View>
+
+            <FormField label="Akun Lawan / Tujuan Pemindahan Saldo" required>
+              <SearchableSelect
+                value={
+                  zeroOutCounterOptions.find((o) => o.code === zeroOutCounterCode)?.label || ""
+                }
+                options={zeroOutCounterOptions.map((o) => o.label)}
+                onChange={(label) => {
+                  const found = zeroOutCounterOptions.find((o) => o.label === label);
+                  setZeroOutCounterCode(found?.code || "");
+                }}
+                placeholder="Pilih akun lawan (mis. Bank/Kas lain atau Modal/Koreksi)..."
+              />
+            </FormField>
+
+            <FormField label="Tanggal Jurnal Koreksi" required>
+              <DatePicker value={zeroOutDate} onChange={setZeroOutDate} />
+            </FormField>
+
+            <FormField label="Catatan / Alasan Koreksi">
+              <Input
+                value={zeroOutMemo}
+                onChangeText={setZeroOutMemo}
+                placeholder="Koreksi salah catat saldo akun..."
+              />
+            </FormField>
+          </View>
+
+          <DialogFooter className="flex-row items-center justify-end gap-2 pt-2">
+            <Button
+              variant="outline"
+              disabled={zeroOutBusy}
+              onPress={() => setZeroOutTarget(null)}
+            >
+              <Text>Batal</Text>
+            </Button>
+            <Button
+              disabled={zeroOutBusy || !zeroOutCounterCode}
+              onPress={() => {
+                void handleConfirmZeroOut();
+              }}
+            >
+              <Text className="text-primary-foreground font-semibold">
+                {zeroOutBusy ? "Memproses..." : "Posting Jurnal Koreksi (Rp 0)"}
+              </Text>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Dialog Konfirmasi Hapus Ayat Jurnal Manual */}
       <ConfirmDialog
