@@ -307,6 +307,8 @@ export function ProductSelect({
                 const sellPrice = Number(p.price ?? p.hargaJual ?? p.harga ?? 0);
                 const buyPrice = Number(p.hargaBeli ?? p.purchasePrice ?? 0);
                 const cat = p.kategori || p.category || (p as any).categoryName || "-";
+                const rawBrand = String(p.merk ?? p.brand ?? "").trim();
+                const hasBrand = Boolean(rawBrand && rawBrand !== "-");
 
                 return (
                   <Pressable
@@ -322,7 +324,22 @@ export function ProductSelect({
                         <Text className={cn("text-sm font-bold", isSelected ? "text-primary" : "text-foreground")}>
                           {p.nama || p.name}
                         </Text>
-                        <View className="flex-row items-center gap-1.5 mt-0.5">
+                        <View className="flex-row flex-wrap items-center gap-1.5 mt-1">
+                          <View
+                            className={cn(
+                              "px-1.5 py-0.5 rounded border",
+                              hasBrand ? "bg-primary/10 border-primary/30" : "bg-muted/40 border-border/70",
+                            )}
+                          >
+                            <Text
+                              className={cn(
+                                "text-[10px] font-bold",
+                                hasBrand ? "text-primary" : "text-muted-foreground",
+                              )}
+                            >
+                              {hasBrand ? rawBrand : "Tanpa Brand"}
+                            </Text>
+                          </View>
                           <Text className="text-[11px] font-mono text-muted-foreground">
                             {p.sku || "-"}
                           </Text>
@@ -427,8 +444,9 @@ export function ProductSelect({
                 <View className="flex-1 min-w-[760px]">
                   {/* Table Header */}
                   <View className="flex-row items-center bg-muted/60 px-4 py-2.5 border-b border-border/70 text-xs font-bold text-muted-foreground">
-                    <Text className="text-[11px] font-bold text-muted-foreground flex-1 min-w-[220px]">Nama Produk & SKU</Text>
-                    <Text className="text-[11px] font-bold text-muted-foreground w-40 px-2">Kategori / Tipe</Text>
+                    <Text className="text-[11px] font-bold text-muted-foreground flex-1 min-w-[200px]">Nama Produk & SKU</Text>
+                    <Text className="text-[11px] font-bold text-muted-foreground w-32 px-2">Brand</Text>
+                    <Text className="text-[11px] font-bold text-muted-foreground w-36 px-2">Kategori / Tipe</Text>
                     {hasSupplyChain ? (
                       <Text className="text-[11px] font-bold text-muted-foreground w-40 text-center px-1">Stok Gudang</Text>
                     ) : null}
@@ -452,6 +470,8 @@ export function ProductSelect({
                       const sellPrice = Number(p.price ?? p.hargaJual ?? p.harga ?? 0);
                       const buyPrice = Number(p.hargaBeli ?? p.purchasePrice ?? 0);
                       const cat = p.kategori || p.category || (p as any).categoryName || "-";
+                      const rawBrand = String(p.merk ?? p.brand ?? "").trim();
+                      const hasBrand = Boolean(rawBrand && rawBrand !== "-");
 
                       return (
                         <Pressable
@@ -463,7 +483,7 @@ export function ProductSelect({
                           )}
                         >
                           {/* Kolom 1: Nama Produk & SKU */}
-                          <View className="flex-1 min-w-[220px] pr-2">
+                          <View className="flex-1 min-w-[200px] pr-2">
                             <Text className={cn("text-xs font-bold text-foreground", isSelected && "text-primary")}>
                               {p.nama || p.name}
                             </Text>
@@ -479,8 +499,21 @@ export function ProductSelect({
                             </View>
                           </View>
 
-                          {/* Kolom 2: Kategori */}
-                          <View className="w-40 px-2">
+                          {/* Kolom 2: Brand */}
+                          <View className="w-32 px-2">
+                            <Text
+                              className={cn(
+                                "text-xs font-bold",
+                                hasBrand ? "text-foreground" : "text-muted-foreground",
+                              )}
+                              numberOfLines={1}
+                            >
+                              {hasBrand ? rawBrand : "Tanpa Brand"}
+                            </Text>
+                          </View>
+
+                          {/* Kolom 3: Kategori */}
+                          <View className="w-36 px-2">
                             <View className="flex-row items-center gap-1">
                               <Tag size={10} color={colors.muted} />
                               <Text className="text-[11px] text-muted-foreground" numberOfLines={1}>
