@@ -5,7 +5,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/akuntra/basics";
 import { rupiah } from "@/lib/format";
-import { getKasBankAccounts } from "@/lib/accounting";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { api } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2 } from "lucide-react-native";
@@ -26,7 +26,7 @@ export function ReturnTab({ onRefreshParent, activeType, onChangeType }: ReturnT
   const { toast } = useApp();
   const [internalType, setInternalType] = React.useState<"SALES" | "PURCHASE">(activeType ?? "SALES");
   const returnType = activeType ?? internalType;
-  const kasBankAccounts = React.useMemo(() => getKasBankAccounts(), []);
+  const kasBankAccounts = usePaymentSourceAccounts();
   const [number, setNumber] = React.useState(() => buildReturnNumber(returnType));
   const [prevReturnType, setPrevReturnType] = React.useState(returnType);
   if (prevReturnType !== returnType) {

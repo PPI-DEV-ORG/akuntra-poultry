@@ -483,8 +483,8 @@ export class ExpensesService {
       where: { code: resolvedPaidAccount },
       select: { code: true, name: true, isCash: true, isPostable: true, status: true },
     });
-    if (!acc || !acc.isPostable || acc.status !== "AKTIF" || !acc.isCash) {
-      throw new BadRequestException("Akun Kas / Bank sumber pembayaran tidak valid.");
+    if (!acc || !acc.isPostable || acc.status !== "AKTIF") {
+      throw new BadRequestException("Akun sumber pembayaran tidak valid atau tidak aktif.");
     }
 
     const paymentMethod =

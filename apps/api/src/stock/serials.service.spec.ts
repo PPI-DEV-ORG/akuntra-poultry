@@ -28,6 +28,9 @@ describe("SerialsService (Edit & Hapus SN)", () => {
       serialUnitHistory: {
         create: vi.fn().mockResolvedValue({ id: 1 }),
       },
+      stockReservation: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
       stockMovement: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
@@ -46,6 +49,8 @@ describe("SerialsService (Edit & Hapus SN)", () => {
         stockReservation: { count: vi.fn().mockResolvedValue(0) },
         damageReport: { count: vi.fn().mockResolvedValue(0) },
         stockMovement: { count: vi.fn().mockResolvedValue(0) },
+        deliveryNoteItem: { findMany: vi.fn().mockResolvedValue([]) },
+        lendingItem: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: any) => fn(txClient)),
       },
     };
@@ -96,5 +101,53 @@ describe("SerialsService (Edit & Hapus SN)", () => {
   it("menolak hapus SN jika sudah punya riwayat reservasi/transfer/kerusakan", async () => {
     mockPrisma.main.stockMovement.count.mockResolvedValueOnce(1);
     await expect(service.remove(101, superAdmin)).rejects.toThrow(BadRequestException);
+  });
+
+  it("membatalkan reservasi SN berstatus RESERVED (termasuk orphan) dan mengembalikan ke DI_GUDANG", async () => {
+    mockPrisma.main.serialUnit.findUnique.mockResolvedValueOnce({
+      ...baseUnit,
+      status: "RESERVED",
+      reservations: [],
+    });
+    const res = await service.cancelReservation(101, gudangUser);
+    expect(res.released).toBe(true);
+    expect(txClient.stockReservation.updateMany).toHaveBeenCalledWith({
+      where: { serialUnitId: 101, releasedAt: null },
+      data: { releasedAt: expect.any(Date) },
+    });
+    expect(txClient.serialUnit.update).toHaveBeenCalledWith({
+      where: { id: 101 },
+      data: { status: "DI_GUDANG", projectId: null },
+    });
+  });
+
+  it("menolak batalkan reservasi jika SN sudah DIKIRIM, TERPASANG, atau ada Surat Jalan terkirim", async () => {
+    mockPrisma.main.serialUnit.findUnique.mockResolvedValueOnce({
+      ...baseUnit,
+      status: "DIKIRIM",
+      reservations: [],
+    });
+    await expect(service.cancelReservation(101, gudangUser)).rejects.toThrow(BadRequestException);
+
+    mockPrisma.main.serialUnit.findUnique.mockResolvedValueOnce({
+      ...baseUnit,
+      status: "TERPASANG",
+      reservations: [],
+    });
+    await expect(service.cancelReservation(101, gudangUser)).rejects.toThrow(BadRequestException);
+
+    mockPrisma.main.serialUnit.findUnique.mockResolvedValueOnce({
+      ...baseUnit,
+      status: "RESERVED",
+      reservations: [],
+    });
+    mockPrisma.main.deliveryNoteItem.findMany.mockResolvedValueOnce([
+      {
+        id: 1,
+        serials: "SN-OLD-001",
+        deliveryNote: { number: "SJ/2026/12/001", status: "DIKIRIM" },
+      },
+    ]);
+    await expect(service.cancelReservation(101, gudangUser)).rejects.toThrow(BadRequestException);
   });
 });

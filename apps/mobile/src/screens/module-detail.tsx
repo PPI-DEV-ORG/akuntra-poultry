@@ -23,7 +23,7 @@ import { SupplierSelect } from "@/components/akuntra/supplier-select";
 import { DocumentViewerList } from "@/components/akuntra/document-viewer";
 import { StatusBadge } from "@/components/akuntra/status-badge";
 import { ModuleExtras } from "@/screens/module-extras";
-import { getKasBankAccounts } from "@/lib/accounting";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { downloadQuotationTemplate } from "@/modules/quotation/quotation-files";
 import { QuotationPpnField } from "@/modules/quotation/quotation-ppn-field";
 import { QuotationPphField } from "@/modules/quotation/quotation-pph-field";
@@ -126,7 +126,7 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
   const [infoFormOpen, setInfoFormOpen] = React.useState(false);
   const [pending, setPending] = React.useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
-  const kasBankOptions = React.useMemo(() => getKasBankAccounts(), []);
+  const kasBankOptions = usePaymentSourceAccounts();
   const [approveExpenseOpen, setApproveExpenseOpen] = React.useState(false);
   const [rejectExpenseOpen, setRejectExpenseOpen] = React.useState(false);
   const [expenseTransferNote, setExpenseTransferNote] = React.useState("");

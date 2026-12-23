@@ -457,15 +457,20 @@ export default function ReportsScreen() {
         },
       };
     } else if (merged.coaBalances && merged.coaBalances.length > 0) {
+      const signedBsAmount = (a: any) => {
+        const d = Number(a.totalDebit || 0);
+        const k = Number(a.totalKredit || 0);
+        return a.category?.startsWith("Aset") ? d - k : k - d;
+      };
       const coaAssets = merged.coaBalances
         .filter((a: any) => !a.isHeader && a.category?.startsWith("Aset"))
-        .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+        .reduce((s: number, a: any) => s + signedBsAmount(a), 0);
       const coaLiabilities = merged.coaBalances
         .filter((a: any) => !a.isHeader && a.category?.startsWith("Kewajiban"))
-        .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+        .reduce((s: number, a: any) => s + signedBsAmount(a), 0);
       const coaEquity = merged.coaBalances
         .filter((a: any) => !a.isHeader && a.category === "Ekuitas")
-        .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+        .reduce((s: number, a: any) => s + signedBsAmount(a), 0);
 
       const kasDanBank = sumAccounts([], ["1000", "1101"]);
       const piutangUsaha = sumAccounts([], ["1100", "1102", "110302", "110303"]);
@@ -490,8 +495,8 @@ export default function ReportsScreen() {
         assets: {
           ...localFin.balanceSheet.assets,
           items: merged.coaBalances
-            .filter((a: any) => !a.isHeader && a.category?.startsWith("Aset") && Number(a.endingBalance || 0) !== 0)
-            .map((a: any) => ({ code: a.code, name: a.name, category: a.category, amount: a.endingBalance })),
+            .filter((a: any) => !a.isHeader && a.category?.startsWith("Aset") && signedBsAmount(a) !== 0)
+            .map((a: any) => ({ code: a.code, name: a.name, category: a.category, amount: signedBsAmount(a) })),
           totalAsetLancar: coaAssets,
           kasDanBank,
           piutangUsaha,
@@ -502,8 +507,8 @@ export default function ReportsScreen() {
         liabilities: {
           ...localFin.balanceSheet.liabilities,
           items: merged.coaBalances
-            .filter((a: any) => !a.isHeader && a.category?.startsWith("Kewajiban") && Number(a.endingBalance || 0) !== 0)
-            .map((a: any) => ({ code: a.code, name: a.name, category: a.category, amount: a.endingBalance })),
+            .filter((a: any) => !a.isHeader && a.category?.startsWith("Kewajiban") && signedBsAmount(a) !== 0)
+            .map((a: any) => ({ code: a.code, name: a.name, category: a.category, amount: signedBsAmount(a) })),
           totalKewajiban: coaLiabilities,
           hutangSupplier,
           hutangPpnKeluaran,
@@ -513,7 +518,7 @@ export default function ReportsScreen() {
           ...localFin.balanceSheet.equity,
           items: merged.coaBalances
             .filter((a: any) => !a.isHeader && a.category === "Ekuitas")
-            .map((a: any) => ({ code: a.code, name: a.name, category: a.category, amount: a.endingBalance })),
+            .map((a: any) => ({ code: a.code, name: a.name, category: a.category, amount: signedBsAmount(a) })),
           modalKerjaAwal,
           labaBerjalan,
           totalEkuitas,

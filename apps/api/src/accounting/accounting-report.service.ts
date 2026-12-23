@@ -352,12 +352,11 @@ export class AccountingReportService {
 
     for (const acc of accounts) {
       const net = sumMap.get(acc.code) || 0;
-      let amount = 0;
-      if (acc.normalBalance === "KREDIT") {
-        amount = round(-net);
-      } else {
-        amount = round(net);
-      }
+      const isRevenueCat =
+        acc.category === "Pendapatan" || acc.category === "Pendapatan Diluar Usaha";
+      // Pendapatan bersaldo normal KREDIT (credit - debit = -net); akun kontra (mis. Retur/Diskon Penjualan, DEBIT) otomatis negatif.
+      // Beban/HPP bersaldo normal DEBIT (debit - credit = net); akun kontra (mis. Retur/Diskon Pembelian, KREDIT) otomatis negatif.
+      const amount = isRevenueCat ? round(-net) : round(net);
 
       if (amount === 0) continue;
 
@@ -521,17 +520,16 @@ export class AccountingReportService {
 
     for (const acc of accounts) {
       const net = sumMap.get(acc.code) || 0;
-      const isAsset = acc.category.startsWith("Aset");
-      // Akun Aset (termasuk Kontra-Aset bersaldo normal KREDIT seperti Akum. Penyusutan / Amortisasi)
-      // selalu memakai tanda debit (net = debit - credit) agar Kontra-Aset bernilai negatif dan mengurangi Total Aset.
-      // Sebaliknya, Kewajiban & Ekuitas memakai tanda kredit (-net) agar Neraca selalu seimbang.
-      const amount = isAsset ? round(net) : round(-net);
+      // Aset dihitung debit - credit (net) sehingga kontra-aset (mis. Akumulasi Penyusutan, KREDIT) otomatis negatif.
+      // Kewajiban & Ekuitas dihitung credit - debit (-net) sehingga kontra-ekuitas (mis. Prive, DEBIT) otomatis negatif.
+      const isAssetCat = acc.category.startsWith("Aset");
+      const amount = isAssetCat ? round(net) : round(-net);
 
       if (amount === 0) continue;
 
       const item = { code: acc.code, name: acc.name, category: acc.category, amount };
 
-      if (acc.category.startsWith("Aset")) {
+      if (isAssetCat) {
         assets.push(item);
         totalAssets = round(totalAssets + amount);
       } else if (acc.category.startsWith("Kewajiban")) {
