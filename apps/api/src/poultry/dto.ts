@@ -41,6 +41,37 @@ export class CreateLpCoopDto {
   notes?: string;
 }
 
+export class UpdateLpCoopDto {
+  @IsOptional()
+  @IsString({ message: "Kode kandang wajib berupa teks." })
+  @IsNotEmpty({ message: "Kode kandang tidak boleh kosong." })
+  code?: string;
+
+  @IsOptional()
+  @IsString({ message: "Nama kandang wajib berupa teks." })
+  @IsNotEmpty({ message: "Nama kandang tidak boleh kosong." })
+  name?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "Kapasitas ayam harus berupa bilangan bulat." })
+  @Min(1, { message: "Kapasitas ayam minimal 1 ekor." })
+  capacityBirds?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "ID gudang harus berupa bilangan bulat." })
+  warehouseId?: number | null;
+
+  @IsOptional()
+  @IsIn(["AKTIF", "NONAKTIF"])
+  status?: "AKTIF" | "NONAKTIF";
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
 export class CreateLpStrainDto {
   @IsString({ message: "Kode strain wajib berupa teks." })
   @IsNotEmpty({ message: "Kode strain wajib diisi." })

@@ -17,3 +17,4 @@ export * from "./maintenance-select";
 export * from "./asset-select";
 export * from "./poultry-batch-select";
 export * from "./poultry-coop-select";
+export * from "./poultry-ovk-select";

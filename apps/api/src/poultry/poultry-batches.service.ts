@@ -33,6 +33,7 @@ import type {
   CloseLpBatchAfkirDto,
   CreateLpBatchDto,
   CreateLpCoopDto,
+  UpdateLpCoopDto,
   CreateLpDepletionEventDto,
   CreateLpStrainDto,
   ManualAmortizeLpBatchDto,
@@ -246,6 +247,56 @@ export class PoultryBatchesService implements OnModuleInit, OnModuleDestroy {
       detail: `Tambah kandang ${coop.code} (${coop.name})`,
     });
     return coop;
+  }
+
+  async updateCoop(id: number, dto: UpdateLpCoopDto, user: RequestUser) {
+    const existing = await this.prisma.main.lpCoop.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Kandang #${id} tidak ditemukan.`);
+    const nextCode = dto.code?.trim().toUpperCase();
+    if (nextCode && nextCode !== existing.code) {
+      const dup = await this.prisma.main.lpCoop.findUnique({ where: { code: nextCode } });
+      if (dup) throw new ConflictException(`Kode kandang "${nextCode}" sudah digunakan.`);
+    }
+    const updated = await this.prisma.main.lpCoop.update({
+      where: { id },
+      data: {
+        ...(nextCode ? { code: nextCode } : {}),
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.capacityBirds !== undefined ? { capacityBirds: dto.capacityBirds } : {}),
+        ...(dto.warehouseId !== undefined ? { warehouseId: dto.warehouseId } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+      },
+      include: { warehouse: { select: { id: true, name: true } } },
+    });
+    await this.auditService.log({
+      actor: user,
+      action: "UPDATE",
+      entityType: "lp-coop",
+      entityId: updated.id,
+      detail: `Ubah kandang ${updated.code} (${updated.name})`,
+    });
+    return updated;
+  }
+
+  async deleteCoop(id: number, user: RequestUser) {
+    const existing = await this.prisma.main.lpCoop.findUnique({
+      where: { id },
+      include: { _count: { select: { batches: true } } },
+    });
+    if (!existing) throw new NotFoundException(`Kandang #${id} tidak ditemukan.`);
+    if (existing._count.batches > 0) {
+      throw new BadRequestException("Kandang sudah memiliki riwayat batch; nonaktifkan saja.");
+    }
+    await this.prisma.main.lpCoop.delete({ where: { id } });
+    await this.auditService.log({
+      actor: user,
+      action: "DELETE",
+      entityType: "lp-coop",
+      entityId: id,
+      detail: `Hapus kandang ${existing.code}`,
+    });
+    return { ok: true };
   }
 
   async listBatches(user: RequestUser) {

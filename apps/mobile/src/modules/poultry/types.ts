@@ -6,6 +6,7 @@ export interface LpStrain {
   standardFeedGrPerBird?: number | null;
   status: string;
   notes?: string | null;
+  _count?: { batches: number };
 }
 
 export interface LpCoop {
@@ -17,6 +18,7 @@ export interface LpCoop {
   warehouse?: { id: number; name: string; city?: string | null } | null;
   status: string;
   notes?: string | null;
+  _count?: { batches: number };
 }
 
 export interface LpBatch {

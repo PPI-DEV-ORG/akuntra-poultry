@@ -32,6 +32,7 @@ import {
   ManualAmortizeLpBatchDto,
   UpdateFlockNumberSettingsDto,
   UpdateLpBatchScheduleDto,
+  UpdateLpCoopDto,
   UpdateLpStrainDto,
 } from "./dto.js";
 
@@ -57,6 +58,22 @@ export class PoultryController {
   @Require("poultryBatches", "C")
   createCoop(@Body() dto: CreateLpCoopDto, @CurrentUser() user: RequestUser) {
     return this.batchesService.createCoop(dto, user);
+  }
+
+  @Patch("coops/:id")
+  @Require("poultryBatches", "U")
+  updateCoop(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: UpdateLpCoopDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.batchesService.updateCoop(id, dto, user);
+  }
+
+  @Delete("coops/:id")
+  @Require("poultryBatches", "U")
+  deleteCoop(@Param("id", ParseIntPipe) id: number, @CurrentUser() user: RequestUser) {
+    return this.batchesService.deleteCoop(id, user);
   }
 
   // ─── Master Strain Ayam & Penomoran Flock ───

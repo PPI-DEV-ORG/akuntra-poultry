@@ -194,6 +194,7 @@ export function PoultryDashboardScreen() {
   const [openingFeedCostPerKg, setOpeningFeedCostPerKg] = React.useState("7.500");
 
   // Form Coop
+  const [editingCoopId, setEditingCoopId] = React.useState<number | null>(null);
   const [newCoopCode, setNewCoopCode] = React.useState("");
   const [newCoopName, setNewCoopName] = React.useState("");
   const [newCoopCap, setNewCoopCap] = React.useState("5000");
@@ -404,19 +405,30 @@ export function PoultryDashboardScreen() {
     }
     setSubmitting(true);
     try {
-      await poultryApi.createCoop({
-        code: newCoopCode.trim().toUpperCase(),
-        name: newCoopName.trim(),
-        capacityBirds: Math.round(num(newCoopCap)) || 5000,
-        warehouseId: warehouseId ? Number(warehouseId) : undefined,
-      });
-      toast("Kandang baru berhasil ditambahkan.");
-      setCoopOpen(false);
+      if (editingCoopId) {
+        await poultryApi.updateCoop(editingCoopId, {
+          code: newCoopCode.trim().toUpperCase(),
+          name: newCoopName.trim(),
+          capacityBirds: Math.round(num(newCoopCap)) || 5000,
+          warehouseId: warehouseId ? Number(warehouseId) : undefined,
+        });
+        toast("Data kandang berhasil diperbarui.");
+      } else {
+        await poultryApi.createCoop({
+          code: newCoopCode.trim().toUpperCase(),
+          name: newCoopName.trim(),
+          capacityBirds: Math.round(num(newCoopCap)) || 5000,
+          warehouseId: warehouseId ? Number(warehouseId) : undefined,
+        });
+        toast("Kandang baru berhasil ditambahkan.");
+      }
+      setEditingCoopId(null);
       setNewCoopCode("");
       setNewCoopName("");
+      setNewCoopCap("5000");
       void loadAll();
     } catch (e: any) {
-      toast(e?.message || "Gagal menambah kandang.", "danger");
+      toast(e?.message || "Gagal menyimpan data kandang.", "danger");
     } finally {
       setSubmitting(false);
     }
@@ -548,7 +560,7 @@ export function PoultryDashboardScreen() {
               <>
                 <Button size="sm" variant="outline" onPress={() => setCoopOpen(true)}>
                   <Plus size={14} />
-                  <Text>Tambah Kandang</Text>
+                  <Text>Master Kandang</Text>
                 </Button>
                 <Button size="sm" variant="outline" onPress={() => setStrainOpen(true)}>
                   <Text>Master Strain & Flock</Text>
@@ -1304,48 +1316,159 @@ export function PoultryDashboardScreen() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Tambah Kandang */}
+      {/* Dialog Master Data Kandang */}
       <Dialog open={coopOpen} onOpenChange={setCoopOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Tambah Kandang Baru</DialogTitle>
+            <DialogTitle>Master Data Kandang</DialogTitle>
             <DialogDescription>
-              Daftarkan nama kandang agar nanti bisa langsung dipilih saat ayam masuk.
+              Kelola daftar kandang ayam layer, kode, serta kapasitas maksimal ekornya.
             </DialogDescription>
           </DialogHeader>
-          <View className="gap-3 py-2">
-            <FormField label="Kode Kandang">
-              <Input
-                className="h-10 text-sm"
-                placeholder="Contoh: KDG-A"
-                value={newCoopCode}
-                onChangeText={setNewCoopCode}
-              />
-            </FormField>
-            <FormField label="Nama Kandang">
-              <Input
-                className="h-10 text-sm"
-                placeholder="Contoh: Kandang Layer A"
-                value={newCoopName}
-                onChangeText={setNewCoopName}
-              />
-            </FormField>
-            <FormField label="Kapasitas Maksimal (Ekor)">
-              <Input
-                accessibilityLabel="Kapasitas Maksimal Kandang (Ekor)"
-                className="h-10 text-sm"
-                keyboardType="numeric"
-                value={newCoopCap}
-                onChangeText={setNewCoopCap}
-              />
-            </FormField>
-          </View>
+          <ScrollView
+            className="flex-1 min-h-0 max-h-[52vh] sm:max-h-[68vh]"
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 16 }}
+          >
+            <View className="gap-4 py-2">
+              <View className="rounded-xl border border-border/80 bg-muted/20 p-3 gap-2.5">
+                <Text className="text-xs font-bold uppercase text-foreground">
+                  {editingCoopId ? "Ubah Data Kandang" : "Tambah Kandang Baru"}
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  <View className="w-28">
+                    <FormField label="Kode Kandang">
+                      <Input
+                        className="h-10 text-sm"
+                        placeholder="KDG-A"
+                        value={newCoopCode}
+                        onChangeText={setNewCoopCode}
+                      />
+                    </FormField>
+                  </View>
+                  <View className="flex-1 min-w-[140px]">
+                    <FormField label="Nama Kandang">
+                      <Input
+                        className="h-10 text-sm"
+                        placeholder="Kandang Layer A"
+                        value={newCoopName}
+                        onChangeText={setNewCoopName}
+                      />
+                    </FormField>
+                  </View>
+                </View>
+                <FormField label="Kapasitas Maksimal (Ekor)">
+                  <Input
+                    accessibilityLabel="Kapasitas Maksimal Kandang (Ekor)"
+                    className="h-10 text-sm"
+                    keyboardType="numeric"
+                    value={newCoopCap}
+                    onChangeText={setNewCoopCap}
+                  />
+                </FormField>
+                <View className="flex-row gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    disabled={submitting}
+                    onPress={() => void handleCreateCoop()}
+                  >
+                    <Text>
+                      {submitting
+                        ? "Menyimpan..."
+                        : editingCoopId
+                          ? "Simpan Perubahan"
+                          : "Tambah Kandang"}
+                    </Text>
+                  </Button>
+                  {editingCoopId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => {
+                        setEditingCoopId(null);
+                        setNewCoopCode("");
+                        setNewCoopName("");
+                        setNewCoopCap("5000");
+                      }}
+                    >
+                      <Text>Batal</Text>
+                    </Button>
+                  ) : null}
+                </View>
+              </View>
+
+              <View className="rounded-xl border border-border/80 bg-muted/20 p-3 gap-2">
+                <Text className="text-xs font-bold uppercase text-foreground">
+                  Daftar Kandang ({coops.length})
+                </Text>
+                {coops.length === 0 ? (
+                  <Text className="text-xs text-muted-foreground">
+                    Belum ada kandang terdaftar. Tambahkan kandang pertama di atas.
+                  </Text>
+                ) : (
+                  <View className="gap-1.5">
+                    {coops.map((c) => (
+                      <View
+                        key={c.id}
+                        className="flex-row flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card px-3 py-2"
+                      >
+                        <View className="flex-1 min-w-[140px]">
+                          <Text className="text-xs font-semibold text-foreground">
+                            {c.code} — {c.name}
+                          </Text>
+                          <Text className="text-[11px] text-muted-foreground">
+                            Kapasitas: {c.capacityBirds.toLocaleString("id-ID")} ekor
+                            {c._count?.batches ? ` · ${c._count.batches} riwayat batch` : ""}
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center gap-1.5">
+                          <StatusBadge status={c.status} />
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={() => {
+                              setEditingCoopId(c.id);
+                              setNewCoopCode(c.code);
+                              setNewCoopName(c.name);
+                              setNewCoopCap(String(c.capacityBirds));
+                            }}
+                          >
+                            <Edit2 size={13} color="#01A481" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={async () => {
+                              try {
+                                await poultryApi.deleteCoop(c.id);
+                                if (editingCoopId === c.id) {
+                                  setEditingCoopId(null);
+                                  setNewCoopCode("");
+                                  setNewCoopName("");
+                                  setNewCoopCap("5000");
+                                }
+                                toast(`Kandang ${c.name} dihapus.`);
+                                void loadAll();
+                              } catch (e: any) {
+                                toast(e?.message || "Gagal menghapus kandang.", "danger");
+                              }
+                            }}
+                          >
+                            <Trash2 size={13} color="#DC2626" />
+                          </Button>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            </View>
+          </ScrollView>
           <DialogFooter>
             <Button size="sm" variant="outline" onPress={() => setCoopOpen(false)}>
-              <Text>Batal</Text>
-            </Button>
-            <Button size="sm" disabled={submitting} onPress={() => void handleCreateCoop()}>
-              <Text>{submitting ? "Menyimpan..." : "Simpan Kandang"}</Text>
+              <Text>Tutup</Text>
             </Button>
           </DialogFooter>
         </DialogContent>

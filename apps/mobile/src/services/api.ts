@@ -1186,6 +1186,9 @@ export const poultryApi = {
   listCoops: () => api<any[]>("GET", "/poultry/coops"),
   createCoop: (body: { code: string; name: string; capacityBirds?: number; warehouseId?: number; notes?: string }) =>
     api<any>("POST", "/poultry/coops", body),
+  updateCoop: (id: number, body: Record<string, any>) =>
+    api<any>("PATCH", `/poultry/coops/${id}`, body),
+  deleteCoop: (id: number) => api<any>("DELETE", `/poultry/coops/${id}`),
   listStrains: () => api<any[]>("GET", "/poultry/strains"),
   createStrain: (body: { code: string; name: string; standardHdpPct?: number; standardFeedGrPerBird?: number; notes?: string }) =>
     api<any>("POST", "/poultry/strains", body),

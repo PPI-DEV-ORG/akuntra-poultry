@@ -19,9 +19,9 @@ import {
   Panel,
   StatusBadge,
 } from "@/components/akuntra/basics";
-import { DatePicker, SearchableSelect } from "@/components/akuntra/dialogs";
+import { DatePicker } from "@/components/akuntra/dialogs";
 import { colors } from "@/tokens";
-import { PoultryBatchTableSelect } from "@/components/akuntra/document-selects";
+import { PoultryBatchTableSelect, PoultryOvkTableSelect } from "@/components/akuntra/document-selects";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1089,24 +1089,11 @@ export function PoultryDailyLogScreen() {
                 ) : (
                   <View className="gap-2.5">
                     {ovkRows.map((row) => {
-                      const filteredBal = ovkBalances.filter(
-                        (b: any) => !b.product?.ovkCategory || b.product.ovkCategory === row.ovkCategory,
-                      );
-                      const availList = filteredBal.length > 0 ? filteredBal : ovkBalances;
                       const selBal = ovkBalances.find((b: any) => b.productId === row.productId) ?? null;
                       const conv = Math.max(1, Number(selBal?.product?.subUnitsPerUnit ?? 1));
                       const availSub = selBal
                         ? Number(selBal.qtySubUnit ?? Number(selBal.qtyKg ?? 0) * conv)
                         : 0;
-                      const ovkOpts = availList.map(
-                        (b: any) =>
-                          `${b.product?.name ?? `#${b.productId}`} (Stok: ${fmtNum(
-                            Number(b.qtySubUnit ?? Number(b.qtyKg ?? 0) * Math.max(1, Number(b.product?.subUnitsPerUnit ?? 1))),
-                          )} ${b.product?.subUnit || b.product?.unit || "gram"})`,
-                      );
-                      const currentLabel = selBal
-                        ? `${selBal.product?.name ?? `#${selBal.productId}`} (Stok: ${fmtNum(availSub)} ${selBal.product?.subUnit || selBal.product?.unit || "gram"})`
-                        : "";
 
                       return (
                         <View
@@ -1149,28 +1136,25 @@ export function PoultryDailyLogScreen() {
 
                           {!row.isNonMaster ? (
                             <FormField label="Pilih Barang dari Inventory (Tabel)">
-                              <SearchableSelect
-                                value={currentLabel}
-                                options={ovkOpts}
-                                placeholder="Cari vitamin / vaksin / desinfektan..."
-                                onChange={(chosen) => {
-                                  const idx = ovkOpts.indexOf(chosen);
-                                  const matched = idx >= 0 ? availList[idx] : null;
-                                  if (matched) {
-                                    setOvkRows((prev) =>
-                                      prev.map((x) =>
-                                        x.id === row.id
-                                          ? {
-                                              ...x,
-                                              productId: matched.productId,
-                                              subUnit:
-                                                matched.product?.subUnit ||
-                                                (x.ovkCategory === "VAKSIN" ? "vial" : "gram"),
-                                            }
-                                          : x,
-                                      ),
-                                    );
-                                  }
+                              <PoultryOvkTableSelect
+                                balances={ovkBalances}
+                                selectedProductId={row.productId}
+                                categoryFilter={row.ovkCategory}
+                                canSeePrice={canSeePrice}
+                                onSelect={(matched) => {
+                                  setOvkRows((prev) =>
+                                    prev.map((x) =>
+                                      x.id === row.id
+                                        ? {
+                                            ...x,
+                                            productId: matched.productId,
+                                            subUnit:
+                                              matched.product?.subUnit ||
+                                              (x.ovkCategory === "VAKSIN" ? "vial" : "gram"),
+                                          }
+                                        : x,
+                                    ),
+                                  );
                                 }}
                               />
                             </FormField>
