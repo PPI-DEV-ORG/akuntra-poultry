@@ -9,11 +9,7 @@ import {
   invoiceAmount,
   invoicePaidAmount,
 } from "@/modules/invoice/invoice-chain";
-import {
-  CHART_OF_ACCOUNTS,
-  loadCustomCoa,
-  loadDeletedCoaCodes,
-} from "@/lib/accounting";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import {
   type PphMode,
   type PpnMode,
@@ -365,52 +361,7 @@ export function useInvoiceForm({
     "TRANSFER" | "TUNAI"
   >("TRANSFER");
 
-  const kasBankOptions = React.useMemo(() => {
-    const custom = loadCustomCoa();
-    const deleted = new Set(loadDeletedCoaCodes());
-    const merged: Record<string, { code: string; name: string }> = {};
-
-    Object.values(CHART_OF_ACCOUNTS).forEach((acc) => {
-      if (
-        !deleted.has(acc.code) &&
-        acc.category === "Aset Lancar" &&
-        (acc.code === "1000.01" ||
-          acc.code === "1000.02" ||
-          acc.parentCode === "1000" ||
-          acc.type === "cash/bank")
-      ) {
-        merged[acc.code] = { code: acc.code, name: acc.name };
-      }
-    });
-
-    custom.forEach((acc) => {
-      if (
-        !deleted.has(acc.code) &&
-        (acc.parentCode === "1000" ||
-          acc.code.startsWith("1000.") ||
-          acc.type === "cash/bank")
-      ) {
-        merged[acc.code] = { code: acc.code, name: acc.name };
-      }
-    });
-
-    const list = Object.values(merged);
-    if (list.length === 0) {
-      return [
-        {
-          code: "1000.02",
-          name: "Bank Utama [1000.02]",
-          rawName: "Bank Utama",
-        },
-        { code: "1000.01", name: "Kas Kecil [1000.01]", rawName: "Kas Kecil" },
-      ];
-    }
-    return list.map((a) => ({
-      code: a.code,
-      name: `${a.name} [${a.code}]`,
-      rawName: a.name,
-    }));
-  }, []);
+  const kasBankOptions = usePaymentSourceAccounts();
 
   // Kandidat untuk melanjutkan invoice: status rantai kontrak, bukan hanya
   // status invoice. Invoice DP/Termin yang sudah lunas tetap muncul selama

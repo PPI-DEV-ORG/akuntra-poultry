@@ -166,6 +166,15 @@ export class SerialsController {
     return this.service.setStatus(id, dto, user);
   }
 
+  @Post(":id/cancel-reservation")
+  @Require("stock", "U")
+  cancelReservation(
+    @Param("id", ParseIntPipe) id: number,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.cancelReservation(id, user);
+  }
+
   @Post(":id/replace")
   @Require("stock", "U")
   replace(

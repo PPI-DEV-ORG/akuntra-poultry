@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { FormField } from "@/components/akuntra/basics";
 import { useApp } from "@/store/app-store";
 import { api } from "@/services/api";
-import { AccountSelect, useCashAccounts } from "@/modules/cash-advance/cash-advance-dialogs";
+import { AccountSelect } from "@/modules/cash-advance/cash-advance-dialogs";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { formatRupiah, formatPeriodLabel } from "../types";
 
 export type PayTarget =
@@ -24,7 +25,11 @@ export function PayrollPayDialog({ target, onClose, onPaid }: { target: PayTarge
 
 function PayInner({ target, onClose, onPaid }: { target: PayTarget; onClose: () => void; onPaid: (slip?: any) => void }) {
   const { toast } = useApp();
-  const accounts = useCashAccounts();
+  const paymentAccounts = usePaymentSourceAccounts();
+  const accounts = React.useMemo(
+    () => paymentAccounts.map((a) => ({ code: a.code, name: a.rawName })),
+    [paymentAccounts],
+  );
   const [account, setAccount] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 

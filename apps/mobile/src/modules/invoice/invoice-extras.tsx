@@ -36,7 +36,7 @@ import {
   sumItemDiscounts,
   sumItemGross,
 } from "@/modules/quotation/lib";
-import { useKasBankAccounts } from "@/lib/use-kas-bank";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { SalesChainPanel } from "@/modules/shared/sales-chain-panel";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
 
@@ -360,7 +360,7 @@ export function InvoiceExtras({
     return false;
   }
 
-  const kasBankOptions = useKasBankAccounts();
+  const kasBankOptions = usePaymentSourceAccounts();
   const [payCoaAccount, setPayCoaAccount] = React.useState<string>(() => {
     return kasBankOptions[0]?.code || "1000.02";
   });
