@@ -990,29 +990,35 @@ export default function AccountingScreen() {
         .reduce((sum: number, a: any) => sum + Number(a.endingBalance || 0), 0);
     };
 
+    const signedCatBalance = (a: any) => {
+      const d = Number(a.totalDebit || 0);
+      const k = Number(a.totalKredit || 0);
+      return a.category?.startsWith("Aset") || a.category?.startsWith("Beban") ? d - k : k - d;
+    };
+
     const coaRevenue = (effectiveCoaBalances || [])
       .filter((a: any) => !a.isHeader && (a.category === "Pendapatan" || a.category === "Pendapatan Diluar Usaha"))
-      .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+      .reduce((s: number, a: any) => s + signedCatBalance(a), 0);
 
     const coaCogs = (effectiveCoaBalances || [])
       .filter((a: any) => !a.isHeader && a.category === "Beban Pokok (HPP)")
-      .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+      .reduce((s: number, a: any) => s + signedCatBalance(a), 0);
 
     const coaOpex = (effectiveCoaBalances || [])
       .filter((a: any) => !a.isHeader && (a.category === "Beban Operasional" || a.category === "Beban Diluar Usaha"))
-      .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+      .reduce((s: number, a: any) => s + signedCatBalance(a), 0);
 
     const coaAssets = (effectiveCoaBalances || [])
       .filter((a: any) => !a.isHeader && a.category?.startsWith("Aset"))
-      .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+      .reduce((s: number, a: any) => s + signedCatBalance(a), 0);
 
     const coaLiabilities = (effectiveCoaBalances || [])
       .filter((a: any) => !a.isHeader && a.category?.startsWith("Kewajiban"))
-      .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+      .reduce((s: number, a: any) => s + signedCatBalance(a), 0);
 
     const coaEquity = (effectiveCoaBalances || [])
       .filter((a: any) => !a.isHeader && a.category === "Ekuitas")
-      .reduce((s: number, a: any) => s + (Number(a.endingBalance) || 0), 0);
+      .reduce((s: number, a: any) => s + signedCatBalance(a), 0);
 
     const finalRev = serverIncomeStatement ? Number(serverIncomeStatement.revenue?.total || 0) : coaRevenue;
     const finalCogs = serverIncomeStatement ? Number(serverIncomeStatement.cogs?.total || 0) : coaCogs;

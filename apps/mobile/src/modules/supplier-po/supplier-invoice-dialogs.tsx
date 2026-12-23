@@ -31,7 +31,7 @@ import { openFilePreview } from "@/components/akuntra/file-preview-modal";
 import { useApp } from "@/store/app-store";
 import { api, authFileUrl } from "@/services/api";
 import { adaptRow } from "@/services/adapters";
-import { useKasBankAccounts } from "@/lib/use-kas-bank";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { colors } from "@/tokens";
 import { rupiah } from "@/lib/format";
 import { type Row } from "@/constants/modules";
@@ -980,7 +980,7 @@ function SupplierInvoicePayForm({
   const payFileHandle = React.useRef<FileUploaderHandle | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
-  const kasBankOptions = useKasBankAccounts();
+  const kasBankOptions = usePaymentSourceAccounts();
 
   async function handleSubmit() {
     const numAmt = Number(String(amount).replace(/\D/g, "")) || 0;

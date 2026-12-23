@@ -55,7 +55,7 @@ import {
   type PphMode,
 } from "@/modules/quotation/lib";
 import { adaptRow } from "@/services/adapters";
-import { useKasBankAccounts } from "@/lib/use-kas-bank";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import type { Row } from "@/constants/modules";
 
 export interface SoItemEntry {
@@ -190,7 +190,7 @@ function CreateSalesOrderForm({
   initialQuotationId?: string | number;
 }) {
   const { data, addRow, reload, toast, pushHistory, refreshModule } = useApp();
-  const kasBankOptions = useKasBankAccounts();
+  const kasBankOptions = usePaymentSourceAccounts();
 
   // ── Sumber SO ──
   const [source, setSource] = React.useState<"quotation" | "manual">("quotation");
