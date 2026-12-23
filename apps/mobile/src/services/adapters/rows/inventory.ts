@@ -4,20 +4,28 @@ import { toLabel } from "../status-maps";
 
 export function mapSerials(raw: any, base: Row): Row {
   const activeRes = Array.isArray(raw.reservations) ? raw.reservations : [];
-  const reservedFor = activeRes
+  const reservedForList = activeRes
     .map((rv: any) =>
       rv.invoice?.number
         ? `INV: ${rv.invoice.number}`
         : rv.quotation?.number
           ? `QUO: ${rv.quotation.number}`
-          : rv.purchaseRequest?.number
-            ? `PR: ${rv.purchaseRequest.number}`
-            : rv.project?.name
-              ? `PRJ: ${rv.project.name}`
-              : null,
+          : rv.lendingTransaction?.loanNumber
+            ? `Peminjaman: ${rv.lendingTransaction.loanNumber}`
+            : rv.purchaseRequest?.number
+              ? `PR: ${rv.purchaseRequest.number}`
+              : rv.project?.name
+                ? `PRJ: ${rv.project.name}`
+                : null,
     )
-    .filter(Boolean)
-    .join(", ");
+    .filter(Boolean);
+  const lastHistoryNote =
+    Array.isArray(raw.history) && raw.history[0]?.note
+      ? String(raw.history[0].note)
+      : "";
+  const reservedFor =
+    reservedForList.join(", ") ||
+    (raw.status === "RESERVED" && lastHistoryNote ? lastHistoryNote : "");
   return {
     ...base,
     sn: raw.sn ?? "",
@@ -39,6 +47,7 @@ export function mapSerials(raw: any, base: Row): Row {
     digantiDengan: raw.replacedBy?.sn ?? raw.replacedTo ?? "",
     reservations: activeRes,
     reservedFor: reservedFor || "-",
+    lastHistoryNote,
   };
 }
 

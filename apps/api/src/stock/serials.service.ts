@@ -145,8 +145,14 @@ export class SerialsService {
               quotation: { select: { id: true, number: true, status: true } },
               project: { select: { id: true, name: true } },
               purchaseRequest: { select: { id: true, number: true, status: true } },
+              lendingTransaction: { select: { id: true, loanNumber: true, status: true, borrowerName: true } },
             },
             orderBy: { id: "desc" },
+          },
+          history: {
+            orderBy: { id: "desc" },
+            take: 1,
+            select: { status: true, note: true, createdAt: true },
           },
         },
         orderBy: q.fifo === "true" ? { id: "asc" } : { id: "desc" },
@@ -169,11 +175,21 @@ export class SerialsService {
         reservations: {
           where: { releasedAt: null },
           include: {
-            invoice: { select: { id: true, number: true, status: true } },
+            invoice: { select: { id: true, number: true, status: true, clientPoId: true } },
             quotation: { select: { id: true, number: true, status: true } },
-            project: { select: { id: true, name: true } },
+            project: { select: { id: true, name: true, status: true } },
             purchaseRequest: { select: { id: true, number: true, status: true } },
+            lendingTransaction: { select: { id: true, loanNumber: true, status: true, borrowerName: true } },
           },
+        },
+        lendingItems: {
+          where: {
+            transaction: { status: { in: ["APPROVED", "ON_LOAN", "OVERDUE", "PARTIALLY_RETURNED"] } },
+          },
+          include: {
+            transaction: { select: { id: true, loanNumber: true, status: true, borrowerName: true } },
+          },
+          take: 3,
         },
         history: {
           orderBy: { id: "desc" },
@@ -182,7 +198,83 @@ export class SerialsService {
       },
     });
     if (!unit) throw new NotFoundException("Serial number tidak ditemukan");
-    return unit;
+
+    const rawDnItems = await this.prisma.main.deliveryNoteItem.findMany({
+      where: {
+        productId: unit.productId,
+        serials: { contains: unit.sn },
+      },
+      include: {
+        deliveryNote: {
+          select: {
+            id: true,
+            number: true,
+            status: true,
+            clientPo: { select: { id: true, number: true } },
+          },
+        },
+      },
+      orderBy: { id: "desc" },
+      take: 10,
+    });
+    const normalizedSn = unit.sn.trim().toUpperCase();
+    const dnItems = rawDnItems.filter((dni) =>
+      String(dni.serials ?? "")
+        .split(/[\n,;]+/)
+        .some((tok) => tok.trim().toUpperCase() === normalizedSn),
+    );
+
+    const reservationSources: Array<{ type: string; label: string; status?: string }> = [];
+    const seen = new Set<string>();
+    const pushSrc = (type: string, label: string, status?: string) => {
+      const k = `${type}:${label}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      reservationSources.push({ type, label, ...(status ? { status } : {}) });
+    };
+
+    for (const rv of unit.reservations ?? []) {
+      if (rv.invoice?.number) pushSrc("INVOICE", `Invoice ${rv.invoice.number}`, rv.invoice.status);
+      if (rv.quotation?.number) pushSrc("QUOTATION", `Penawaran ${rv.quotation.number}`, rv.quotation.status);
+      if (rv.project?.name) pushSrc("PROJECT", `Proyek ${rv.project.name}`, rv.project.status);
+      if (rv.purchaseRequest?.number) pushSrc("PR", `PR ${rv.purchaseRequest.number}`, rv.purchaseRequest.status);
+      if (rv.lendingTransaction?.loanNumber) {
+        pushSrc(
+          "LENDING",
+          `Peminjaman ${rv.lendingTransaction.loanNumber} (${rv.lendingTransaction.borrowerName})`,
+          rv.lendingTransaction.status,
+        );
+      }
+    }
+    for (const li of unit.lendingItems ?? []) {
+      if (li.transaction?.loanNumber) {
+        pushSrc(
+          "LENDING",
+          `Peminjaman ${li.transaction.loanNumber} (${li.transaction.borrowerName})`,
+          li.transaction.status,
+        );
+      }
+    }
+    for (const dni of dnItems) {
+      if (dni.deliveryNote?.number) {
+        pushSrc("SURAT_JALAN", `Surat Jalan ${dni.deliveryNote.number}`, dni.deliveryNote.status);
+      }
+      if (dni.deliveryNote?.clientPo?.number) {
+        pushSrc("SO", `Sales Order ${dni.deliveryNote.clientPo.number}`);
+      }
+    }
+    if (unit.project?.name) {
+      pushSrc("PROJECT", `Proyek ${unit.project.name}`);
+    }
+    if (reservationSources.length === 0 && unit.status === "RESERVED" && unit.history?.[0]?.note) {
+      pushSrc("HISTORY", unit.history[0].note);
+    }
+
+    return {
+      ...unit,
+      deliveryNoteItems: dnItems,
+      reservationSources,
+    };
   }
 
   async setStatus(id: number, dto: SerialStatusDto, user: RequestUser) {
@@ -651,5 +743,93 @@ export class SerialsService {
     });
 
     return { deleted: true, id, sn: unit.sn };
+  }
+
+  /**
+   * Batalkan reservasi unit SN (RESERVED -> DI_GUDANG) dan lepas semua StockReservation aktif.
+   * Ditolak jika unit sudah dikirim (DIKIRIM), terpasang/dipakai proyek (TERPASANG), atau sudah masuk Surat Jalan terkirim.
+   */
+  async cancelReservation(id: number, user: RequestUser) {
+    const unit = await this.prisma.main.serialUnit.findUnique({
+      where: { id },
+      include: {
+        reservations: { where: { releasedAt: null } },
+      },
+    });
+    if (!unit) throw new NotFoundException("Serial number tidak ditemukan.");
+
+    if (unit.status === "DIKIRIM" || unit.status === "TERPASANG") {
+      throw new BadRequestException(
+        `SN ${unit.sn} sudah ${unit.status === "DIKIRIM" ? "dikirim" : "terpasang / dipakai di proyek"}, reservasi tidak dapat dibatalkan.`,
+      );
+    }
+    if (unit.status !== "RESERVED") {
+      throw new BadRequestException(
+        `Reservasi hanya dapat dibatalkan saat status unit RESERVED (status saat ini: ${unit.status}).`,
+      );
+    }
+
+    const sentDeliveryCandidates = await this.prisma.main.deliveryNoteItem.findMany({
+      where: {
+        productId: unit.productId,
+        serials: { contains: unit.sn },
+        deliveryNote: { status: { in: ["DIKIRIM", "DITERIMA"] } },
+      },
+      include: { deliveryNote: { select: { number: true, status: true } } },
+      take: 10,
+    });
+    const normalizedSn = unit.sn.trim().toUpperCase();
+    const sentDelivery = sentDeliveryCandidates.find((dni) =>
+      String(dni.serials ?? "")
+        .split(/[\n,;]+/)
+        .some((tok) => tok.trim().toUpperCase() === normalizedSn),
+    );
+    if (sentDelivery?.deliveryNote) {
+      throw new BadRequestException(
+        `SN ${unit.sn} sudah tercantum pada Surat Jalan terkirim (${sentDelivery.deliveryNote.number}), reservasi tidak dapat dibatalkan.`,
+      );
+    }
+
+    const activeLendingOut = await this.prisma.main.lendingItem.findFirst({
+      where: {
+        serialUnitId: id,
+        transaction: { status: { in: ["ON_LOAN", "OVERDUE", "PARTIALLY_RETURNED"] } },
+      },
+      include: { transaction: { select: { loanNumber: true } } },
+    });
+    if (activeLendingOut?.transaction) {
+      throw new BadRequestException(
+        `SN ${unit.sn} sedang dipinjam pada transaksi ${activeLendingOut.transaction.loanNumber}, tidak dapat dibatalkan dari sini.`,
+      );
+    }
+
+    const updated = await this.prisma.main.$transaction(async (tx) => {
+      await tx.stockReservation.updateMany({
+        where: { serialUnitId: id, releasedAt: null },
+        data: { releasedAt: new Date() },
+      });
+      const next = await tx.serialUnit.update({
+        where: { id },
+        data: { status: "DI_GUDANG", projectId: null },
+      });
+      await tx.serialUnitHistory.create({
+        data: {
+          serialUnitId: id,
+          status: "DI_GUDANG",
+          warehouseId: unit.warehouseId,
+          note: `Reservasi dibatalkan manual oleh ${user.name || user.email || "Admin"}`,
+          changedById: user.id,
+        },
+      });
+      return next;
+    });
+
+    this.notifications?.dataChange("serials", "update", id);
+    this.notifications?.dataChange("reservations", "update", id);
+    return {
+      released: true,
+      releasedCount: unit.reservations?.length ?? 0,
+      unit: updated,
+    };
   }
 }

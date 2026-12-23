@@ -37,11 +37,7 @@ import { useApp } from "@/store/app-store";
 import { api, apiOrigin } from "@/services/api";
 import { colors } from "@/tokens";
 import { rupiah, tanggal } from "@/lib/format";
-import {
-  CHART_OF_ACCOUNTS,
-  loadCustomCoa,
-  loadDeletedCoaCodes,
-} from "@/lib/accounting";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { type Row } from "@/constants/modules";
 import { Line } from "@/modules/shared/line";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
@@ -272,47 +268,7 @@ export function ClientPoExtras({
   const [directPayNotes, setDirectPayNotes] = React.useState("");
   const [directSettling, setDirectSettling] = React.useState(false);
 
-  const kasBankAccounts = React.useMemo(() => {
-    const custom = loadCustomCoa();
-    const deleted = new Set(loadDeletedCoaCodes());
-    const merged: Record<string, { code: string; name: string }> = {};
-
-    Object.values(CHART_OF_ACCOUNTS).forEach((acc) => {
-      if (
-        !deleted.has(acc.code) &&
-        acc.category === "Aset Lancar" &&
-        (acc.code === "1000.01" ||
-          acc.code === "1000.02" ||
-          acc.parentCode === "1000" ||
-          acc.type === "cash/bank")
-      ) {
-        merged[acc.code] = { code: acc.code, name: acc.name };
-      }
-    });
-
-    custom.forEach((acc) => {
-      if (
-        !deleted.has(acc.code) &&
-        (acc.parentCode === "1000" ||
-          acc.code.startsWith("1000.") ||
-          acc.type === "cash/bank")
-      ) {
-        merged[acc.code] = { code: acc.code, name: acc.name };
-      }
-    });
-
-    const list = Object.values(merged);
-    if (list.length === 0) {
-      return [
-        { code: "1000.01", name: "Kas Kecil [1000.01]" },
-        { code: "1000.02", name: "Bank Utama [1000.02]" },
-      ];
-    }
-    return list.map((a) => ({
-      code: a.code,
-      name: `${a.name} [${a.code}]`,
-    }));
-  }, []);
+  const kasBankAccounts = usePaymentSourceAccounts();
 
   const isLunas = row.paymentStatus === "LUNAS" || row.status === "Lunas";
   const isLunasSebagian =

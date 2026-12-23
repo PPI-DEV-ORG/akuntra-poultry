@@ -103,14 +103,14 @@ export function InvoiceStep3({ form }: { form: InvoiceFormScope }) {
             <FormField
               label={
                 mode === "masuk"
-                  ? "Pilih Akun Kas / Bank Pembayaran (Sumber Dana)"
-                  : "Pilih Akun Kas / Bank Penerimaan"
+                  ? "Pilih Akun Pembayaran (Kas / Bank / Hutang / Piutang)"
+                  : "Pilih Akun Penerimaan (Kas / Bank / Hutang / Piutang)"
               }
               required
               hint={
                 mode === "masuk"
-                  ? "Pilih rekening bank atau kas kecil yang digunakan untuk membayar tagihan ini"
-                  : "Pilih rekening bank atau kas kecil tempat pembayaran faktur ini masuk"
+                  ? "Pilih rekening kas/bank, hutang, atau piutang dari COA untuk pembayaran tagihan ini"
+                  : "Pilih rekening kas/bank, hutang, atau piutang dari COA tempat pembayaran faktur ini dicatat"
               }
             >
               <SearchableSelect
@@ -132,7 +132,7 @@ export function InvoiceStep3({ form }: { form: InvoiceFormScope }) {
                     setPaymentMethod(isTunai ? "TUNAI" : "TRANSFER");
                   }
                 }}
-                placeholder="Pilih rekening kas / bank..."
+                placeholder="Pilih akun kas / bank / hutang / piutang..."
               />
             </FormField>
 

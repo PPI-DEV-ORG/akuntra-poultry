@@ -21,7 +21,7 @@ import { PPH_MODE_OPTIONS, itemNet, pphRateFor, pphModeToTipe, type PphMode } fr
 import { Line } from "@/modules/shared/line";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
 import { printOrderDocument } from "@/lib/order-print";
-import { useKasBankAccounts } from "@/lib/use-kas-bank";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { ItemEditorDialog } from "@/components/akuntra/item-editor-dialog";
 
 import {
@@ -387,7 +387,7 @@ export function SupplierPoExtras({ row, onRefresh }: { row: Row; onRefresh?: () 
     }
   }
 
-  const kasBankOptions = useKasBankAccounts();
+  const kasBankOptions = usePaymentSourceAccounts();
 
   const [selectedDetailInv, setSelectedDetailInv] = React.useState<Row | null>(null);
   const [editTargetInv, setEditTargetInv] = React.useState<Row | null>(null);

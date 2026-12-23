@@ -9,7 +9,7 @@ import { FormField } from "@/components/akuntra/basics";
 import { SearchableSelect } from "@/components/akuntra/dialogs";
 import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
 import { StatusBadge } from "@/components/akuntra/status-badge";
-import { getKasBankAccounts } from "@/lib/accounting";
+import { usePaymentSourceAccounts } from "@/lib/use-kas-bank";
 import { rupiah } from "@/lib/format";
 import { api } from "@/services/api";
 import { useApp } from "@/store/app-store";
@@ -73,7 +73,7 @@ function BulkReimbursementInner({
   onPaid: () => void;
 }) {
   const { toast } = useApp();
-  const kasBankOptions = React.useMemo(() => getKasBankAccounts(), []);
+  const kasBankOptions = usePaymentSourceAccounts();
   const [selectedIds, setSelectedIds] = React.useState<string[]>(() =>
     initialSelectedIds && initialSelectedIds.length > 0
       ? initialSelectedIds.filter((id) => items.some((it) => it.id === id))

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { View, Pressable, ScrollView } from "react-native";
 import { useRouter } from "expo-router";
-import { Plus, RefreshCw, ChevronDown, ChevronUp, FileDown, Pencil, Trash2 } from "lucide-react-native";
+import { Plus, RefreshCw, ChevronDown, ChevronUp, FileDown, Pencil, Trash2, Unlock } from "lucide-react-native";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +53,9 @@ export function StockDetailDialog({
   const [editSnValue, setEditSnValue] = React.useState("");
   const [savingSn, setSavingSn] = React.useState(false);
   const [deleteSnConfirmOpen, setDeleteSnConfirmOpen] = React.useState(false);
+  const [cancelResConfirmOpen, setCancelResConfirmOpen] = React.useState(false);
+  const [cancelingRes, setCancelingRes] = React.useState(false);
+  const [serialDetailRemote, setSerialDetailRemote] = React.useState<{ id: string; raw: any } | null>(null);
   const [displayedSn, setDisplayedSn] = React.useState<string | null>(null);
   const [snVisibleLimit, setSnVisibleLimit] = React.useState(30);
   const [snDetailQuery, setSnDetailQuery] = React.useState("");
@@ -65,21 +68,37 @@ export function StockDetailDialog({
     setEditSnValue(selectedDetail?.type === "serial" ? String(selectedDetail.data?.sn ?? "") : "");
     setSavingSn(false);
     setDeleteSnConfirmOpen(false);
+    setCancelResConfirmOpen(false);
+    setCancelingRes(false);
+    setSerialDetailRemote(null);
     setDisplayedSn(null);
     setSnVisibleLimit(30);
     setSnDetailQuery("");
   }
 
   React.useEffect(() => {
+    let alive = true;
     if (selectedDetail?.type === "product" && selectedDetail.data?.id) {
       const pid = String(selectedDetail.data.id);
       api<any>("GET", `/serials?productId=${pid}&limit=5000`)
         .then((res) => {
+          if (!alive) return;
           const items = Array.isArray(res) ? res : Array.isArray(res?.items) ? res.items : [];
           setProductSerials({ productId: pid, rows: adaptRows("serials", items) });
         })
         .catch(() => {});
+    } else if (selectedDetail?.type === "serial" && selectedDetail.data?.id) {
+      const sid = String(selectedDetail.data.id);
+      api<any>("GET", `/serials/${sid}`)
+        .then((res) => {
+          if (!alive || !res) return;
+          setSerialDetailRemote({ id: sid, raw: res });
+        })
+        .catch(() => {});
     }
+    return () => {
+      alive = false;
+    };
   }, [selectedDetail]);
 
   return (
@@ -626,9 +645,48 @@ export function StockDetailDialog({
 
         {selectedDetail?.type === "serial" && (() => {
           const s = selectedDetail.data;
-          const activeSn = displayedSn ?? String(s.sn ?? "");
+          const remote =
+            serialDetailRemote && serialDetailRemote.id === String(s.id)
+              ? serialDetailRemote.raw
+              : null;
+          const activeSn = displayedSn ?? String(remote?.sn ?? s.sn ?? "");
+          const effectiveRawStatus = String(remote?.status ?? s.rawStatus ?? "").toUpperCase();
+          const effectiveStatusLabel =
+            effectiveRawStatus === "DI_GUDANG"
+              ? "Di gudang"
+              : effectiveRawStatus === "RESERVED"
+                ? "Reserved"
+                : (s.status ?? "Tersedia");
           const isInWarehouse =
-            s.rawStatus === "DI_GUDANG" || s.status === "Di gudang" || s.status === "Tersedia";
+            effectiveRawStatus === "DI_GUDANG" ||
+            (!effectiveRawStatus && (s.status === "Di gudang" || s.status === "Tersedia"));
+          const isReserved = effectiveRawStatus === "RESERVED" || s.status === "Reserved";
+          const reservationSources: Array<{ type: string; label: string; status?: string }> =
+            Array.isArray(remote?.reservationSources) ? remote.reservationSources : [];
+          const fallbackReservedText =
+            s.reservedFor && s.reservedFor !== "-"
+              ? String(s.reservedFor)
+              : s.project && s.project !== "-"
+                ? String(s.project)
+                : "";
+
+          const handleCancelReservation = async () => {
+            setCancelingRes(true);
+            try {
+              await api("POST", `/serials/${s.id}/cancel-reservation`, {});
+              setCancelResConfirmOpen(false);
+              const refreshed = await api<any>("GET", `/serials/${s.id}`).catch(() => null);
+              if (refreshed) {
+                setSerialDetailRemote({ id: String(s.id), raw: refreshed });
+              }
+              await onRefresh?.();
+              toast(`Reservasi SN ${activeSn} dibatalkan — status kembali Di Gudang.`, "success");
+            } catch (err: any) {
+              toast(err?.message || "Gagal membatalkan reservasi SN.", "danger");
+            } finally {
+              setCancelingRes(false);
+            }
+          };
 
           const handleSaveSnEdit = async () => {
             const trimmed = editSnValue.trim();
@@ -676,7 +734,7 @@ export function StockDetailDialog({
                   <Text className="font-mono text-lg font-bold text-foreground">{activeSn}</Text>
                   <Text className="text-xs text-muted-foreground">{s.produk} ({s.sku})</Text>
                 </View>
-                <StatusBadge status={s.status ?? "Tersedia"} />
+                <StatusBadge status={effectiveStatusLabel} />
               </View>
 
               {editingSn && isInWarehouse && canEditSn ? (
@@ -714,9 +772,30 @@ export function StockDetailDialog({
                   <Text className="text-xs text-muted-foreground">Lokasi Gudang</Text>
                   <Text className="text-xs font-semibold text-foreground">{s.gudang || "-"}</Text>
                 </View>
-                <View className="flex-row justify-between py-1 border-b border-border">
-                  <Text className="text-xs text-muted-foreground">Alokasi Proyek</Text>
-                  <Text className="text-xs font-semibold text-foreground">{s.project || "Bebas / Tidak dialokasikan"}</Text>
+                <View className="flex-row justify-between py-1 border-b border-border gap-3">
+                  <Text className="text-xs text-muted-foreground">Di-reserve / Dialokasikan Di</Text>
+                  <View className="flex-1 items-end gap-1">
+                    {reservationSources.length > 0 ? (
+                      reservationSources.map((src, i) => (
+                        <Text key={`${src.type}-${i}`} className="text-xs font-semibold text-foreground text-right">
+                          {src.label}
+                          {src.status ? ` (${src.status})` : ""}
+                        </Text>
+                      ))
+                    ) : fallbackReservedText ? (
+                      <Text className="text-xs font-semibold text-foreground text-right">
+                        {fallbackReservedText}
+                      </Text>
+                    ) : isReserved ? (
+                      <Text className="text-xs font-semibold text-amber-600 dark:text-amber-400 text-right">
+                        Tidak ada dokumen reservasi aktif (Orphan)
+                      </Text>
+                    ) : (
+                      <Text className="text-xs font-semibold text-foreground text-right">
+                        Bebas / Tidak dialokasikan
+                      </Text>
+                    )}
+                  </View>
                 </View>
                 <View className="flex-row justify-between py-1 border-b border-border">
                   <Text className="text-xs text-muted-foreground">Mulai Garansi</Text>
@@ -733,6 +812,21 @@ export function StockDetailDialog({
                   </View>
                 ) : null}
               </View>
+
+              {isReserved && canEditSn ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full gap-1.5 border-amber-500/50 bg-amber-500/10"
+                  disabled={cancelingRes}
+                  onPress={() => setCancelResConfirmOpen(true)}
+                >
+                  <Unlock size={14} color={colors.warning} />
+                  <Text className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                    {cancelingRes ? "Membatalkan Reservasi..." : "Batalkan Reservasi SN"}
+                  </Text>
+                </Button>
+              ) : null}
 
               {isInWarehouse && (canEditSn || canDeleteSn) && !editingSn ? (
                 <View className="flex-row flex-wrap gap-2">
@@ -778,6 +872,16 @@ export function StockDetailDialog({
                   <Text>Proses Penggantian Unit Ini (Input SN Baru)</Text>
                 </Button>
               )}
+
+              <ConfirmDialog
+                open={cancelResConfirmOpen}
+                onOpenChange={setCancelResConfirmOpen}
+                title="Batalkan Reservasi SN?"
+                description={`Lepas reservasi untuk SN ${activeSn} dan kembalikan statusnya ke Di Gudang (Tersedia)? Hanya bisa dilakukan selama unit belum dikirim / dipakai proyek.`}
+                confirmLabel={cancelingRes ? "Memproses..." : "Ya, Batalkan Reservasi"}
+                destructive
+                onConfirm={() => void handleCancelReservation()}
+              />
 
               <ConfirmDialog
                 open={deleteSnConfirmOpen}

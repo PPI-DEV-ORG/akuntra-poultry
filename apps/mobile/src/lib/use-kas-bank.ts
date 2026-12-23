@@ -52,8 +52,18 @@ function isHutangPiutangOrKas(a: any): boolean {
   const code = String(a.code);
   const name = String(a.name || "").toLowerCase();
   const type = String(a.type || "").toUpperCase();
-  if (a.isCashBank || code.startsWith("10")) return true;
-  if (type === "LIABILITY" || code.startsWith("2") || /hutang|utang|paylater|kartu kredit/i.test(name)) return true;
+  const category = String(a.category || "").toLowerCase();
+  if (a.isCash || a.isCashBank || code.startsWith("10")) return true;
+  if (
+    type === "LIABILITY" ||
+    category.includes("kewajiban") ||
+    category.includes("hutang") ||
+    category.includes("utang") ||
+    code.startsWith("2") ||
+    /hutang|utang|paylater|kartu kredit/i.test(name)
+  ) {
+    return true;
+  }
   if (code.startsWith("11") || /piutang/i.test(name)) return true;
   return false;
 }
@@ -68,7 +78,7 @@ function loadPaymentSources(): Promise<KasBankOption[]> {
           .sort((a: any, b: any) => {
             const rank = (x: any) => {
               const c = String(x.code || "");
-              if (x.isCashBank || c.startsWith("10")) return 0;
+              if (x.isCash || x.isCashBank || c.startsWith("10")) return 0;
               if (c.startsWith("11") || /piutang/i.test(String(x.name || ""))) return 1;
               return 2;
             };
