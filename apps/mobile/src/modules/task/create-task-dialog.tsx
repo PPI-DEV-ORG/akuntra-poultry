@@ -1,6 +1,6 @@
 import * as React from "react";
-import { View, Pressable, Platform, ScrollView } from "react-native";
-import { Upload, Eye, Edit3 } from "lucide-react-native";
+import { View, Pressable, Platform, ScrollView, Image } from "react-native";
+import { Upload, Eye, Edit3, X, Image as ImageIcon } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,9 +8,13 @@ import { Text } from "@/components/ui/text";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormField } from "@/components/akuntra/basics";
 import { DatePicker, SearchableSelect, UserSelect } from "@/components/akuntra/dialogs";
+import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
+import { openFilePreview } from "@/components/akuntra/file-preview-modal";
+import { authFileUrl } from "@/services/api";
 import { useApp } from "@/store/app-store";
 import { colors } from "@/tokens";
 import { MarkdownView } from "./markdown-view";
+import { buildParentTreeOptions, type TaskImageFile } from "./task-tree";
 
 export function CreateTaskDialog({
   open,
@@ -18,6 +22,7 @@ export function CreateTaskDialog({
   projectId,
   projectName,
   existingTasks = [],
+  defaultParentId = null,
   onCreated,
 }: {
   open: boolean;
@@ -25,33 +30,39 @@ export function CreateTaskDialog({
   projectId?: string | number;
   projectName?: string;
   existingTasks?: any[];
+  defaultParentId?: string | number | null;
   onCreated?: () => void;
 }) {
-  const { data, can, addRow, toast } = useApp();
+  const { can, addRow, toast } = useApp();
   const canSetDeadline = can("projects", "C");
   const [nama, setNama] = React.useState("");
   const [deskripsi, setDeskripsi] = React.useState("");
-  const [parentTask, setParentTask] = React.useState("(Tugas Utama)");
+  const [parentId, setParentId] = React.useState<string | null>(null);
   const [pic, setPic] = React.useState("");
   const [assigneeId, setAssigneeId] = React.useState<string | number | undefined>(undefined);
   const [tenggat, setTenggat] = React.useState("");
   const [perluBarang, setPerluBarang] = React.useState("Tidak");
   const [editorTab, setEditorTab] = React.useState<"write" | "preview">("write");
+  const [attachedImages, setAttachedImages] = React.useState<TaskImageFile[]>([]);
+  const [uploaderKey, setUploaderKey] = React.useState(0);
   const [saving, setSaving] = React.useState(false);
 
   const fileInputRef = React.useRef<any>(null);
+  const imageUploaderRef = React.useRef<FileUploaderHandle | null>(null);
 
   const [prevOpen, setPrevOpen] = React.useState(false);
   if (open && !prevOpen) {
     setPrevOpen(true);
     setNama("");
     setDeskripsi("");
-    setParentTask("(Tugas Utama)");
+    setParentId(defaultParentId != null && defaultParentId !== "" ? String(defaultParentId) : null);
     setPic("");
     setAssigneeId(undefined);
     setTenggat("");
     setPerluBarang("Tidak");
     setEditorTab("write");
+    setAttachedImages([]);
+    setUploaderKey((k) => k + 1);
   } else if (!open && prevOpen) {
     setPrevOpen(false);
   }
@@ -70,11 +81,14 @@ export function CreateTaskDialog({
     if (e.target) e.target.value = "";
   };
 
-  const userNames = (data.users ?? []).map((u: any) => String(u.name || u.nama || "")).filter(Boolean);
-  const parentOptions = [
-    "(Tugas Utama)",
-    ...existingTasks.filter((t) => !t.parent && !t.parentId).map((t) => String(t.nama || t.name)).filter(Boolean),
-  ];
+  const parentTreeOptions = React.useMemo(
+    () => buildParentTreeOptions(existingTasks),
+    [existingTasks],
+  );
+  const selectedParentOption = React.useMemo(
+    () => parentTreeOptions.find((o) => o.id === parentId) ?? parentTreeOptions[0]!,
+    [parentTreeOptions, parentId],
+  );
 
   async function handleSave() {
     if (!nama.trim()) {
@@ -88,15 +102,14 @@ export function CreateTaskDialog({
 
     setSaving(true);
     try {
-      const parentRow =
-        parentTask && parentTask !== "(Tugas Utama)"
-          ? existingTasks.find((t) => (t.nama || t.name) === parentTask)
-          : undefined;
+      if (imageUploaderRef.current?.hasStaged()) {
+        await imageUploaderRef.current.flush().catch(() => {});
+      }
 
       await addRow("tasks", {
         projectId,
         project: projectName,
-        parentId: parentRow?.id,
+        parentId: parentId ? Number(parentId) : undefined,
         nama: nama.trim(),
         deskripsi: deskripsi.trim() || undefined,
         pic,
@@ -104,6 +117,7 @@ export function CreateTaskDialog({
         ...(canSetDeadline ? { tenggat: tenggat || new Date().toISOString().slice(0, 10) } : {}),
         perluBarang: perluBarang === "Ya",
         status: "TODO",
+        imageFileIds: attachedImages.map((img) => img.id),
       });
 
       toast("Tugas proyek berhasil ditambahkan", "success");
@@ -213,12 +227,89 @@ export function CreateTaskDialog({
             )}
           </View>
 
-          <FormField label="Sub-tugas dari (Opsional)">
+          {/* Multiple Image Upload */}
+          <View className="gap-2 rounded-xl border border-border/80 bg-panel/30 p-3">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center gap-1.5">
+                <ImageIcon size={14} color={colors.primary} />
+                <Text className="text-xs font-semibold text-foreground">
+                  Lampiran Gambar Referensi (Opsional · Bisa Banyak)
+                </Text>
+              </View>
+              {attachedImages.length > 0 ? (
+                <Text className="text-[11px] font-semibold text-primary">
+                  {attachedImages.length} gambar siap dilampirkan
+                </Text>
+              ) : null}
+            </View>
+
+            {attachedImages.length > 0 ? (
+              <View className="flex-row flex-wrap gap-2">
+                {attachedImages.map((img) => {
+                  const url = authFileUrl(img.id);
+                  return (
+                    <View
+                      key={img.id}
+                      className="relative w-20 h-20 rounded-lg overflow-hidden border border-border bg-card"
+                    >
+                      <Pressable
+                        onPress={() => openFilePreview({ url, title: img.originalName })}
+                        className="w-full h-full"
+                      >
+                        <Image
+                          source={{ uri: url }}
+                          className="w-full h-full"
+                          resizeMode="cover"
+                        />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setAttachedImages((prev) => prev.filter((x) => x.id !== img.id))}
+                        accessibilityLabel={`Hapus ${img.originalName}`}
+                        className="absolute top-1 right-1 size-5 rounded-full bg-black/70 items-center justify-center"
+                      >
+                        <X size={11} color="#ffffff" />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            <FileUploader
+              key={uploaderKey}
+              label="Pilih atau tarik beberapa gambar sekaligus (JPG, PNG, WebP)"
+              kind="foto"
+              multiple
+              autoFlush
+              category="task-image"
+              handleRef={(h) => { imageUploaderRef.current = h; }}
+              onUploaded={(fileId, file) => {
+                setAttachedImages((prev) =>
+                  prev.some((x) => x.id === fileId)
+                    ? prev
+                    : [...prev, { id: fileId, originalName: file.name, mimeType: file.mimeType || "image/jpeg" }],
+                );
+              }}
+              onRemoved={(fileId) => {
+                if (fileId != null) {
+                  setAttachedImages((prev) => prev.filter((x) => x.id !== fileId));
+                }
+              }}
+            />
+          </View>
+
+          <FormField
+            label="Sub-tugas dari (Struktur Tree · Opsional)"
+            hint="Pilih tugas induk jika tugas ini adalah sub-tugas (child) dari tugas lain."
+          >
             <SearchableSelect
-              value={parentTask}
-              onChange={setParentTask}
-              options={parentOptions}
-              placeholder="Pilih sub-tugas dari (opsional)"
+              value={selectedParentOption.label}
+              onChange={(pickedLabel) => {
+                const match = parentTreeOptions.find((o) => o.label === pickedLabel);
+                setParentId(match?.id ?? null);
+              }}
+              options={parentTreeOptions.map((o) => o.label)}
+              placeholder="Pilih tugas induk (opsional)"
             />
           </FormField>
 
@@ -266,4 +357,3 @@ export function CreateTaskDialog({
     </Dialog>
   );
 }
-

@@ -83,6 +83,7 @@ type Props = {
   onChange?: (n: number) => void;
   onFilePicked?: (file: { name: string; blob?: Blob; uri?: string }) => void | Promise<void>;
   onUploaded?: (fileId: number, file: StagedFile) => void | Promise<void>;
+  onRemoved?: (fileId: number | null, file?: StagedFile) => void;
   multiple?: boolean;
   handleRef?: (h: FileUploaderHandle | null) => void;
   /** true = unggah langsung saat dipilih (konsumen tanpa tombol Simpan). default: staged sampai flush(). */
@@ -94,7 +95,7 @@ type Props = {
 };
 
 export function FileUploader({
-  label, kind = "semua", category, required, onChange, onFilePicked, onUploaded, multiple = false, handleRef, autoFlush = false,
+  label, kind = "semua", category, required, onChange, onFilePicked, onUploaded, onRemoved, multiple = false, handleRef, autoFlush = false,
   accept: acceptProp, hint: hintProp, allowedExtensions, maxSizeBytes,
 }: Props) {
   const { toast, offline } = useApp();
@@ -103,7 +104,8 @@ export function FileUploader({
   const [cameraOpen, setCameraOpen] = React.useState(false);
   const [previewItem, setPreviewItem] = React.useState<StagedFile | null>(null);
   const web = Platform.OS === "web";
-  const prevLenRef = React.useRef(0);
+  const nextIdRef = React.useRef(1);
+  const activeUploadsRef = React.useRef(0);
   // Cegah upload ganda saat autoFlush sudah mengunggah atau sedang mengunggah lalu parent memanggil flush()
   const uploadedIdsRef = React.useRef<Map<number, number>>(new Map());
   const uploadPromisesRef = React.useRef<Map<number, Promise<number | null>>>(new Map());
@@ -224,8 +226,9 @@ export function FileUploader({
       }
     }
 
+    const entryId = Date.now() * 1000 + nextIdRef.current++;
     const entry: StagedFile = {
-      id: Date.now() + prevLenRef.current,
+      id: entryId,
       name: fileName,
       size: byteSize ? fmtSize(byteSize) : "",
       uri: f.uri,
@@ -245,10 +248,8 @@ export function FileUploader({
             } catch {}
           }
         });
-        prevLenRef.current = 1;
         return [entry];
       }
-      prevLenRef.current = prev.length + 1;
       return [...prev, entry];
     });
     if (onFilePicked) {
@@ -256,21 +257,25 @@ export function FileUploader({
     }
     const shouldAutoFlush = autoFlush && (Boolean(onUploaded) || !onFilePicked);
     if (shouldAutoFlush) {
+      activeUploadsRef.current += 1;
       setBusy(true);
       void flushOne(entry)
         .then((fileId) => {
           if (fileId != null) onUploaded?.(fileId, entry);
         })
         .finally(() => {
-          setBusy(false);
+          activeUploadsRef.current = Math.max(0, activeUploadsRef.current - 1);
+          if (activeUploadsRef.current === 0) setBusy(false);
         });
     }
     return true;
   }
 
   function remove(id: number) {
+    const uploadedId = uploadedIdsRef.current.get(id) ?? null;
     uploadedIdsRef.current.delete(id);
     uploadPromisesRef.current.delete(id);
+    const removedItem = staged.find((f) => f.id === id);
     setStaged((prev) => {
       const targetItem = prev.find((f) => f.id === id);
       if (targetItem?.previewUri?.startsWith("blob:")) {
@@ -280,6 +285,7 @@ export function FileUploader({
       }
       return prev.filter((f) => f.id !== id);
     });
+    onRemoved?.(uploadedId, removedItem);
   }
 
   /** Unggah file staged ke server. Kembalikan fileId terakhir yang diunggah. */
