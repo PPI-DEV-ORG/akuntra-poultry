@@ -1,4 +1,5 @@
 import * as React from "react";
+import { CashAdvancePanel } from "@/modules/cash-advance/cash-advance-panel";
 import { View, Pressable, ScrollView } from "react-native";
 import {
   Printer,
@@ -499,6 +500,17 @@ export function VisitExtras({ row, onRefresh }: { row: Row; onRefresh?: () => vo
         subtitle="Catat aktivitas komunikasi lanjutan & jadwalkan follow-up berikutnya hasil Kunjungan / Meeting. Jadwal berikutnya otomatis tampil di Kalender."
         onUpdated={onRefresh}
       />
+
+      {/* ─── Petty Cash Khusus Kunjungan ─── */}
+      {isPackageEnabled("finance") ? (
+        <CashAdvancePanel
+          visitReportId={Number(row.id)}
+          purpose="KUNJUNGAN"
+          defaultDescription={`Biaya kunjungan ${row.nomor || ""} ${row.judul || ""}`.trim()}
+          title="Petty Cash / Uang Jalan Kunjungan"
+          subtitle="Ajukan petty cash untuk kunjungan ini dan catat nota biayanya langsung di dokumen petty cash"
+        />
+      ) : null}
 
       {/* ─── Biaya & Pengeluaran Kunjungan (Reimbursement) ─── */}
       {isPackageEnabled("finance") ? (

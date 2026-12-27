@@ -104,6 +104,17 @@ test.describe("Flow 07: Master Data (Customer, Supplier, Produk) & Kalender Kerj
       await admin.page.goto("/reports");
       await expect(admin.page).toHaveURL(/.*reports/);
       await expect(admin.page.getByText(/Laporan/i).first()).toBeVisible({ timeout: 10_000 });
+
+      // Verifikasi Neraca seimbang (Aset = Kewajiban + Ekuitas) & akun kontra (Prive) mengurangi Ekuitas
+      const bs = await adminApi.get<any>("/accounting/reports/balance-sheet");
+      expect(typeof bs.totalAssets).toBe("number");
+      expect(typeof bs.totalLiabilities).toBe("number");
+      expect(typeof bs.totalEquity).toBe("number");
+      expect(Math.abs(bs.totalAssets - (bs.totalLiabilities + bs.totalEquity))).toBeLessThanOrEqual(1);
+      const prive = (bs.equity ?? []).find((e: any) => String(e.code).startsWith("3000.05"));
+      if (prive && Number(prive.balance) !== 0) {
+        expect(Number(prive.balance)).toBeLessThan(0);
+      }
     } finally {
       await admin.close();
     }

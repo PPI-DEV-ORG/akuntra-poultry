@@ -24,6 +24,7 @@ describe("SerialsService (Edit & Hapus SN)", () => {
       serialUnit: {
         update: vi.fn().mockImplementation(async ({ data }: any) => ({ ...baseUnit, ...data })),
         delete: vi.fn().mockResolvedValue(baseUnit),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       serialUnitHistory: {
         create: vi.fn().mockResolvedValue({ id: 1 }),
@@ -36,6 +37,8 @@ describe("SerialsService (Edit & Hapus SN)", () => {
       },
       stockBalance: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue({ id: 10, productId: 5, warehouseId: 2, qty: 5 }),
+        update: vi.fn().mockResolvedValue({ id: 10, qty: 4 }),
       },
     };
 
@@ -44,11 +47,21 @@ describe("SerialsService (Edit & Hapus SN)", () => {
         serialUnit: {
           findUnique: vi.fn().mockResolvedValue({ ...baseUnit }),
           findFirst: vi.fn().mockResolvedValue(null),
+          findMany: vi.fn().mockResolvedValue([]),
           count: vi.fn().mockResolvedValue(0),
         },
-        stockReservation: { count: vi.fn().mockResolvedValue(0) },
-        damageReport: { count: vi.fn().mockResolvedValue(0) },
-        stockMovement: { count: vi.fn().mockResolvedValue(0) },
+        stockReservation: {
+          count: vi.fn().mockResolvedValue(0),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+        damageReport: {
+          count: vi.fn().mockResolvedValue(0),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+        stockMovement: {
+          count: vi.fn().mockResolvedValue(0),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
         deliveryNoteItem: { findMany: vi.fn().mockResolvedValue([]) },
         lendingItem: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (fn: any) => fn(txClient)),
@@ -149,5 +162,34 @@ describe("SerialsService (Edit & Hapus SN)", () => {
       },
     ]);
     await expect(service.cancelReservation(101, gudangUser)).rejects.toThrow(BadRequestException);
+  });
+
+  it("bulkRemove menolak role non-admin (GUDANG)", async () => {
+    await expect(service.bulkRemove([101, 102], gudangUser)).rejects.toThrow(ForbiddenException);
+  });
+
+  it("bulkRemove menghapus SN DI_GUDANG tanpa riwayat dan melewati SN RESERVED atau ber-riwayat", async () => {
+    mockPrisma.main.serialUnit.findMany
+      .mockResolvedValueOnce([
+        { id: 101, sn: "SN-OK-1", productId: 5, status: "DI_GUDANG", warehouseId: 2 },
+        { id: 102, sn: "SN-OK-2", productId: 5, status: "DI_GUDANG", warehouseId: 2 },
+        { id: 103, sn: "SN-RES", productId: 5, status: "RESERVED", warehouseId: 2 },
+        { id: 104, sn: "SN-HIST", productId: 5, status: "DI_GUDANG", warehouseId: 2 },
+      ])
+      .mockResolvedValueOnce([]); // replacedFromId check
+    mockPrisma.main.stockMovement.findMany.mockResolvedValueOnce([{ serialUnitId: 104 }]);
+
+    const res = await service.bulkRemove([101, 102, 103, 104, 999], superAdmin);
+
+    expect(res.deletedCount).toBe(2);
+    expect(res.deletedIds).toEqual([101, 102]);
+    expect(res.failed).toHaveLength(3);
+    expect(txClient.serialUnit.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: [101, 102] } },
+    });
+    expect(txClient.stockBalance.update).toHaveBeenCalledWith({
+      where: { id: 10 },
+      data: { qty: 3 },
+    });
   });
 });

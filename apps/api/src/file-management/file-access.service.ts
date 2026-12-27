@@ -340,7 +340,7 @@ export class FileAccessService {
       }),
       // 10. ClientPO
       this.prisma.main.clientPO.findMany({
-        where: { OR: [{ fileId }, { soFileId: fileId }, { paymentProofFileId: fileId }] },
+        where: { OR: [{ fileId }, { soFileId: fileId }, { doFileId: fileId }, { paymentProofFileId: fileId }] },
         select: { id: true, number: true, soNumber: true },
       }),
       // 11. InvoiceIn
@@ -780,7 +780,7 @@ export class FileAccessService {
       this.prisma.main.deliveryNote.findMany({ select: { scanFileId: true, reportFileId: true } }),
       this.prisma.main.project.findMany({ select: { prdFileId: true, bahpFileId: true, bastFileId: true, doFileId: true, boqFileId: true } }),
       this.prisma.main.task.findMany({ select: { bahpFileId: true, bastFileId: true, doFileId: true } }),
-      this.prisma.main.clientPO.findMany({ select: { fileId: true, soFileId: true, paymentProofFileId: true } }),
+      this.prisma.main.clientPO.findMany({ select: { fileId: true, soFileId: true, doFileId: true, paymentProofFileId: true } }),
       this.prisma.main.invoiceIn.findMany({ select: { fileId: true, transferFileId: true, taxInvoiceFileId: true } }),
       this.prisma.main.quotation.findMany({ select: { latestFileId: true } }),
       this.prisma.main.quotationVersion.findMany({ select: { fileId: true } }),
@@ -807,7 +807,7 @@ export class FileAccessService {
     deliveryNotes.forEach((r) => { add(r.scanFileId); add(r.reportFileId); });
     projects.forEach((r) => { add(r.prdFileId); add(r.bahpFileId); add(r.bastFileId); add(r.doFileId); add(r.boqFileId); });
     tasks.forEach((r) => { add(r.bahpFileId); add(r.bastFileId); add(r.doFileId); });
-    clientPos.forEach((r) => { add(r.fileId); add(r.soFileId); add(r.paymentProofFileId); });
+    clientPos.forEach((r) => { add(r.fileId); add(r.soFileId); add(r.doFileId); add(r.paymentProofFileId); });
     invoiceIns.forEach((r) => { add(r.fileId); add(r.transferFileId); add(r.taxInvoiceFileId); });
     quotations.forEach((r) => add(r.latestFileId));
     quotationVersions.forEach((r) => add(r.fileId));

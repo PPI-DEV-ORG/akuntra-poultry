@@ -94,6 +94,7 @@ export const PACKAGE_DEFINITIONS: Record<PackageKey, PackageDefinition> = {
       "shipments",
       "receiving",
       "delivery",
+      "lending",
     ],
   },
   finance: {

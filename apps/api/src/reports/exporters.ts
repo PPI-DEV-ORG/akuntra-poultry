@@ -29,9 +29,20 @@ function cell(v: string | number | null | undefined): string {
   return v === null || v === undefined ? "" : String(v);
 }
 
+/** ExcelJS menolak karakter * ? : \ / [ ] serta panjang > 31 karakter pada nama worksheet. */
+export function sanitizeWorksheetName(raw: string): string {
+  const cleaned = String(raw || "")
+    .replace(/[*?:\\/[\]]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 31)
+    .trim();
+  return cleaned || "Laporan";
+}
+
 export async function toXlsx(data: ReportData): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(data.title.slice(0, 31) || "Laporan");
+  const ws = wb.addWorksheet(sanitizeWorksheetName(data.title));
   const titleRow = ws.addRow([data.title]);
   titleRow.font = { bold: true, size: 14 };
   if (data.note) ws.addRow([data.note]);

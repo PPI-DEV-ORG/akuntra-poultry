@@ -7,6 +7,7 @@ import { DamagesService } from "./damages.service.js";
 import { StockPdfService } from "./stock-pdf.builder.js";
 import {
   AddNonSerialStockDto,
+  BulkDeleteSerialDto,
   CheckSerialDuplicatesDto,
   CreateSerialBatchDto,
   DamageCreateDto,
@@ -193,6 +194,15 @@ export class SerialsController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.service.updateSn(id, dto, user);
+  }
+
+  @Post("bulk-delete")
+  @Require("stock", "A")
+  bulkRemove(
+    @Body() dto: BulkDeleteSerialDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.bulkRemove(dto.ids, user);
   }
 
   @Delete(":id")

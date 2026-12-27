@@ -2,6 +2,7 @@ export type MasterKey =
   | "customer"
   | "supplier"
   | "barang"
+  | "paket-produk"
   | "kategori-barang"
   | "gudang"
   | "sumber-lead"

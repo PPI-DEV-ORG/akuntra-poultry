@@ -1,4 +1,5 @@
 import * as React from "react";
+import { CashAdvancePanel } from "@/modules/cash-advance/cash-advance-panel";
 import { View, Pressable } from "react-native";
 import {
   Printer,
@@ -504,6 +505,17 @@ export function PocExtras({ row, onRefresh }: { row: Row; onRefresh?: () => void
         subtitle="Catat aktivitas komunikasi & jadwal follow-up lanjutan hasil POC / Expo. Jadwal berikutnya otomatis tampil di Kalender."
         onUpdated={onRefresh}
       />
+
+      {/* ── Petty Cash Khusus POC ── */}
+      {isPackageEnabled("finance") ? (
+        <CashAdvancePanel
+          pocReportId={Number(row.id)}
+          purpose="POC"
+          defaultDescription={`Biaya operasional POC ${row.nomor || ""} ${row.judul || ""}`.trim()}
+          title="Petty Cash / Uang Jalan POC"
+          subtitle="Ajukan dana operasional POC sebelum berangkat & laporkan nota biayanya di sini"
+        />
+      ) : null}
 
       {/* ── Biaya Operasional & Reimbursement (Phase 2 - Section H) ── */}
       {isPackageEnabled("finance") ? (

@@ -1,6 +1,7 @@
 import { Transform, Type } from "class-transformer";
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsDateString,
   IsIn,
@@ -474,4 +475,13 @@ export class StockExportPdfQuery {
 
   @IsOptional() @IsString()
   signCity?: string;
+}
+
+export class BulkDeleteSerialDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @Type(() => Number)
+  @IsInt({ each: true })
+  ids!: number[];
 }

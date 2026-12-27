@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { ProductsService } from "./products.service.js";
-import { ListQuery, ProductDto } from "./dto.js";
+import { ConvertToNonSerialDto, ListQuery, ProductDto } from "./dto.js";
 import { Require } from "../common/decorators/require-permission.decorator.js";
 import { CurrentUser, type RequestUser } from "../common/decorators/current-user.decorator.js";
 
@@ -36,6 +36,16 @@ export class ProductsController {
   @Require("products", "U")
   update(@Param("id", ParseIntPipe) id: number, @Body() dto: ProductDto, @CurrentUser() user: RequestUser) {
     return this.service.update(id, dto, user);
+  }
+
+  @Post(":id/convert-to-non-serial")
+  @Require("products", "U")
+  convertToNonSerial(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: ConvertToNonSerialDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.service.convertToNonSerial(id, dto, user);
   }
 
   @Delete(":id")

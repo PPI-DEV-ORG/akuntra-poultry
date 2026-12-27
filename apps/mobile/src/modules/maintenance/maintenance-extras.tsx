@@ -1,4 +1,5 @@
 import * as React from "react";
+import { CashAdvancePanel } from "@/modules/cash-advance/cash-advance-panel";
 import { View, Pressable, ScrollView } from "react-native";
 import {
   Printer,
@@ -662,6 +663,17 @@ export function MaintenanceExtras({ row, onRefresh }: { row: Row; onRefresh?: ()
           </View>
         )}
       </Panel>
+
+      {/* ─── Petty Cash Khusus Maintenance ─── */}
+      {isPackageEnabled("finance") ? (
+        <CashAdvancePanel
+          maintenanceReportId={Number(row.id)}
+          purpose="MAINTENANCE"
+          defaultDescription={`Biaya maintenance ${row.nomor || ""} ${row.judul || ""}`.trim()}
+          title="Petty Cash / Uang Jalan Maintenance"
+          subtitle="Ajukan dana operasional maintenance & laporkan nota biayanya di sini"
+        />
+      ) : null}
 
       {/* ─── Biaya & Pengeluaran Lapangan (Expenses & COA) ─── */}
       {isPackageEnabled("finance") ? (

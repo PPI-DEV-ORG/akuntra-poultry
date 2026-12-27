@@ -27,8 +27,10 @@ function makeService(invOver: Record<string, unknown> = {}, opts: { failJournal?
       return { count: 1 };
     }),
     update: vi.fn(async ({ data }: any) => Object.assign(inv, data) && { ...inv, payments }),
+    delete: vi.fn(async () => ({ ...inv })),
   };
   const payment = {
+    count: vi.fn(async () => payments.length),
     create: vi.fn(async ({ data }: any) => {
       const p = { id: payments.length + 1, ...data };
       payments.push(p);
@@ -78,6 +80,7 @@ function makeService(invOver: Record<string, unknown> = {}, opts: { failJournal?
       return { id: 99 };
     }),
     repost: vi.fn(async () => ({})),
+    reverseAllForSource: vi.fn(async () => {}),
   };
   const mapping = { getAll: vi.fn(async () => ({ CASH_DEFAULT: "1000.02" })) };
   const noop = { log: vi.fn(async () => {}), notify: vi.fn(async () => {}), dataChange: vi.fn() };
@@ -88,7 +91,7 @@ function makeService(invOver: Record<string, unknown> = {}, opts: { failJournal?
   svc.postInvoiceJournalIfEligible = vi.fn(async () => {});
   svc.lockAndAutoSwapOnPaid = vi.fn(async () => {});
   svc.warningFor = vi.fn(async () => ({}));
-  return { svc, inv, payments, posting };
+  return { svc, inv, payments, posting, reservations, invoiceOut };
 }
 
 describe("InvoiceOutService.addPayment — anti bayar dobel", () => {
@@ -149,5 +152,23 @@ describe("InvoiceOutService.setStatus — status lunas tidak bisa dipaksa", () =
   it("mengembalikan invoice berbayar ke SENT ditolak (dulu me-reset paidAmount -> bisa dibayar lagi)", async () => {
     const { svc } = makeService({ paidAmount: 1_000_000, status: "PAID" });
     await expect(svc.setStatus(1, "SENT", user)).rejects.toThrow(/Void pembayarannya/);
+  });
+});
+
+describe("InvoiceOutService.remove — lepas reservasi SN sebelum hapus invoice", () => {
+  it("memanggil releaseForDocument di dalam transaksi SEBELUM invoiceOut.delete agar SN tidak nyangkut RESERVED", async () => {
+    const order: string[] = [];
+    const { svc, reservations, invoiceOut } = makeService();
+    reservations.releaseForDocument.mockImplementation(async () => {
+      order.push("release");
+    });
+    invoiceOut.delete.mockImplementation(async () => {
+      order.push("delete");
+      return { id: 1 };
+    });
+
+    await svc.remove(1, user);
+    expect(order).toEqual(["release", "delete"]);
+    expect(reservations.releaseForDocument).toHaveBeenCalledWith({ invoiceId: 1 }, expect.anything());
   });
 });

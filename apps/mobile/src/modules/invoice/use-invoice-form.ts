@@ -2083,38 +2083,58 @@ export function useInvoiceForm({
       });
 
       if (created) {
+        let directPayFailedMsg: string | null = null;
         if (
           isPaidNow &&
           created.id &&
-          !String(created.id).startsWith("offline-") &&
-          currentTotal > 0
+          !String(created.id).startsWith("offline-")
         ) {
-          // PPh dipotong saat bayar: customer transfer total − PPh, PPh (bukti potong) ikut melunasi tagihan.
-          // PPh dipotong saat terbit: total invoice sudah net, cukup catat uang yang diterima.
-          const pphCut =
-            !isPurchase &&
-            !pphCutAtIssue &&
-            currentPph > 0 &&
-            currentPph < currentTotal
-              ? currentPph
-              : 0;
-          await api("POST", `/invoices/${created.id}/payments`, {
-            amount: currentTotal - pphCut,
-            pph23Amount: pphCut > 0 ? pphCut : undefined,
-            date: tanggal,
-            method: paymentMethod,
-            reference: `LUNAS-${nomor.trim()} [${paymentAccountCode}]`,
-            fileId: paymentFileId || undefined,
-          }).catch(() => {});
+          const serverTotal =
+            Number(created.total ?? created.nilai ?? currentTotal) ||
+            currentTotal;
+          if (serverTotal > 0) {
+            // PPh dipotong saat bayar: customer transfer total − PPh, PPh (bukti potong) ikut melunasi tagihan.
+            // PPh dipotong saat terbit: total invoice sudah net, cukup catat uang yang diterima.
+            const pphCut =
+              !isPurchase &&
+              !pphCutAtIssue &&
+              currentPph > 0 &&
+              currentPph < serverTotal
+                ? currentPph
+                : 0;
+            try {
+              await api("POST", `/invoices/${created.id}/payments`, {
+                amount: Math.max(0, serverTotal - pphCut),
+                pph23Amount: pphCut > 0 ? pphCut : undefined,
+                date: tanggal,
+                method: paymentMethod,
+                paidAccountCode: paymentAccountCode,
+                coaAccount: paymentAccountCode,
+                reference: `LUNAS-${nomor.trim()} [${paymentAccountCode}]`,
+                fileId: paymentFileId || undefined,
+              });
+            } catch (payErr: any) {
+              directPayFailedMsg =
+                payErr?.message ||
+                "Gagal mencatat pelunasan & jurnal pembayaran COA.";
+            }
+          }
         }
         const accLabel =
           kasBankOptions.find((o) => o.code === paymentAccountCode)?.rawName ||
           paymentMethod;
-        toast(
-          `Invoice ${nomor} (${invoiceType}) berhasil dibuat${
-            isPaidNow ? ` & langsung Lunas (${accLabel})` : ""
-          }!`,
-        );
+        if (directPayFailedMsg) {
+          toast(
+            `Invoice ${nomor} berhasil dibuat (status Terkirim), namun pelunasan & jurnal COA gagal dicatat: ${directPayFailedMsg}`,
+            "danger",
+          );
+        } else {
+          toast(
+            `Invoice ${nomor} (${invoiceType}) berhasil dibuat${
+              isPaidNow ? ` & langsung Lunas (${accLabel})` : ""
+            }!`,
+          );
+        }
         if (isPurchase && selectedSupplierPoId) {
           pushHistory(
             "supplier-pos",
