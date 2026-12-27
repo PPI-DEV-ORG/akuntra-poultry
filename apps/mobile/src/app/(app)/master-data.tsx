@@ -9,6 +9,7 @@ import type { MasterKey, DeleteTarget } from "@/modules/master-data/types";
 import { MasterCategoriesGrid } from "@/modules/master-data/components/master-categories-grid";
 import { MasterImportDialog } from "@/modules/master-data/components/master-import-dialog";
 import { MasterBarangView } from "@/modules/master-data/components/master-barang-view";
+import { MasterPaketProdukView } from "@/modules/master-data/components/master-paket-produk-view";
 import { MasterKategoriBarangView } from "@/modules/master-data/components/master-kategori-barang-view";
 import { MasterGudangView } from "@/modules/master-data/components/master-gudang-view";
 import { MasterSumberLeadView } from "@/modules/master-data/components/master-sumber-lead-view";
@@ -123,6 +124,13 @@ export default function MasterDataScreen() {
           patchRow={(module, id, payload) => patchRow(module, String(id), payload)}
           toast={toast}
           renderActions={deleteActions("products", "barang", canAddBarang)}
+        />
+      )}
+
+      {selectedCategory === "paket-produk" && (
+        <MasterPaketProdukView
+          onBack={() => setSelectedCategory(null)}
+          toast={toast}
         />
       )}
 

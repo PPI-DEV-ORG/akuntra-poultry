@@ -22,6 +22,9 @@ export function CashAdvancePanel({
   surveyId,
   deliveryNoteId,
   projectId,
+  pocReportId,
+  visitReportId,
+  maintenanceReportId,
   purpose,
   defaultDescription,
   title,
@@ -31,6 +34,9 @@ export function CashAdvancePanel({
   surveyId?: number;
   deliveryNoteId?: number;
   projectId?: number;
+  pocReportId?: number;
+  visitReportId?: number;
+  maintenanceReportId?: number;
   purpose: CashAdvancePurpose;
   defaultDescription?: string;
   title: string;
@@ -52,6 +58,12 @@ export function CashAdvancePanel({
       ? `deliveryNoteId=${deliveryNoteId}`
       : projectId
       ? `projectId=${projectId}`
+      : pocReportId
+      ? `pocReportId=${pocReportId}`
+      : visitReportId
+      ? `visitReportId=${visitReportId}`
+      : maintenanceReportId
+      ? `maintenanceReportId=${maintenanceReportId}`
       : "";
     if (!qs) return;
     let alive = true;
@@ -65,7 +77,7 @@ export function CashAdvancePanel({
     return () => {
       alive = false;
     };
-  }, [surveyId, deliveryNoteId, projectId, version, refreshKey]);
+  }, [surveyId, deliveryNoteId, projectId, pocReportId, visitReportId, maintenanceReportId, version, refreshKey]);
 
   const active = rows.filter((r) => !["DITOLAK", "DIBATALKAN"].includes(r.status));
   // Ringkasan kas yang masih dipegang tim untuk dokumen / project ini
@@ -126,7 +138,28 @@ export function CashAdvancePanel({
       <CreateCashAdvanceDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        defaults={{ purpose, surveyId, deliveryNoteId, projectId, description: defaultDescription, title: purpose === "SURVEY" ? "Minta Petty Cash Survey" : purpose === "PROJECT" ? "Ajukan Kas Proyek" : "Alokasikan Petty Cash Pengiriman" }}
+        defaults={{
+          purpose,
+          surveyId,
+          deliveryNoteId,
+          projectId,
+          pocReportId,
+          visitReportId,
+          maintenanceReportId,
+          description: defaultDescription,
+          title:
+            purpose === "SURVEY"
+              ? "Minta Petty Cash Survey"
+              : purpose === "PROJECT"
+              ? "Ajukan Kas Proyek"
+              : purpose === "POC"
+              ? "Ajukan Petty Cash POC"
+              : purpose === "KUNJUNGAN"
+              ? "Ajukan Petty Cash Kunjungan"
+              : purpose === "MAINTENANCE"
+              ? "Ajukan Petty Cash Maintenance"
+              : "Alokasikan Petty Cash Pengiriman",
+        }}
         onCreated={() => load()}
       />
       <CashAdvanceDetailDialog id={detailId} onOpenChange={(v) => !v && setDetailId(null)} onChanged={() => load()} />

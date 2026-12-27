@@ -143,6 +143,17 @@ export function MasterCategoriesGrid({
       onPress: () => onSelectCategory("barang"),
     },
     {
+      id: "paket-produk" as MasterKey,
+      pkg: "supply_chain",
+      title: "Master Paket Produk (Bundle)",
+      desc: "Kumpulan barang/jasa dalam 1 paket untuk dipilih otomatis di Penawaran, SO, & Invoice",
+      count: "Paket / Bundle",
+      icon: FolderKanban,
+      tag: "Dikelola Sales & Gudang",
+      canView: can("products", "M") || can("products", "C") || can("products", "U"),
+      onPress: () => onSelectCategory("paket-produk"),
+    },
+    {
       id: "kategori-barang" as MasterKey,
       pkg: "supply_chain",
       title: "Master Kategori Produk",

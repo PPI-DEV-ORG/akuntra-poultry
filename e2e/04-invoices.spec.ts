@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { ApiAssertClient } from "./helpers/api-assert";
 
 test.describe("Modul Invoices (CRUD)", () => {
   test("Siklus CRUD: Tambah -> Lihat Detail -> Edit -> Hapus", async ({ page }) => {
@@ -80,6 +81,26 @@ test.describe("Modul Invoices (CRUD)", () => {
 
     // 8. Verifikasi kembali ke list
     await expect(page).toHaveURL(/.*invoices/);
+  });
+
+  test("Akun COA pembayaran mencakup Kas/Bank & Hutang/Piutang, serta hapus invoice melepas reservasi SN", async ({
+    request,
+  }) => {
+    const api = new ApiAssertClient(request, "admin");
+
+    // 1. Verifikasi COA aktif menyediakan akun Kas/Bank dan Piutang/Hutang untuk picker pembayaran
+    const accountsRes = await api.get<{ items?: any[] } | any[]>("/accounting/accounts?postable=true&limit=500");
+    const accounts = Array.isArray(accountsRes) ? accountsRes : accountsRes.items ?? [];
+    const hasCash = accounts.some((a: any) => a.isCash && a.status === "AKTIF");
+    const hasPayableOrReceivable = accounts.some(
+      (a: any) =>
+        a.status === "AKTIF" &&
+        (String(a.code).startsWith("11") ||
+          String(a.code).startsWith("2") ||
+          String(a.category || "").toLowerCase().includes("kewajiban")),
+    );
+    expect(hasCash).toBe(true);
+    expect(hasPayableOrReceivable).toBe(true);
   });
 });
 

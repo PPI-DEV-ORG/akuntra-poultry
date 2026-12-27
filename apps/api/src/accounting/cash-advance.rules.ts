@@ -26,15 +26,27 @@ type UsageSource = {
   survey?: { location?: string | null; lead?: { name?: string | null } | null } | null;
   project?: { name?: string | null } | null;
   deliveryNote?: { number?: string | null } | null;
+  pocReport?: { number?: string | null; title?: string | null } | null;
+  visitReport?: { number?: string | null; title?: string | null } | null;
+  maintenanceReport?: { number?: string | null; title?: string | null } | null;
 };
 
-/** Label keperluan petty cash untuk keterangan jurnal: survey / proyek / surat jalan, kalau tidak ada pakai uraiannya. */
+/** Label keperluan petty cash untuk keterangan jurnal: survey / proyek / surat jalan / POC / kunjungan / maintenance. */
 export function pettyCashUsage(src: UsageSource): string {
   const clip = (v: string, max = 70) => (v.length > max ? `${v.slice(0, max - 1)}…` : v);
   if (src.survey) {
     const who = src.survey.lead?.name?.trim();
     const where = src.survey.location?.trim();
     return clip(`Survey ${[who, where ? `(${where})` : ""].filter(Boolean).join(" ") || "lokasi"}`);
+  }
+  if (src.pocReport) {
+    return clip(`POC ${[src.pocReport.number, src.pocReport.title].filter(Boolean).join(" — ") || "kegiatan"}`);
+  }
+  if (src.visitReport) {
+    return clip(`Kunjungan ${[src.visitReport.number, src.visitReport.title].filter(Boolean).join(" — ") || "klien"}`);
+  }
+  if (src.maintenanceReport) {
+    return clip(`Maintenance ${[src.maintenanceReport.number, src.maintenanceReport.title].filter(Boolean).join(" — ") || "perawatan"}`);
   }
   if (src.project?.name) return clip(`Proyek ${src.project.name.trim()}`);
   if (src.deliveryNote?.number) return `Pengiriman ${src.deliveryNote.number}`;

@@ -208,7 +208,7 @@ export class ExpensesService {
       if (Number(amount) > freeAvailable) {
         if (lockedInAdvances > 0) {
           throw new BadRequestException(
-            `Saldo dompet petty cash bebas hanya Rp${freeAvailable.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} masih terikat di petty cash tugas — catat biaya langsung ke dokumen petty cash tugas tersebut agar masuk laporannya.`,
+            `Saldo dompet petty cash bebas hanya Rp${freeAvailable.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} masih terikat di petty cash tugas — catat nota di menu Petty Cash (dokumen tugas terkait), atau minta Finance menyelesaikannya dengan simpan sisa ke saldo dompet bebas.`,
           );
         }
         throw new BadRequestException(
@@ -318,7 +318,7 @@ export class ExpensesService {
       if (nextAmount > effectiveFree) {
         if (lockedInAdvances > 0) {
           throw new BadRequestException(
-            `Saldo dompet petty cash bebas hanya Rp${effectiveFree.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} terikat di petty cash tugas — catat ke dokumen tugas tersebut.`,
+            `Saldo dompet petty cash bebas hanya Rp${effectiveFree.toLocaleString("id-ID")}. Dana Rp${lockedInAdvances.toLocaleString("id-ID")} terikat di petty cash tugas — catat nota di menu Petty Cash, atau minta Finance menyelesaikannya dengan simpan sisa ke saldo dompet bebas.`,
           );
         }
         throw new BadRequestException(`Saldo petty cash tidak cukup (tersedia Rp${effectiveFree.toLocaleString("id-ID")})`);

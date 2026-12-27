@@ -129,9 +129,12 @@ describe("keperluan petty cash di keterangan jurnal", () => {
   it("survey: nama prospek + lokasi", () => {
     expect(pettyCashUsage({ survey: { location: "Subang", lead: { name: "CCTV Pak Ujang" } } })).toBe("Survey CCTV Pak Ujang (Subang)");
   });
-  it("proyek / surat jalan / uraian", () => {
+  it("proyek / surat jalan / POC / kunjungan / maintenance / uraian", () => {
     expect(pettyCashUsage({ project: { name: "Gedung A" } })).toBe("Proyek Gedung A");
     expect(pettyCashUsage({ deliveryNote: { number: "SJ/001" } })).toBe("Pengiriman SJ/001");
+    expect(pettyCashUsage({ pocReport: { number: "POC-001", title: "Demo CCTV" } })).toBe("POC POC-001 — Demo CCTV");
+    expect(pettyCashUsage({ visitReport: { number: "VST-001", title: "Kunjungan PT ABC" } })).toBe("Kunjungan VST-001 — Kunjungan PT ABC");
+    expect(pettyCashUsage({ maintenanceReport: { number: "MNT-001", title: "Perawatan NVR" } })).toBe("Maintenance MNT-001 — Perawatan NVR");
     expect(pettyCashUsage({ description: "Operasional kantor" })).toBe("Operasional kantor");
     expect(pettyCashUsage({})).toBe("");
   });

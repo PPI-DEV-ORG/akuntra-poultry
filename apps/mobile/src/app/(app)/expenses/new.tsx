@@ -1,7 +1,7 @@
 import * as React from "react";
 import { View } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { AlertTriangle, Check } from "lucide-react-native";
+import { AlertTriangle, Check, Wallet } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,6 +18,7 @@ import {
 } from "@/components/akuntra/dialogs";
 import { FileUploader, type FileUploaderHandle } from "@/components/akuntra/file-uploader";
 import { useApp } from "@/store/app-store";
+import { api } from "@/services/api";
 import { BOS_THRESHOLD, colors } from "@/tokens";
 import { formatThousands, rupiah } from "@/lib/format";
 
@@ -121,9 +122,37 @@ export default function NewExpenseScreen() {
   const selectedVisit = customVisit ?? defaultVisit;
   const selectedMaintenance = customMaintenance ?? defaultMaintenance;
 
-  const [sumberDana, setSumberDana] = React.useState<"Dana Perusahaan" | "Talangan Pribadi (Reimbursement)">("Dana Perusahaan");
+  const [sumberDana, setSumberDana] = React.useState<
+    "Dana Perusahaan" | "Saldo Petty Cash" | "Talangan Pribadi (Reimbursement)"
+  >("Dana Perusahaan");
+  const [walletInfo, setWalletInfo] = React.useState<{
+    freeAvailable: number;
+    lockedInAdvances: number;
+  } | null>(null);
   const [alasan, setAlasan] = React.useState("");
   const [photoCount, setPhotoCount] = React.useState(0);
+
+  React.useEffect(() => {
+    let alive = true;
+    api<{ mine: { freeAvailable?: number; lockedInAdvances?: number; available?: number } | null }>(
+      "GET",
+      "/cash-advances/wallet",
+    )
+      .then((res) => {
+        if (!alive) return;
+        const m = res?.mine;
+        setWalletInfo({
+          freeAvailable: Number(m?.freeAvailable ?? m?.available ?? 0),
+          lockedInAdvances: Number(m?.lockedInAdvances ?? 0),
+        });
+      })
+      .catch(() => {
+        if (alive) setWalletInfo(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const surveyOptions = React.useMemo(() => {
     return [
@@ -225,7 +254,26 @@ export default function NewExpenseScreen() {
           : undefined;
 
     const isTalangan = sumberDana === "Talangan Pribadi (Reimbursement)";
-    const fundingSource = isTalangan ? "TALANGAN_PRIBADI" : "PERUSAHAAN";
+    const isPettyCash = sumberDana === "Saldo Petty Cash";
+    if (isPettyCash && walletInfo && numNominal > walletInfo.freeAvailable) {
+      if (walletInfo.lockedInAdvances > 0) {
+        toast(
+          `Saldo dompet petty cash bebas hanya ${rupiah(walletInfo.freeAvailable)}. Dana ${rupiah(walletInfo.lockedInAdvances)} terikat di petty cash tugas — catat di menu Petty Cash (dokumen tugas terkait), atau minta Finance menyelesaikannya dengan simpan sisa ke saldo bebas.`,
+          "danger",
+        );
+      } else {
+        toast(
+          `Saldo petty cash bebas tidak cukup (tersedia ${rupiah(walletInfo.freeAvailable)}). Minta Finance mengisi saldo terlebih dahulu.`,
+          "danger",
+        );
+      }
+      return;
+    }
+    const fundingSource = isTalangan
+      ? "TALANGAN_PRIBADI"
+      : isPettyCash
+        ? "PETTY_CASH"
+        : "PERUSAHAAN";
     const reimbursementStatus = isTalangan ? "SUBMITTED" : null;
 
     const row = {
@@ -306,10 +354,46 @@ export default function NewExpenseScreen() {
             <SearchableSelect
               value={sumberDana}
               onChange={(val) => setSumberDana(val as any)}
-              options={["Dana Perusahaan", "Talangan Pribadi (Reimbursement)"]}
+              options={[
+                "Dana Perusahaan",
+                "Saldo Petty Cash",
+                "Talangan Pribadi (Reimbursement)",
+              ]}
               placeholder="Pilih sumber dana"
             />
           </FormField>
+
+          {sumberDana === "Saldo Petty Cash" ? (
+            <View
+              className={`rounded-xl border p-3 gap-1 ${
+                walletInfo && numNominal > walletInfo.freeAvailable
+                  ? "border-danger/40 bg-danger/10"
+                  : "border-primary/30 bg-primary/5"
+              }`}
+            >
+              <View className="flex-row items-center gap-2">
+                <Wallet
+                  size={15}
+                  color={
+                    walletInfo && numNominal > walletInfo.freeAvailable
+                      ? colors.danger
+                      : colors.primary
+                  }
+                />
+                <Text className="text-xs font-semibold text-foreground">
+                  Saldo Dompet Petty Cash Bebas:{" "}
+                  <Text className="font-bold text-primary">
+                    {walletInfo ? rupiah(walletInfo.freeAvailable) : "Memuat..."}
+                  </Text>
+                </Text>
+              </View>
+              {walletInfo && walletInfo.lockedInAdvances > 0 ? (
+                <Text className="text-[11px] text-muted-foreground">
+                  Dana {rupiah(walletInfo.lockedInAdvances)} terikat di petty cash tugas berjalan — untuk memakai dana tersebut, catat nota langsung di menu Petty Cash (dokumen tugasnya).
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
 
           <FormField label="Terkait Proyek (Opsional)">
             <ProjectSelect

@@ -1,13 +1,14 @@
 import * as React from "react";
 import { View, Pressable, ScrollView } from "react-native";
 import { useRouter } from "expo-router";
-import { Plus, RefreshCw, ChevronDown, ChevronUp, FileDown, Pencil, Trash2, Unlock } from "lucide-react-native";
+import { Plus, RefreshCw, ChevronDown, ChevronUp, FileDown, Pencil, Trash2, Unlock, Check } from "lucide-react-native";
 import { DocumentGeneratorModal } from "@/modules/shared/document-generator-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/akuntra/dialogs";
+import { ConvertNonSerialDialog } from "./convert-non-serial-dialog";
 import { StatusBadge } from "@/components/akuntra/status-badge";
 import { useApp } from "@/store/app-store";
 import { api } from "@/services/api";
@@ -53,6 +54,10 @@ export function StockDetailDialog({
   const [editSnValue, setEditSnValue] = React.useState("");
   const [savingSn, setSavingSn] = React.useState(false);
   const [deleteSnConfirmOpen, setDeleteSnConfirmOpen] = React.useState(false);
+  const [convertNonSerialOpen, setConvertNonSerialOpen] = React.useState(false);
+  const [selectedProductSnIds, setSelectedProductSnIds] = React.useState<string[]>([]);
+  const [bulkDeleteSnConfirmOpen, setBulkDeleteSnConfirmOpen] = React.useState(false);
+  const [bulkDeletingSn, setBulkDeletingSn] = React.useState(false);
   const [cancelResConfirmOpen, setCancelResConfirmOpen] = React.useState(false);
   const [cancelingRes, setCancelingRes] = React.useState(false);
   const [serialDetailRemote, setSerialDetailRemote] = React.useState<{ id: string; raw: any } | null>(null);
@@ -68,6 +73,10 @@ export function StockDetailDialog({
     setEditSnValue(selectedDetail?.type === "serial" ? String(selectedDetail.data?.sn ?? "") : "");
     setSavingSn(false);
     setDeleteSnConfirmOpen(false);
+    setConvertNonSerialOpen(false);
+    setSelectedProductSnIds([]);
+    setBulkDeleteSnConfirmOpen(false);
+    setBulkDeletingSn(false);
     setCancelResConfirmOpen(false);
     setCancelingRes(false);
     setSerialDetailRemote(null);
@@ -101,7 +110,57 @@ export function StockDetailDialog({
     };
   }, [selectedDetail]);
 
+  const selectedProductForConvert = selectedDetail?.type === "product" ? selectedDetail.data : null;
+  const selectedProductStockQty = React.useMemo(() => {
+    if (!selectedProductForConvert) return 0;
+    const whSum = stockSummary
+      .filter((s) => String(s.productId) === String(selectedProductForConvert.id))
+      .reduce((sum, wh) => sum + Number(wh.saldo ?? 0), 0);
+    if (whSum > 0) return whSum;
+    const pSerials = (
+      productSerials?.productId === String(selectedProductForConvert.id) ? productSerials.rows : serials
+    ).filter((s) => String(s.productId) === String(selectedProductForConvert.id));
+    return pSerials.filter((s) => s.rawStatus === "DI_GUDANG" || s.status === "Di gudang").length;
+  }, [selectedProductForConvert, stockSummary, productSerials, serials]);
+
+  async function handleBulkDeleteProductSns() {
+    if (selectedProductSnIds.length === 0) return;
+    setBulkDeletingSn(true);
+    try {
+      const ids = selectedProductSnIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0);
+      const res = await api<{
+        deletedCount: number;
+        failed?: { id: number; sn: string; reason: string }[];
+      }>("POST", "/serials/bulk-delete", { ids });
+      const deletedCount = Number(res?.deletedCount ?? 0);
+      const failedCount = Array.isArray(res?.failed) ? res.failed.length : 0;
+      if (deletedCount > 0 && failedCount === 0) {
+        toast(`${deletedCount} Serial Number berhasil dihapus.`, "success");
+      } else if (deletedCount > 0 && failedCount > 0) {
+        toast(`${deletedCount} SN dihapus, ${failedCount} SN dilewati (memiliki riwayat transaksi).`, "warning");
+      } else {
+        toast(res?.failed?.[0]?.reason || "Tidak ada SN yang dapat dihapus.", "warning");
+      }
+      setSelectedProductSnIds([]);
+      setBulkDeleteSnConfirmOpen(false);
+      if (selectedDetail?.type === "product" && selectedDetail.data?.id) {
+        const pid = String(selectedDetail.data.id);
+        const refreshed = await api<any>("GET", `/serials?productId=${pid}&limit=5000`).catch(() => null);
+        if (refreshed) {
+          const items = Array.isArray(refreshed) ? refreshed : Array.isArray(refreshed?.items) ? refreshed.items : [];
+          setProductSerials({ productId: pid, rows: adaptRows("serials", items) });
+        }
+      }
+      await onRefresh?.();
+    } catch (err: any) {
+      toast(err?.message || "Gagal menghapus Serial Number secara massal", "danger");
+    } finally {
+      setBulkDeletingSn(false);
+    }
+  }
+
   return (
+    <>
     <Dialog open={!!selectedDetail} onOpenChange={(v) => !v && onClose()}>
       <DialogContent
         scrollable
@@ -299,14 +358,26 @@ export function StockDetailDialog({
                         {freeSerials.length} unit bebas • {reservedSerials.length} unit di-reserve untuk proyek
                       </Text>
                     </View>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onPress={() => onOpenBatchSn(String(p.id))}
-                    >
-                      <Plus size={14} color={colors.text} />
-                      <Text className="text-xs">Tambah Unit SN</Text>
-                    </Button>
+                    <View className="flex-row flex-wrap items-center gap-1.5">
+                      {canDeleteSn ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onPress={() => setConvertNonSerialOpen(true)}
+                        >
+                          <RefreshCw size={13} color={colors.primary} />
+                          <Text className="text-xs text-primary">Ubah ke Non-SN</Text>
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onPress={() => onOpenBatchSn(String(p.id))}
+                      >
+                        <Plus size={14} color={colors.text} />
+                        <Text className="text-xs">Tambah Unit SN</Text>
+                      </Button>
+                    </View>
                   </View>
                   {inWarehouseSerials.length > 0 ? (() => {
                     const q = snDetailQuery.trim().toLowerCase();
@@ -319,9 +390,31 @@ export function StockDetailDialog({
                       : inWarehouseSerials;
                     const visibleRows = matched.slice(0, snVisibleLimit);
                     const remaining = matched.length - visibleRows.length;
+                    const selectableVisibleIds = visibleRows
+                      .filter((s: any) => !(s.rawStatus === "RESERVED" || (s.project && s.project !== "-")))
+                      .map((s: any) => String(s.id));
+                    const allVisibleSelected =
+                      selectableVisibleIds.length > 0 &&
+                      selectableVisibleIds.every((id) => selectedProductSnIds.includes(id));
+
+                    const toggleSnSelection = (id: string) => {
+                      setSelectedProductSnIds((prev) =>
+                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                      );
+                    };
+
+                    const toggleSelectAllVisible = () => {
+                      if (allVisibleSelected) {
+                        const removeSet = new Set(selectableVisibleIds);
+                        setSelectedProductSnIds((prev) => prev.filter((id) => !removeSet.has(id)));
+                      } else {
+                        setSelectedProductSnIds((prev) => Array.from(new Set([...prev, ...selectableVisibleIds])));
+                      }
+                    };
+
                     return (
                       <View className="gap-2">
-                        {inWarehouseSerials.length > 20 ? (
+                        {inWarehouseSerials.length > 10 ? (
                           <Input
                             value={snDetailQuery}
                             onChangeText={(v) => {
@@ -332,7 +425,62 @@ export function StockDetailDialog({
                             className="h-8 text-xs"
                           />
                         ) : null}
-                        <View className="bg-card border-border rounded-lg border overflow-hidden">
+
+                        {canDeleteSn && selectableVisibleIds.length > 0 ? (
+                          <View className="bg-muted/40 border-border/70 flex-row flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-2">
+                            <Pressable
+                              onPress={toggleSelectAllVisible}
+                              className="flex-row items-center gap-2"
+                            >
+                              <View
+                                className={`size-4 items-center justify-center rounded border ${
+                                  allVisibleSelected ? "bg-primary border-primary" : "bg-card border-border"
+                                }`}
+                              >
+                                {allVisibleSelected ? <Check size={11} color="#ffffff" /> : null}
+                              </View>
+                              <Text className="text-[11px] font-semibold text-foreground">
+                                {allVisibleSelected
+                                  ? `Batal Pilih (${selectableVisibleIds.length})`
+                                  : `Pilih Semua Tampil (${selectableVisibleIds.length})`}
+                              </Text>
+                            </Pressable>
+
+                            {selectedProductSnIds.length > 0 ? (
+                              <View className="flex-row items-center gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  className="h-7 px-2.5 bg-danger"
+                                  onPress={() => setBulkDeleteSnConfirmOpen(true)}
+                                >
+                                  <Trash2 size={12} color="#ffffff" />
+                                  <Text className="text-[11px] font-semibold text-white">
+                                    Hapus ({selectedProductSnIds.length})
+                                  </Text>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2"
+                                  onPress={() => setSelectedProductSnIds([])}
+                                >
+                                  <Text className="text-[11px] text-muted-foreground">Batal</Text>
+                                </Button>
+                              </View>
+                            ) : (
+                              <Text className="text-[10px] text-muted-foreground">
+                                Centang SN untuk hapus bulk
+                              </Text>
+                            )}
+                          </View>
+                        ) : null}
+
+                        <ScrollView
+                          nestedScrollEnabled
+                          style={{ maxHeight: 280 }}
+                          className="bg-card border-border rounded-lg border"
+                        >
                           {visibleRows.length === 0 ? (
                             <Text className="p-3 text-center text-xs text-muted-foreground">
                               SN tidak ditemukan.
@@ -340,13 +488,31 @@ export function StockDetailDialog({
                           ) : (
                             visibleRows.map((s: any, idx: number) => {
                               const isRes = s.rawStatus === "RESERVED" || (s.project && s.project !== "-");
+                              const sid = String(s.id);
+                              const isChecked = selectedProductSnIds.includes(sid);
+                              const canCheck = canDeleteSn && !isRes;
                               return (
-                                <View
+                                <Pressable
                                   key={s.id}
+                                  disabled={!canCheck}
+                                  onPress={() => canCheck && toggleSnSelection(sid)}
                                   className={`flex-row items-center justify-between gap-2 p-2.5 ${
                                     idx > 0 ? "border-t border-border/60" : ""
-                                  }`}
+                                  } ${isChecked ? "bg-primary/5" : ""}`}
                                 >
+                                  {canDeleteSn ? (
+                                    <View
+                                      className={`size-4 items-center justify-center rounded border shrink-0 ${
+                                        !canCheck
+                                          ? "bg-muted border-border/50 opacity-40"
+                                          : isChecked
+                                            ? "bg-primary border-primary"
+                                            : "bg-card border-border"
+                                      }`}
+                                    >
+                                      {isChecked ? <Check size={11} color="#ffffff" /> : null}
+                                    </View>
+                                  ) : null}
                                   <View className="flex-1 min-w-0 pr-1">
                                     <Text className="font-mono text-xs font-semibold text-foreground">
                                       #{idx + 1} • {s.sn}
@@ -358,11 +524,11 @@ export function StockDetailDialog({
                                   <View className="shrink-0">
                                     <StatusBadge status={isRes ? "Reserved" : (s.status ?? "Tersedia")} />
                                   </View>
-                                </View>
+                                </Pressable>
                               );
                             })
                           )}
-                        </View>
+                        </ScrollView>
                         {remaining > 0 ? (
                           <View className="flex-row items-center justify-between gap-2">
                             <Text className="text-[11px] text-muted-foreground">
@@ -1028,6 +1194,29 @@ export function StockDetailDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ConvertNonSerialDialog
+      open={convertNonSerialOpen}
+      onOpenChange={setConvertNonSerialOpen}
+      product={selectedProductForConvert}
+      currentStockQty={selectedProductStockQty}
+      toast={toast}
+      onSuccess={async () => {
+        setConvertNonSerialOpen(false);
+        onClose();
+        await onRefresh?.();
+      }}
+    />
+    <ConfirmDialog
+      open={bulkDeleteSnConfirmOpen}
+      onOpenChange={(v) => !bulkDeletingSn && setBulkDeleteSnConfirmOpen(v)}
+      title={`Hapus ${selectedProductSnIds.length} Serial Number terpilih?`}
+      description="Hanya unit berstatus DI_GUDANG yang belum memiliki riwayat reservasi, pengiriman, transfer, atau kerusakan yang akan dihapus. Unit lainnya otomatis dilewati."
+      confirmLabel={bulkDeletingSn ? "Menghapus..." : `Ya, Hapus (${selectedProductSnIds.length})`}
+      destructive
+      onConfirm={() => void handleBulkDeleteProductSns()}
+    />
+    </>
   );
 }
 

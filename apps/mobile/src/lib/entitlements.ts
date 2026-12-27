@@ -127,6 +127,7 @@ const CLIENT_MODULE_TO_PACKAGE: Record<string, PackageKey> = {
   receiving: "supply_chain",
   "delivery-notes": "supply_chain",
   delivery: "supply_chain",
+  lending: "supply_chain",
 
   // Finance & Accounting
   "po-client": "finance",

@@ -1712,7 +1712,6 @@ export function ModuleDetail({ moduleKey, id }: { moduleKey: string; id: string 
                       fieldKey === "evidenceFileId" ||
                       fieldKey === "documentFileId" ||
                       fieldKey === "latestFileId" ||
-                      fieldKey === "doFileId" ||
                       fieldKey === "prdFileId" ||
                       fieldKey === "bahpFileId" ||
                       fieldKey === "bastFileId"

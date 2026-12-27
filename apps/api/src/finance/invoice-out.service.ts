@@ -1444,6 +1444,30 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
       if (!prodId || Number.isNaN(prodId)) continue;
       const needed = Number(it.qty || 1);
 
+      // Jika barang untuk SO/Invoice/Proyek ini sudah dikirim lewat Surat Jalan (DIKIRIM/DITERIMA),
+      // stok fisik gudang memang sudah berkurang karena pengiriman — kurangi kebutuhan dari porsi yang sudah dikirim.
+      let shippedForOrder = 0;
+      const dnOr: any[] = [{ invoiceId: invoice.id }];
+      if (invoice.clientPoId) dnOr.push({ clientPoId: invoice.clientPoId });
+      if (invoice.projectId) dnOr.push({ locations: { some: { projectId: invoice.projectId } } });
+      if (this.prisma.main.deliveryNoteItem?.aggregate) {
+        const shippedAgg = await this.prisma.main.deliveryNoteItem
+          .aggregate({
+            where: {
+              productId: prodId,
+              deliveryNote: {
+                status: { in: ["DIKIRIM", "DITERIMA"] },
+                OR: dnOr,
+              },
+            },
+            _sum: { qty: true },
+          })
+          .catch(() => ({ _sum: { qty: 0 } }));
+        shippedForOrder = shippedAgg._sum.qty ?? 0;
+      }
+      const remainingNeeded = Math.max(0, needed - shippedForOrder);
+      if (remainingNeeded <= 0) continue;
+
       const balanceAgg = await this.prisma.main.stockBalance.aggregate({
         where: { productId: prodId },
         _sum: { qty: true },
@@ -1486,7 +1510,7 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
       const reservedStock = reservedAgg._sum.qty ?? 0;
       const available = physicalStock - reservedStock;
 
-      if (available < needed) {
+      if (available < remainingNeeded) {
         const prod = await this.prisma.main.product.findUnique({
           where: { id: prodId },
           select: { name: true, unit: true },
@@ -1494,7 +1518,7 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
         const prodName = prod?.name || it.item || it.name || "Barang";
         const unit = prod?.unit || "unit";
         throw new BadRequestException(
-          `Stok gudang tidak mencukupi untuk "${prodName}" (Sisa stok tersedia: ${Math.max(0, available)} ${unit}, Dibutuhkan: ${needed} ${unit}). Stok fisik telah dialokasikan ke dokumen/invoice lain yang lunas lebih dulu. Harap buat PR/pengadaan stok terlebih dahulu sebelum menyelesaikan pembayaran invoice ini.`
+          `Stok gudang tidak mencukupi untuk "${prodName}" (Sisa stok tersedia: ${Math.max(0, available)} ${unit}, Dibutuhkan: ${remainingNeeded} ${unit}). Stok fisik telah dialokasikan ke dokumen/invoice lain yang lunas lebih dulu. Harap buat PR/pengadaan stok terlebih dahulu sebelum menyelesaikan pembayaran invoice ini.`
         );
       }
     }
@@ -2073,9 +2097,10 @@ export class InvoiceOutService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.main.$transaction(async (tx) => {
       // Wajib berhasil: jangan sampai invoice hilang tapi jurnal piutangnya tertinggal
       await this.postingService.reverseAllForSource("InvoiceOut", id, "Invoice dihapus", user.id, tx);
+      // Lepas reservasi SEBELUM delete agar FK ON DELETE SET NULL tidak mengosongkan invoiceId dulu
+      await this.reservations.releaseForDocument({ invoiceId: id }, tx);
       await tx.invoiceOut.delete({ where: { id } });
     });
-    await this.reservations.releaseForDocument({ invoiceId: id }).catch(() => {});
     await this.audit.log({
       actor: user,
       action: "HAPUS_INVOICE_KELUAR",

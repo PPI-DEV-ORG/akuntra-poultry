@@ -746,6 +746,131 @@ export class SerialsService {
   }
 
   /**
+   * Hapus banyak Serial Number salah input sekaligus (khusus SUPER_ADMIN / ADMIN / BOS).
+   * Hanya menghapus unit berstatus DI_GUDANG tanpa riwayat reservasi/pengiriman/transfer/kerusakan;
+   * unit lain dilewati dan dilaporkan dalam daftar `failed`.
+   */
+  async bulkRemove(rawIds: number[], user: RequestUser) {
+    if (!DELETE_SERIAL_ROLES.has(String(user?.role ?? "").toUpperCase())) {
+      throw new ForbiddenException(
+        "Hanya Super Admin, Admin, atau Direktur/Bos yang dapat menghapus Serial Number.",
+      );
+    }
+
+    const ids = Array.from(
+      new Set((rawIds ?? []).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)),
+    );
+    if (ids.length === 0) {
+      throw new BadRequestException("Pilih minimal satu Serial Number untuk dihapus.");
+    }
+
+    const units = await this.prisma.main.serialUnit.findMany({
+      where: { id: { in: ids } },
+    });
+    const unitById = new Map(units.map((u) => [u.id, u]));
+
+    const failed: { id: number; sn: string; reason: string }[] = [];
+    const candidates: typeof units = [];
+
+    for (const id of ids) {
+      const u = unitById.get(id);
+      if (!u) {
+        failed.push({ id, sn: "", reason: "Unit serial tidak ditemukan." });
+        continue;
+      }
+      if (u.status !== "DI_GUDANG") {
+        failed.push({
+          id: u.id,
+          sn: u.sn,
+          reason: `Status saat ini ${u.status} (hanya DI_GUDANG yang dapat dihapus).`,
+        });
+        continue;
+      }
+      candidates.push(u);
+    }
+
+    const candidateIds = candidates.map((u) => u.id);
+    const blockedIds = new Set<number>();
+
+    if (candidateIds.length > 0) {
+      const [resRows, dmgRows, repRows, movRows] = await Promise.all([
+        this.prisma.main.stockReservation.findMany({
+          where: { serialUnitId: { in: candidateIds } },
+          select: { serialUnitId: true },
+        }),
+        this.prisma.main.damageReport.findMany({
+          where: { serialUnitId: { in: candidateIds } },
+          select: { serialUnitId: true },
+        }),
+        this.prisma.main.serialUnit.findMany({
+          where: { replacedFromId: { in: candidateIds } },
+          select: { replacedFromId: true },
+        }),
+        this.prisma.main.stockMovement.findMany({
+          where: { serialUnitId: { in: candidateIds }, type: { in: ["OUT", "TRANSFER"] } },
+          select: { serialUnitId: true },
+        }),
+      ]);
+
+      for (const r of resRows) if (r.serialUnitId) blockedIds.add(r.serialUnitId);
+      for (const r of dmgRows) if (r.serialUnitId) blockedIds.add(r.serialUnitId);
+      for (const r of repRows) if (r.replacedFromId) blockedIds.add(r.replacedFromId);
+      for (const r of movRows) if (r.serialUnitId) blockedIds.add(r.serialUnitId);
+    }
+
+    const deletable: typeof units = [];
+    for (const u of candidates) {
+      if (blockedIds.has(u.id)) {
+        failed.push({
+          id: u.id,
+          sn: u.sn,
+          reason: "Sudah memiliki riwayat transaksi (reservasi/pengiriman/transfer/kerusakan).",
+        });
+      } else {
+        deletable.push(u);
+      }
+    }
+
+    const deletableIds = deletable.map((u) => u.id);
+    if (deletableIds.length > 0) {
+      const decMap = new Map<string, { productId: number; warehouseId: number; count: number }>();
+      for (const u of deletable) {
+        if (!u.warehouseId) continue;
+        const key = `${u.productId}:${u.warehouseId}`;
+        const prev = decMap.get(key);
+        if (prev) prev.count += 1;
+        else decMap.set(key, { productId: u.productId, warehouseId: u.warehouseId, count: 1 });
+      }
+
+      await this.prisma.main.$transaction(async (tx) => {
+        await tx.stockMovement.updateMany({
+          where: { serialUnitId: { in: deletableIds } },
+          data: { serialUnitId: null },
+        });
+        await tx.serialUnit.deleteMany({ where: { id: { in: deletableIds } } });
+        for (const entry of decMap.values()) {
+          const bal = await tx.stockBalance.findFirst({
+            where: { productId: entry.productId, warehouseId: entry.warehouseId },
+          });
+          if (bal && bal.qty > 0) {
+            await tx.stockBalance.update({
+              where: { id: bal.id },
+              data: { qty: Math.max(0, bal.qty - entry.count) },
+            });
+          }
+        }
+      });
+    }
+
+    return {
+      deletedCount: deletable.length,
+      deletedIds: deletableIds,
+      deletedSns: deletable.map((u) => u.sn),
+      failed,
+    };
+  }
+
+  /**
    * Batalkan reservasi unit SN (RESERVED -> DI_GUDANG) dan lepas semua StockReservation aktif.
    * Ditolak jika unit sudah dikirim (DIKIRIM), terpasang/dipakai proyek (TERPASANG), atau sudah masuk Surat Jalan terkirim.
    */

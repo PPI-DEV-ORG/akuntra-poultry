@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EntitlementsService } from "../entitlements/entitlements.service.js";
 import { paginate, type PageQuery } from "../common/dto/page-query.js";
@@ -8,12 +8,13 @@ import { MappingService } from "../accounting/mapping.service.js";
 import { PostingService } from "../accounting/posting.service.js";
 import { PostingRules } from "../accounting/posting.rules.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
-import { ProductDto } from "./dto.js";
+import { ConvertToNonSerialDto, ProductDto } from "./dto.js";
 import { can } from "../rbac/permissions.js";
 import { canSeeProductSellPrice, stripAllPrices } from "../common/utils/price-privacy.js";
 
 /** Harga beli & harga pokok rata-rata hanya untuk peran dengan hak "harga & laba" (P) di Master Barang. */
 const canSeeCost = (user: RequestUser) => can(user.role, "products", "P");
+const CONVERT_NON_SERIAL_ROLES = new Set(["SUPER_ADMIN", "ADMIN", "BOS"]);
 const INCLUDE = { category: { select: { id: true, name: true } } } as const;
 
 type Row = Awaited<ReturnType<PrismaService["main"]["product"]["findFirst"]>> & {
@@ -384,8 +385,164 @@ export class ProductsService {
       const dup = await this.prisma.main.product.findUnique({ where: { sku: dto.sku } });
       if (dup) throw new ConflictException(`SKU ${dto.sku} sudah dipakai`);
     }
+    if (row.hasSerial && dto.hasSerial === false) {
+      const activeSnCount = await this.prisma.main.serialUnit.count({
+        where: { productId: id, status: { in: ["DI_GUDANG", "RESERVED", "DIPINJAM"] } },
+      });
+      if (activeSnCount > 0) {
+        throw new BadRequestException(
+          `Barang masih memiliki ${activeSnCount} unit SN aktif di gudang. Gunakan aksi "Ubah ke Non-SN" agar stok dan SN dikonversi dengan aman.`,
+        );
+      }
+    }
     const updated = await this.prisma.main.product.update({ where: { id }, data: dto, include: INCLUDE });
     return this.shape(updated as Row, user);
+  }
+
+  /**
+   * Ubah produk ber-SN menjadi Non-SN (khusus SUPER_ADMIN / ADMIN / BOS).
+   * - Menolak bila masih ada SN RESERVED / DIPINJAM.
+   * - Menghapus SN DI_GUDANG yang belum punya riwayat keluar/reservasi/kerusakan; SN historis tetap disimpan.
+   * - Mode CONVERT_STOCK (default): konversi stok per gudang (dikali `multiplier`, harga dibagi `multiplier` agar valuasi COA tetap).
+   * - Mode CLEAR_STOCK: nol-kan stok di gudang (khusus koreksi salah input).
+   */
+  async convertToNonSerial(id: number, dto: ConvertToNonSerialDto, user: RequestUser) {
+    if (!CONVERT_NON_SERIAL_ROLES.has(String(user?.role ?? "").toUpperCase())) {
+      throw new ForbiddenException(
+        "Hanya Super Admin, Admin, atau Direktur/Bos yang dapat mengubah barang ber-SN menjadi Non-SN.",
+      );
+    }
+
+    const row = await this.prisma.main.product.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException("Barang tidak ditemukan.");
+    if (!row.hasSerial) {
+      throw new BadRequestException("Barang ini sudah berstatus Non-SN.");
+    }
+
+    const mode = dto.mode ?? "CONVERT_STOCK";
+    const multiplier = mode === "CONVERT_STOCK" ? Math.max(1, Math.round(Number(dto.multiplier ?? 1))) : 1;
+    const newUnit = dto.newUnit?.trim() || row.unit;
+
+    const lockedCount = await this.prisma.main.serialUnit.count({
+      where: { productId: id, status: { in: ["RESERVED", "DIPINJAM"] } },
+    });
+    if (lockedCount > 0) {
+      throw new BadRequestException(
+        `Masih ada ${lockedCount} unit SN berstatus RESERVED atau DIPINJAM. Selesaikan atau batalkan reservasi terlebih dahulu.`,
+      );
+    }
+
+    const inWarehouseSerials = await this.prisma.main.serialUnit.findMany({
+      where: { productId: id, status: "DI_GUDANG" },
+      select: { id: true, warehouseId: true },
+    });
+    const candidateIds = inWarehouseSerials.map((s) => s.id);
+    const blockedIds = new Set<number>();
+
+    if (candidateIds.length > 0) {
+      const [resRows, dmgRows, repRows, movRows] = await Promise.all([
+        this.prisma.main.stockReservation.findMany({
+          where: { serialUnitId: { in: candidateIds } },
+          select: { serialUnitId: true },
+        }),
+        this.prisma.main.damageReport.findMany({
+          where: { serialUnitId: { in: candidateIds } },
+          select: { serialUnitId: true },
+        }),
+        this.prisma.main.serialUnit.findMany({
+          where: { replacedFromId: { in: candidateIds } },
+          select: { replacedFromId: true },
+        }),
+        this.prisma.main.stockMovement.findMany({
+          where: { serialUnitId: { in: candidateIds }, type: { in: ["OUT", "TRANSFER"] } },
+          select: { serialUnitId: true },
+        }),
+      ]);
+      for (const r of resRows) if (r.serialUnitId) blockedIds.add(r.serialUnitId);
+      for (const r of dmgRows) if (r.serialUnitId) blockedIds.add(r.serialUnitId);
+      for (const r of repRows) if (r.replacedFromId) blockedIds.add(r.replacedFromId);
+      for (const r of movRows) if (r.serialUnitId) blockedIds.add(r.serialUnitId);
+    }
+
+    const deletableIds = inWarehouseSerials
+      .filter((s) => !blockedIds.has(s.id))
+      .map((s) => s.id);
+
+    const snCountByWh = new Map<number, number>();
+    for (const s of inWarehouseSerials) {
+      if (s.warehouseId) {
+        snCountByWh.set(s.warehouseId, (snCountByWh.get(s.warehouseId) ?? 0) + 1);
+      }
+    }
+
+    const result = await this.prisma.main.$transaction(async (tx) => {
+      if (deletableIds.length > 0) {
+        await tx.stockMovement.updateMany({
+          where: { serialUnitId: { in: deletableIds } },
+          data: { serialUnitId: null },
+        });
+        await tx.serialUnit.deleteMany({ where: { id: { in: deletableIds } } });
+      }
+
+      const balances = await tx.stockBalance.findMany({ where: { productId: id } });
+      const balByWh = new Map(balances.map((b) => [b.warehouseId, b]));
+      const allWhIds = new Set<number>([...balByWh.keys(), ...snCountByWh.keys()]);
+
+      let totalNewQty = 0;
+      for (const whId of allWhIds) {
+        const existing = balByWh.get(whId);
+        if (mode === "CLEAR_STOCK") {
+          if (existing && existing.qty !== 0) {
+            await tx.stockBalance.update({ where: { id: existing.id }, data: { qty: 0 } });
+          }
+          continue;
+        }
+        const baseQty = Math.max(existing?.qty ?? 0, snCountByWh.get(whId) ?? 0);
+        const newQty = baseQty * multiplier;
+        totalNewQty += newQty;
+        if (existing) {
+          await tx.stockBalance.update({ where: { id: existing.id }, data: { qty: newQty } });
+        } else if (newQty > 0) {
+          await tx.stockBalance.create({ data: { productId: id, warehouseId: whId, qty: newQty } });
+        }
+      }
+
+      const oldPurchase = Number(row.purchasePrice ?? 0);
+      const oldAvg = Number(row.avgCost ?? 0);
+      const nextPurchase = mode === "CONVERT_STOCK" && multiplier > 1 && oldPurchase > 0
+        ? Number((oldPurchase / multiplier).toFixed(4))
+        : row.purchasePrice;
+      const nextAvg = mode === "CONVERT_STOCK" && multiplier > 1 && oldAvg > 0
+        ? Number((oldAvg / multiplier).toFixed(4))
+        : row.avgCost;
+
+      const updated = await tx.product.update({
+        where: { id },
+        data: {
+          hasSerial: false,
+          unit: newUnit,
+          purchasePrice: nextPurchase,
+          avgCost: nextAvg,
+        },
+        include: INCLUDE,
+      });
+
+      const keptHistoricalSerialCount = await tx.serialUnit.count({ where: { productId: id } });
+
+      return {
+        product: this.shape(updated as Row, user),
+        deletedSerialCount: deletableIds.length,
+        keptHistoricalSerialCount,
+        totalNewQty,
+        mode,
+        multiplier,
+        newUnit,
+      };
+    });
+
+    this.notifications?.dataChange("products", "update", id);
+    this.notifications?.dataChange("stock", "update", id);
+    return result;
   }
 
   async remove(id: number) {

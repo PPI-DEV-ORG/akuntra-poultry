@@ -37,8 +37,9 @@ function makeHarness(initialExpense: Record<string, any>) {
       },
       coaAccount: {
         findUnique: vi.fn(async ({ where }: any) => {
-          if (where.code === "1000.01") return { code: "1000.01", name: "Kas Kecil" };
-          if (where.code === "1000.02") return { code: "1000.02", name: "Bank Utama" };
+          if (where.code === "1000.01") return { code: "1000.01", name: "Kas Kecil", isCash: true, isPostable: true, status: "AKTIF" };
+          if (where.code === "1000.02") return { code: "1000.02", name: "Bank Utama", isCash: true, isPostable: true, status: "AKTIF" };
+          if (where.code === "2101") return { code: "2101", name: "Hutang Usaha", isCash: false, isPostable: true, status: "AKTIF" };
           return null;
         }),
       },
@@ -251,6 +252,60 @@ describe("ExpensesService — Jurnal Kas Kecil & Ubah Sumber Kas", () => {
       expect.objectContaining({
         data: expect.objectContaining({ status: "DISETUJUI", paidAt: null, reimbursementStatus: "APPROVED" }),
       }),
+    );
+  });
+
+  it("bulkPayReimbursement menerima akun COA non-kas aktif (mis. Hutang 2101)", async () => {
+    const { service, prisma, tx, postingService } = makeHarness({
+      id: 90,
+      date: new Date("2026-12-23T00:00:00+07:00"),
+      reporterId: 5,
+      categoryId: 10,
+      amount: 250_000,
+      description: "Reimbursement Tol",
+      fundingSource: "TALANGAN_PRIBADI",
+      status: "DISETUJUI",
+      cashAdvanceId: null,
+    });
+    (prisma.main.expense as any).findMany = vi.fn(async () => [
+      {
+        id: 90,
+        date: new Date("2026-12-23T00:00:00+07:00"),
+        reporterId: 5,
+        reporter: { id: 5, name: "Ilham" },
+        categoryId: 10,
+        category: { id: 10, name: "Transport", coaAccount: "6202.01" },
+        amount: 250_000,
+        description: "Reimbursement Tol",
+        fundingSource: "TALANGAN_PRIBADI",
+        status: "DISETUJUI",
+        projectId: null,
+      },
+    ]);
+    (tx as any).approval = {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    };
+
+    const res = await service.bulkPayReimbursement(
+      {
+        expenseIds: [90],
+        paidAccountCode: "2101",
+        paymentMethod: "Hutang Usaha",
+      } as any,
+      financeUser,
+    );
+
+    expect(res.count).toBe(1);
+    expect(res.paidAccountCode).toBe("2101");
+    expect(postingService.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "paid",
+        lines: expect.arrayContaining([
+          expect.objectContaining({ accountCode: "2101", credit: 250_000 }),
+        ]),
+      }),
+      tx,
     );
   });
 });

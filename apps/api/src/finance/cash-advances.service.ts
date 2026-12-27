@@ -46,6 +46,9 @@ const include = {
   survey: { select: { id: true, location: true, scheduleAt: true, lead: { select: { id: true, name: true } } } },
   deliveryNote: { select: { id: true, number: true } },
   project: { select: { id: true, name: true } },
+  pocReport: { select: { id: true, number: true, title: true } },
+  visitReport: { select: { id: true, number: true, title: true } },
+  maintenanceReport: { select: { id: true, number: true, title: true } },
   disburseFile: { select: { id: true, originalName: true, mimeType: true } },
   returnFile: { select: { id: true, originalName: true, mimeType: true } },
   items: { orderBy: { date: "asc" as const }, include: { category: { select: { id: true, name: true, coaAccount: true } } } },
@@ -450,6 +453,9 @@ export class CashAdvancesService {
         ...(q.surveyId ? { surveyId: q.surveyId } : {}),
         ...(q.deliveryNoteId ? { deliveryNoteId: q.deliveryNoteId } : {}),
         ...(q.projectId ? { projectId: q.projectId } : {}),
+        ...(q.pocReportId ? { pocReportId: q.pocReportId } : {}),
+        ...(q.visitReportId ? { visitReportId: q.visitReportId } : {}),
+        ...(q.maintenanceReportId ? { maintenanceReportId: q.maintenanceReportId } : {}),
       },
       include,
       orderBy: { createdAt: "desc" },
@@ -492,6 +498,30 @@ export class CashAdvancesService {
       if (!dn) throw new BadRequestException("Surat jalan tidak ditemukan");
       projectId = projectId ?? dn.locations[0]?.projectId ?? null;
     }
+    if (dto.pocReportId) {
+      const poc = await this.prisma.main.pocReport.findUnique({
+        where: { id: dto.pocReportId },
+        select: { id: true, projectId: true },
+      });
+      if (!poc) throw new BadRequestException("Laporan POC tidak ditemukan");
+      projectId = projectId ?? poc.projectId ?? null;
+    }
+    if (dto.visitReportId) {
+      const visit = await this.prisma.main.visitReport.findUnique({
+        where: { id: dto.visitReportId },
+        select: { id: true, projectId: true },
+      });
+      if (!visit) throw new BadRequestException("Laporan kunjungan tidak ditemukan");
+      projectId = projectId ?? visit.projectId ?? null;
+    }
+    if (dto.maintenanceReportId) {
+      const maint = await this.prisma.main.maintenanceReport.findUnique({
+        where: { id: dto.maintenanceReportId },
+        select: { id: true, projectId: true },
+      });
+      if (!maint) throw new BadRequestException("Laporan maintenance tidak ditemukan");
+      projectId = projectId ?? maint.projectId ?? null;
+    }
 
     const number = await this.docnum.next("uangJalan");
     const row = await this.prisma.main.cashAdvance.create({
@@ -505,6 +535,9 @@ export class CashAdvancesService {
         surveyId: dto.surveyId ?? null,
         deliveryNoteId: dto.deliveryNoteId ?? null,
         projectId,
+        pocReportId: dto.pocReportId ?? null,
+        visitReportId: dto.visitReportId ?? null,
+        maintenanceReportId: dto.maintenanceReportId ?? null,
         neededDate: dto.neededDate ? dateOnly(dto.neededDate) : null,
       },
       include,

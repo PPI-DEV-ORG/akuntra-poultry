@@ -157,6 +157,9 @@ enum CashAdvancePurpose {
   SURVEY
   PENGIRIMAN
   PROJECT
+  POC
+  KUNJUNGAN
+  MAINTENANCE
   LAINNYA
   /// Finance mengisi saldo petty cash karyawan langsung (tanpa pengajuan)
   ISI_SALDO
@@ -546,6 +549,7 @@ model File {
   payment_file                     Payment[]            @relation("Payment_fileId")
   clientPO_file                    ClientPO[]           @relation("ClientPO_fileId")
   clientPO_soFile                  ClientPO[]           @relation("ClientPO_soFileId")
+  clientPO_doFile                  ClientPO[]           @relation("ClientPO_doFileId")
   clientPO_paymentProofFile        ClientPO[]           @relation("ClientPO_paymentProofFileId")
   expense_receiptFile              Expense[]            @relation("Expense_receiptFileId")
   expense_paidFile                 Expense[]            @relation("Expense_paidFileId")
@@ -828,9 +832,41 @@ model Product {
   issueReports      IssueReport[]
   deliveryNoteItems DeliveryNoteItem[]
   lendingItems      LendingItem[]
+  bundleItems       ProductBundleItem[]
 
   @@index([name])
   @@index([categoryId])
+}
+
+model ProductBundle {
+  id          Int                 @id @default(autoincrement())
+  code        String              @unique
+  name        String
+  description String?             @db.Text
+  status      ActiveStatus        @default(AKTIF)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  items       ProductBundleItem[]
+
+  @@index([name])
+  @@index([status])
+}
+
+model ProductBundleItem {
+  id        Int           @id @default(autoincrement())
+  bundleId  Int
+  bundle    ProductBundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  qty       Decimal       @default(1) @db.Decimal(18, 4)
+  unitPrice Decimal?      @db.Decimal(18, 2)
+  notes     String?
+  sortOrder Int           @default(0)
+  createdAt DateTime      @default(now())
+
+  @@index([bundleId])
+  @@index([productId])
 }
 
 model Warehouse {
@@ -1111,6 +1147,8 @@ model ClientPO {
   docMode            String? // SO | PO | BOTH
   soFileId           Int?
   soFile             File?     @relation("ClientPO_soFileId", fields: [soFileId], references: [id], onDelete: SetNull)
+  doFileId           Int?
+  doFile             File?     @relation("ClientPO_doFileId", fields: [doFileId], references: [id], onDelete: SetNull)
   items              Json?
   projectId          Int?
   project            Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
@@ -1373,6 +1411,12 @@ model CashAdvance {
   deliveryNote        DeliveryNote?      @relation(fields: [deliveryNoteId], references: [id], onDelete: SetNull)
   projectId           Int?
   project             Project?           @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  pocReportId         Int?
+  pocReport           PocReport?         @relation(fields: [pocReportId], references: [id], onDelete: SetNull)
+  visitReportId       Int?
+  visitReport         VisitReport?       @relation(fields: [visitReportId], references: [id], onDelete: SetNull)
+  maintenanceReportId Int?
+  maintenanceReport   MaintenanceReport? @relation(fields: [maintenanceReportId], references: [id], onDelete: SetNull)
   // Karyawan pemegang uang (yang berangkat survey / admin gudang / kurir)
   employeeId          Int
   employee            User               @relation("CashAdvanceEmployee", fields: [employeeId], references: [id])
@@ -1421,6 +1465,9 @@ model CashAdvance {
   @@index([surveyId])
   @@index([deliveryNoteId])
   @@index([projectId])
+  @@index([pocReportId])
+  @@index([visitReportId])
+  @@index([maintenanceReportId])
 }
 
 /// Rincian biaya yang dilaporkan dari uang jalan (bensin, tol, parkir, makan, dll.) + foto nota.
@@ -2228,10 +2275,11 @@ model PocReport {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  members    PocMember[]
-  checklists PocChecklist[]
-  expenses   Expense[]
-  followUps  FollowUp[]
+  members      PocMember[]
+  checklists   PocChecklist[]
+  expenses     Expense[]
+  cashAdvances CashAdvance[]
+  followUps    FollowUp[]
 
   @@index([status])
   @@index([date])
@@ -2317,10 +2365,11 @@ model VisitReport {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  members   VisitMember[]
-  actions   VisitActionItem[]
-  expenses  Expense[]
-  followUps FollowUp[]
+  members      VisitMember[]
+  actions      VisitActionItem[]
+  expenses     Expense[]
+  cashAdvances CashAdvance[]
+  followUps    FollowUp[]
 
   @@index([status])
   @@index([date])
@@ -2406,6 +2455,7 @@ model MaintenanceReport {
   members        MaintenanceMember[]
   actions        MaintenanceActionItem[]
   expenses       Expense[]
+  cashAdvances   CashAdvance[]
   followUps      FollowUp[]
   fixedAssetRefs FaAssetMaintenanceRef[]
 

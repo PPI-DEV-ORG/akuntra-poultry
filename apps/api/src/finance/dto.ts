@@ -92,6 +92,9 @@ export class ClientPoDto {
   @IsOptional() @IsInt()
   soFileId?: number;
 
+  @IsOptional() @IsInt()
+  doFileId?: number;
+
   @IsOptional() @IsArray()
   items?: any[];
 

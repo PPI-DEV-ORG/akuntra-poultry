@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import type { RequestUser } from "../common/decorators/current-user.decorator.js";
 import type { ReservationCreateDto, ReservationListQuery } from "./dto.js";
 
@@ -149,11 +150,11 @@ export class ReservationsService {
     });
   }
 
-  async release(id: number) {
-    const reservation = await this.prisma.main.stockReservation.findUnique({ where: { id } });
-    if (!reservation) throw new NotFoundException("Reservasi tidak ditemukan");
-    if (reservation.releasedAt) return reservation;
-    return this.prisma.main.$transaction(async (tx) => {
+  async release(id: number, txClient?: Prisma.TransactionClient) {
+    const run = async (tx: Prisma.TransactionClient) => {
+      const reservation = await tx.stockReservation.findUnique({ where: { id } });
+      if (!reservation) throw new NotFoundException("Reservasi tidak ditemukan");
+      if (reservation.releasedAt) return reservation;
       const r = await tx.stockReservation.update({ where: { id }, data: { releasedAt: new Date() } });
       if (reservation.serialUnitId) {
         const otherActive = await tx.stockReservation.count({
@@ -179,32 +180,40 @@ export class ReservationsService {
         }
       }
       return r;
-    });
+    };
+
+    if (txClient) return run(txClient);
+    return this.prisma.main.$transaction(run);
   }
 
   /** Lepas semua reservasi aktif sebuah project (dipakai saat project selesai/dibatalkan). */
-  async releaseForProject(projectId: number) {
-    const rows = await this.prisma.main.stockReservation.findMany({
+  async releaseForProject(projectId: number, txClient?: Prisma.TransactionClient) {
+    const db = txClient ?? this.prisma.main;
+    const rows = await db.stockReservation.findMany({
       where: { projectId, releasedAt: null },
       select: { id: true },
     });
-    for (const r of rows) await this.release(r.id);
+    for (const r of rows) await this.release(r.id, txClient);
     return rows.length;
   }
 
   /** Lepas semua reservasi aktif berdasarkan quotationId / invoiceId / purchaseRequestId. */
-  async releaseForDocument(filter: { quotationId?: number; invoiceId?: number; purchaseRequestId?: number }) {
+  async releaseForDocument(
+    filter: { quotationId?: number; invoiceId?: number; purchaseRequestId?: number },
+    txClient?: Prisma.TransactionClient,
+  ) {
     const where: Record<string, unknown> = { releasedAt: null };
     if (filter.quotationId) where.quotationId = filter.quotationId;
     else if (filter.invoiceId) where.invoiceId = filter.invoiceId;
     else if (filter.purchaseRequestId) where.purchaseRequestId = filter.purchaseRequestId;
     else return 0;
 
-    const rows = await this.prisma.main.stockReservation.findMany({
+    const db = txClient ?? this.prisma.main;
+    const rows = await db.stockReservation.findMany({
       where,
       select: { id: true },
     });
-    for (const r of rows) await this.release(r.id);
+    for (const r of rows) await this.release(r.id, txClient);
     return rows.length;
   }
 

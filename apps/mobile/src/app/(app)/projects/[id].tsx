@@ -82,6 +82,7 @@ export default function ProjectDetailScreen() {
 
   const [activeTab, setActiveTab] = React.useState<TabKey>("Ringkasan");
   const [taskModalOpen, setTaskModalOpen] = React.useState(false);
+  const [taskDefaultParentId, setTaskDefaultParentId] = React.useState<string | number | null>(null);
   const [reqModalOpen, setReqModalOpen] = React.useState(false);
   const [reqProduct, setReqProduct] = React.useState<Row | null>(null);
   const [reqQty, setReqQty] = React.useState("1");
@@ -733,7 +734,13 @@ export default function ProjectDetailScreen() {
             right={
               <View className="flex-row flex-wrap items-center gap-2">
                 <TaskViewToggle view={taskView} onView={setTaskView} />
-                <Button size="sm" onPress={() => setTaskModalOpen(true)}>
+                <Button
+                  size="sm"
+                  onPress={() => {
+                    setTaskDefaultParentId(null);
+                    setTaskModalOpen(true);
+                  }}
+                >
                   <Plus size={14} color={colors.background} />
                   <Text className="text-xs">Tambah tugas</Text>
                 </Button>
@@ -742,6 +749,7 @@ export default function ProjectDetailScreen() {
           >
             <TaskBoardView
               tasks={tasks}
+              allTasks={tasks}
               view={taskView}
               onSelectTask={setDetailTask}
               onChangeStatus={handleChangeTaskStatus}
@@ -749,7 +757,14 @@ export default function ProjectDetailScreen() {
                 await deleteRow("tasks", t.id);
                 void loadProjectDetail();
               }}
-              onAddTask={() => setTaskModalOpen(true)}
+              onAddTask={() => {
+                setTaskDefaultParentId(null);
+                setTaskModalOpen(true);
+              }}
+              onAddSubTask={(parent) => {
+                setTaskDefaultParentId(parent.id);
+                setTaskModalOpen(true);
+              }}
               emptyText="Belum ada tugas untuk proyek ini."
             />
           </Panel>
@@ -757,6 +772,7 @@ export default function ProjectDetailScreen() {
             task={detailTask ? ((data.tasks ?? []).find((t: Row) => String(t.id) === String(detailTask.id)) ?? detailTask) : null}
             open={!!detailTask}
             onOpenChange={(v) => !v && setDetailTask(null)}
+            onSelectTask={setDetailTask}
             onSaved={(updated) => {
               setDetailTask(updated);
               void loadProjectDetail();
@@ -1090,11 +1106,15 @@ export default function ProjectDetailScreen() {
         open={taskModalOpen}
         onOpenChange={(v) => {
           setTaskModalOpen(v);
-          if (!v) void loadProjectDetail();
+          if (!v) {
+            setTaskDefaultParentId(null);
+            void loadProjectDetail();
+          }
         }}
         projectId={project.id}
         projectName={project.nama || project.name}
         existingTasks={tasks}
+        defaultParentId={taskDefaultParentId}
       />
 
       <Dialog

@@ -19,6 +19,7 @@ type ClientPoMeta = {
   poClientNumber?: string | null;
   docMode?: "SO" | "PO" | "BOTH";
   soFileId?: number | null;
+  doFileId?: number | null;
   items?: any[];
   paymentStatus?: "LUNAS" | "LUNAS_SEBAGIAN" | "BELUM_LUNAS" | "PENDING";
   settlementType?: "LANGSUNG" | "TEMPO";
@@ -63,6 +64,7 @@ export class ClientPoService {
       poClientNumber: str(r.poClientNumber),
       docMode: str(r.docMode),
       soFileId: r.soFileId ?? undefined,
+      doFileId: r.doFileId ?? undefined,
       items: Array.isArray(r.items) ? r.items : undefined,
       paymentStatus: str(r.paymentStatus),
       settlementType: str(r.settlementType),
@@ -93,6 +95,7 @@ export class ClientPoService {
       if (has(k)) data[k] = strOrNull(patch[k]);
     }
     if (has("soFileId")) data.soFileId = intOrNull(patch.soFileId);
+    if (has("doFileId")) data.doFileId = intOrNull(patch.doFileId);
     if (has("paymentProofFileId")) data.paymentProofFileId = intOrNull(patch.paymentProofFileId);
     if (has("projectId")) data.projectId = intOrNull(patch.projectId);
     if (has("ppn")) data.ppn = numOrNull(patch.ppn);
@@ -156,6 +159,7 @@ export class ClientPoService {
 
     const file = row.fileId ? fileMap.get(row.fileId) ?? null : null;
     const soFile = meta.soFileId ? fileMap.get(Number(meta.soFileId)) ?? null : null;
+    const doFile = meta.doFileId ? fileMap.get(Number(meta.doFileId)) ?? null : null;
     const paymentProofFile = meta.paymentProofFileId ? fileMap.get(Number(meta.paymentProofFileId)) ?? null : null;
 
     const qTax = row.quotation ? deriveQuotationTaxBreakdown(row.quotation, meta.items) : null;
@@ -232,6 +236,7 @@ export class ClientPoService {
       projectId: meta.projectId ?? null,
       projectName: meta.projectId ? projectNames?.get(Number(meta.projectId)) ?? null : null,
       soFileId: meta.soFileId ?? null,
+      doFileId: meta.doFileId ?? null,
       items: effectiveItems,
       paymentStatus: computedPaymentStatus,
       paidAmount: isDirectSettled ? effectiveTotal : totalPaid,
@@ -250,6 +255,7 @@ export class ClientPoService {
       total: effectiveTotal,
       file,
       soFile,
+      doFile,
     };
   }
 
@@ -313,6 +319,7 @@ export class ClientPoService {
       if (r.fileId) fileIds.add(r.fileId);
       const m = metaMap.get(r.id);
       if (m?.soFileId) fileIds.add(Number(m.soFileId));
+      if (m?.doFileId) fileIds.add(Number(m.doFileId));
       if (m?.paymentProofFileId) fileIds.add(Number(m.paymentProofFileId));
     }
     const files = fileIds.size
@@ -351,7 +358,7 @@ export class ClientPoService {
     });
     if (!row) throw new NotFoundException("Sales Order / PO client tidak ditemukan");
     const meta = this.rowToMeta(row);
-    const fileIds = [row.fileId, meta.soFileId, meta.paymentProofFileId].filter((x): x is number => typeof x === "number" && x > 0);
+    const fileIds = [row.fileId, meta.soFileId, meta.doFileId, meta.paymentProofFileId].filter((x): x is number => typeof x === "number" && x > 0);
     const files = fileIds.length
       ? await this.prisma.main.file.findMany({ where: { id: { in: fileIds } } })
       : [];
@@ -542,6 +549,7 @@ export class ClientPoService {
       paymentStatus: "PENDING",
       ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
       ...(dto.soFileId !== undefined ? { soFileId: dto.soFileId } : {}),
+      ...(dto.doFileId !== undefined ? { doFileId: dto.doFileId } : {}),
       ...(dto.ppn !== undefined ? { ppn: dto.ppn } : {}),
       ...(dto.tipePpn !== undefined ? { tipePpn: dto.tipePpn } : {}),
       ...(dto.ppnMode !== undefined ? { ppnMode: dto.ppnMode } : {}),
@@ -563,6 +571,14 @@ export class ClientPoService {
         .update({
           where: { id: dto.soFileId },
           data: { refType: "clientSo", refId: String(row.id) },
+        })
+        .catch(() => {});
+    }
+    if (dto.doFileId) {
+      await this.prisma.main.file
+        .update({
+          where: { id: dto.doFileId },
+          data: { refType: "clientDo", refId: String(row.id) },
         })
         .catch(() => {});
     }
@@ -611,6 +627,7 @@ export class ClientPoService {
       dto.soNumber !== undefined ||
       dto.poClientNumber !== undefined ||
       dto.soFileId !== undefined ||
+      dto.doFileId !== undefined ||
       dto.items !== undefined ||
       dto.projectId !== undefined ||
       dto.ppn !== undefined ||
@@ -624,6 +641,7 @@ export class ClientPoService {
         ...(dto.soNumber !== undefined ? { soNumber: dto.soNumber } : {}),
         ...(dto.poClientNumber !== undefined ? { poClientNumber: dto.poClientNumber } : {}),
         ...(dto.soFileId !== undefined ? { soFileId: dto.soFileId } : {}),
+      ...(dto.doFileId !== undefined ? { doFileId: dto.doFileId } : {}),
         ...(dto.items !== undefined ? { items: dto.items } : {}),
         ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
         ...(dto.ppn !== undefined ? { ppn: dto.ppn } : {}),
@@ -648,6 +666,14 @@ export class ClientPoService {
         .update({
           where: { id: dto.soFileId },
           data: { refType: "clientSo", refId: String(id) },
+        })
+        .catch(() => {});
+    }
+    if (dto.doFileId) {
+      await this.prisma.main.file
+        .update({
+          where: { id: dto.doFileId },
+          data: { refType: "clientDo", refId: String(id) },
         })
         .catch(() => {});
     }

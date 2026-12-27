@@ -1,7 +1,7 @@
 import * as React from "react";
 import { View, ScrollView } from "react-native";
 import { useRouter } from "expo-router";
-import { ArrowLeft, Edit3, Layers, Plus } from "lucide-react-native";
+import { ArrowLeft, Edit3, Layers, Plus, RefreshCw } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
@@ -11,6 +11,7 @@ import { SearchableSelect, formatThousands, PRODUCT_UNITS } from "@/components/a
 import { formatDecimalId, parseDecimalId, rupiah } from "@/lib/format";
 import { DataTable, FilterBar } from "@/components/akuntra/data-table";
 import { BatchSerialRegisterModal } from "@/components/akuntra/serial-item-picker";
+import { ConvertNonSerialDialog } from "@/modules/stock/components/convert-non-serial-dialog";
 import { colors } from "@/tokens";
 import { useApp } from "@/store/app-store";
 import type { MasterKey } from "../types";
@@ -37,7 +38,7 @@ export function MasterBarangView({
   renderActions,
 }: MasterBarangViewProps) {
   const router = useRouter();
-  const { can } = useApp();
+  const { can, refreshModule } = useApp();
   // Berbasis izin RBAC "P" (Lihat harga & laba) pada modul products — berlaku juga untuk custom role
   const canPrice = can("products", "P");
   const [barangOpen, setBarangOpen] = React.useState(false);
@@ -64,14 +65,17 @@ export function MasterBarangView({
   const [editMerkVal, setEditMerkVal] = React.useState("");
   const [editCategoryVal, setEditCategoryVal] = React.useState("");
   const [editSkuVal, setEditSkuVal] = React.useState("");
+  const [editSatuanVal, setEditSatuanVal] = React.useState("unit");
   const [editGaransiVal, setEditGaransiVal] = React.useState("2 tahun");
   const [editHargaVal, setEditHargaVal] = React.useState("");
   const [editHargaJualVal, setEditHargaJualVal] = React.useState("");
   const [editMinStokVal, setEditMinStokVal] = React.useState("");
   const [isSavingPrice, setIsSavingPrice] = React.useState(false);
+  const [convertTarget, setConvertTarget] = React.useState<any>(null);
 
   const canAddBarang = can("products", "C");
   const canEditPrice = can("products", "U");
+  const canConvertNonSerial = ["super_admin", "admin", "bos"].includes(String(user?.role ?? "").toLowerCase());
 
   const stockSummary: any[] = React.useMemo(() => data.stockSummary ?? [], [data.stockSummary]);
   const serials: any[] = React.useMemo(() => data.serials ?? [], [data.serials]);
@@ -97,6 +101,7 @@ export function MasterBarangView({
     setEditingProduct(product);
     setEditNamaVal(product.nama || product.name || "");
     setEditSkuVal(product.sku || "");
+    setEditSatuanVal(product.satuan || product.unit || "unit");
     setEditMerkVal(product.merk && product.merk !== "-" ? product.merk : (product.brand && product.brand !== "-" ? product.brand : ""));
     const defaultCat = data.productCategories?.[0]?.nama ? String(data.productCategories[0].nama) : "Kamera CCTV";
     setEditCategoryVal(product.kategori || product.category?.name || defaultCat);
@@ -128,6 +133,8 @@ export function MasterBarangView({
         nama: editNamaVal.trim() || editingProduct.nama,
         name: editNamaVal.trim() || editingProduct.nama,
         sku: editSkuVal.trim().toUpperCase(),
+        satuan: editSatuanVal.trim() || editingProduct.satuan || "unit",
+        unit: editSatuanVal.trim() || editingProduct.satuan || "unit",
         merk: editMerkVal.trim() || "-",
         brand: editMerkVal.trim() || "-",
         kategori: editCategoryVal,
@@ -523,6 +530,17 @@ export function MasterBarangView({
                 </View>
 
                 <View className="flex-1 min-w-[200px]">
+                  <FormField label="Satuan Barang" required>
+                    <SearchableSelect
+                      value={editSatuanVal}
+                      onChange={setEditSatuanVal}
+                      options={Array.from(new Set([...PRODUCT_UNITS, ...(editSatuanVal ? [editSatuanVal] : [])]))}
+                      placeholder="Pilih satuan (unit, meter, roll, pcs...)"
+                    />
+                  </FormField>
+                </View>
+
+                <View className="flex-1 min-w-[200px]">
                   <FormField label="Garansi Unit" required>
                     <SearchableSelect
                       value={editGaransiVal}
@@ -533,6 +551,29 @@ export function MasterBarangView({
                   </FormField>
                 </View>
               </View>
+
+              {editingProduct?.berSN && canConvertNonSerial ? (
+                <View className="bg-primary/5 border-primary/25 flex-row flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+                  <View className="flex-1 min-w-[180px] gap-0.5">
+                    <Text className="text-xs font-semibold text-foreground">Tipe Item: Barang Ber-SN</Text>
+                    <Text className="text-[11px] text-muted-foreground">
+                      Ingin ubah jadi Non-SN (mis. kabel roll → meter) atau hapus semua SN di gudang?
+                    </Text>
+                  </View>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => {
+                      const prod = editingProduct;
+                      setEditPriceOpen(false);
+                      setConvertTarget(prod);
+                    }}
+                  >
+                    <RefreshCw size={13} color={colors.primary} />
+                    <Text className="text-xs text-primary">Ubah ke Non-SN</Text>
+                  </Button>
+                </View>
+              ) : null}
 
               {canPrice ? (
               <View className="flex-row flex-wrap gap-3">
@@ -587,6 +628,22 @@ export function MasterBarangView({
       </Dialog>
 
       <BatchSerialRegisterModal open={batchSnOpen} onClose={() => setBatchSnOpen(false)} allowNonSerial />
+      <ConvertNonSerialDialog
+        open={!!convertTarget}
+        onOpenChange={(v) => !v && setConvertTarget(null)}
+        product={convertTarget}
+        currentStockQty={convertTarget ? getProductStock(convertTarget) : 0}
+        toast={toast}
+        onSuccess={async () => {
+          if (refreshModule) {
+            await Promise.all([
+              refreshModule("products"),
+              refreshModule("serials"),
+              refreshModule("stockSummary"),
+            ]);
+          }
+        }}
+      />
     </View>
   );
 }

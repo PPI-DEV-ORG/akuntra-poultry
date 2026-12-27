@@ -1,7 +1,7 @@
 import { Type } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from "class-validator";
 
-export const CASH_ADVANCE_PURPOSES = ["SURVEY", "PENGIRIMAN", "PROJECT", "LAINNYA"] as const;
+export const CASH_ADVANCE_PURPOSES = ["SURVEY", "PENGIRIMAN", "PROJECT", "POC", "KUNJUNGAN", "MAINTENANCE", "LAINNYA"] as const;
 export const CASH_ADVANCE_STATUSES = ["DIAJUKAN", "DISETUJUI", "DITOLAK", "DICAIRKAN", "DILAPORKAN", "SELESAI", "DIBATALKAN"] as const;
 
 export class CashAdvanceListQuery {
@@ -19,6 +19,15 @@ export class CashAdvanceListQuery {
 
   @IsOptional() @Type(() => Number) @IsInt()
   projectId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  pocReportId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  visitReportId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  maintenanceReportId?: number;
 
   /** "1" = hanya milik saya (pemegang / pengaju) walau saya Finance. */
   @IsOptional() @IsString()
@@ -47,6 +56,15 @@ export class CreateCashAdvanceDto {
 
   @IsOptional() @Type(() => Number) @IsInt()
   projectId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  pocReportId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  visitReportId?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt()
+  maintenanceReportId?: number;
 
   @IsOptional() @IsString()
   neededDate?: string;

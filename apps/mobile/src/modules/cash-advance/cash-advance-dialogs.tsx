@@ -19,7 +19,16 @@ import { formatThousands, rupiah, tanggal } from "@/lib/format";
 
 // ─────────────── Tipe & label ───────────────
 
-export type CashAdvancePurpose = "SURVEY" | "PENGIRIMAN" | "PROJECT" | "LAINNYA" | "ISI_SALDO" | "TARIK_SALDO";
+export type CashAdvancePurpose =
+  | "SURVEY"
+  | "PENGIRIMAN"
+  | "PROJECT"
+  | "POC"
+  | "KUNJUNGAN"
+  | "MAINTENANCE"
+  | "LAINNYA"
+  | "ISI_SALDO"
+  | "TARIK_SALDO";
 export type CashAdvanceStatus = "DIAJUKAN" | "DISETUJUI" | "DITOLAK" | "DICAIRKAN" | "DILAPORKAN" | "SELESAI" | "DIBATALKAN";
 
 export type CashAdvance = {
@@ -65,6 +74,9 @@ export type CashAdvance = {
   survey: { id: number; location: string; lead?: { name: string } | null } | null;
   deliveryNote: { id: number; number: string } | null;
   project: { id: number; name: string } | null;
+  pocReport?: { id: number; number: string; title: string } | null;
+  visitReport?: { id: number; number: string; title: string } | null;
+  maintenanceReport?: { id: number; number: string; title: string } | null;
   items: {
     id: number;
     date: string;
@@ -84,6 +96,9 @@ export const PURPOSE_LABEL: Record<CashAdvancePurpose, string> = {
   SURVEY: "Survey",
   PENGIRIMAN: "Kirim / Ambil Barang",
   PROJECT: "Kas Proyek",
+  POC: "POC",
+  KUNJUNGAN: "Kunjungan (Visit)",
+  MAINTENANCE: "Maintenance",
   LAINNYA: "Lainnya",
   ISI_SALDO: "Isi saldo",
   TARIK_SALDO: "Tarik saldo",
@@ -181,7 +196,17 @@ export function CreateCashAdvanceDialog({
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  defaults?: { purpose?: CashAdvancePurpose; surveyId?: number; deliveryNoteId?: number; projectId?: number; description?: string; title?: string };
+  defaults?: {
+    purpose?: CashAdvancePurpose;
+    surveyId?: number;
+    deliveryNoteId?: number;
+    projectId?: number;
+    pocReportId?: number;
+    visitReportId?: number;
+    maintenanceReportId?: number;
+    description?: string;
+    title?: string;
+  };
   onCreated?: (row: CashAdvance) => void;
 }) {
   return (
@@ -197,10 +222,20 @@ function CreateInner({
   onCreated,
 }: {
   onOpenChange: (v: boolean) => void;
-  defaults?: { purpose?: CashAdvancePurpose; surveyId?: number; deliveryNoteId?: number; projectId?: number; description?: string; title?: string };
+  defaults?: {
+    purpose?: CashAdvancePurpose;
+    surveyId?: number;
+    deliveryNoteId?: number;
+    projectId?: number;
+    pocReportId?: number;
+    visitReportId?: number;
+    maintenanceReportId?: number;
+    description?: string;
+    title?: string;
+  };
   onCreated?: (row: CashAdvance) => void;
 }) {
-  const { user, toast } = useApp();
+  const { data, user, toast } = useApp();
   const [purpose, setPurpose] = React.useState<CashAdvancePurpose>(defaults?.purpose ?? "SURVEY");
   const [description, setDescription] = React.useState(defaults?.description ?? "");
   const [amount, setAmount] = React.useState("");
@@ -210,8 +245,43 @@ function CreateInner({
   );
   const [saving, setSaving] = React.useState(false);
   const [project, setProject] = React.useState<{ id: string; name: string } | null>(null);
-  const linked = !!(defaults?.surveyId || defaults?.deliveryNoteId || defaults?.projectId);
+  const [pocReportId, setPocReportId] = React.useState<number | undefined>(defaults?.pocReportId);
+  const [visitReportId, setVisitReportId] = React.useState<number | undefined>(defaults?.visitReportId);
+  const [maintenanceReportId, setMaintenanceReportId] = React.useState<number | undefined>(defaults?.maintenanceReportId);
+  const linked = !!(
+    defaults?.surveyId ||
+    defaults?.deliveryNoteId ||
+    defaults?.projectId ||
+    defaults?.pocReportId ||
+    defaults?.visitReportId ||
+    defaults?.maintenanceReportId
+  );
   const needsProject = purpose === "PROJECT" && !defaults?.projectId;
+
+  const pocOptions = React.useMemo(
+    () =>
+      ((data["poc-reports"] ?? []) as any[]).map((r) => ({
+        id: Number(r.id),
+        label: `${r.nomor || r.number || `POC-${r.id}`} — ${r.judul || r.title || "-"}`,
+      })),
+    [data],
+  );
+  const visitOptions = React.useMemo(
+    () =>
+      ((data["visit-reports"] ?? []) as any[]).map((r) => ({
+        id: Number(r.id),
+        label: `${r.nomor || r.number || `VST-${r.id}`} — ${r.judul || r.title || "-"}`,
+      })),
+    [data],
+  );
+  const maintenanceOptions = React.useMemo(
+    () =>
+      (((data as any)["maintenance-reports"] ?? []) as any[]).map((r) => ({
+        id: Number(r.id),
+        label: `${r.nomor || r.number || `MNT-${r.id}`} — ${r.judul || r.title || "-"}`,
+      })),
+    [data],
+  );
 
   async function submit() {
     const amt = parseRp(amount);
@@ -229,6 +299,10 @@ function CreateInner({
         surveyId: defaults?.surveyId,
         deliveryNoteId: defaults?.deliveryNoteId,
         projectId: defaults?.projectId ?? (project ? Number(project.id) : undefined),
+        pocReportId: defaults?.pocReportId ?? (purpose === "POC" ? pocReportId : undefined),
+        visitReportId: defaults?.visitReportId ?? (purpose === "KUNJUNGAN" ? visitReportId : undefined),
+        maintenanceReportId:
+          defaults?.maintenanceReportId ?? (purpose === "MAINTENANCE" ? maintenanceReportId : undefined),
         neededDate,
       });
       toast(`Petty cash ${row.number} diajukan ke Finance`);
@@ -257,8 +331,50 @@ function CreateInner({
                   { key: "SURVEY", title: "Survey" },
                   { key: "PENGIRIMAN", title: "Kirim / Ambil Barang" },
                   { key: "PROJECT", title: "Kas Proyek" },
+                  { key: "POC", title: "POC" },
+                  { key: "KUNJUNGAN", title: "Kunjungan (Visit)" },
+                  { key: "MAINTENANCE", title: "Maintenance" },
                   { key: "LAINNYA", title: "Lainnya" },
                 ]}
+              />
+            </FormField>
+          ) : null}
+          {!linked && purpose === "POC" ? (
+            <FormField label="Laporan POC Terkait (Opsional)">
+              <SearchableSelect
+                value={pocOptions.find((o) => o.id === pocReportId)?.label ?? ""}
+                options={pocOptions.map((o) => o.label)}
+                onChange={(val) => {
+                  const found = pocOptions.find((o) => o.label === val);
+                  setPocReportId(found?.id);
+                }}
+                placeholder="Pilih laporan POC..."
+              />
+            </FormField>
+          ) : null}
+          {!linked && purpose === "KUNJUNGAN" ? (
+            <FormField label="Laporan Kunjungan Terkait (Opsional)">
+              <SearchableSelect
+                value={visitOptions.find((o) => o.id === visitReportId)?.label ?? ""}
+                options={visitOptions.map((o) => o.label)}
+                onChange={(val) => {
+                  const found = visitOptions.find((o) => o.label === val);
+                  setVisitReportId(found?.id);
+                }}
+                placeholder="Pilih laporan kunjungan..."
+              />
+            </FormField>
+          ) : null}
+          {!linked && purpose === "MAINTENANCE" ? (
+            <FormField label="Laporan Maintenance Terkait (Opsional)">
+              <SearchableSelect
+                value={maintenanceOptions.find((o) => o.id === maintenanceReportId)?.label ?? ""}
+                options={maintenanceOptions.map((o) => o.label)}
+                onChange={(val) => {
+                  const found = maintenanceOptions.find((o) => o.label === val);
+                  setMaintenanceReportId(found?.id);
+                }}
+                placeholder="Pilih laporan maintenance..."
               />
             </FormField>
           ) : null}
@@ -550,6 +666,9 @@ function DetailInner({ id, onChanged, onClose }: { id: number; onChanged?: () =>
             {row.survey ? <Row2 label="Survey" value={`${row.survey.lead?.name ? `${row.survey.lead.name} — ` : ""}${row.survey.location}`} /> : null}
             {row.deliveryNote ? <Row2 label="Surat jalan" value={row.deliveryNote.number} /> : null}
             {row.project ? <Row2 label="Project" value={row.project.name} /> : null}
+            {row.pocReport ? <Row2 label="Laporan POC" value={`${row.pocReport.number} — ${row.pocReport.title}`} /> : null}
+            {row.visitReport ? <Row2 label="Kunjungan" value={`${row.visitReport.number} — ${row.visitReport.title}`} /> : null}
+            {row.maintenanceReport ? <Row2 label="Maintenance" value={`${row.maintenanceReport.number} — ${row.maintenanceReport.title}`} /> : null}
             <Row2 label="Pemegang uang" value={row.employee.name} />
             {row.employee.bankName || row.employee.bankAccountNo ? (
               <Row2

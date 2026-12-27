@@ -4,10 +4,11 @@ import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { Chip } from "@/components/akuntra/basics";
-import { SearchableSelect } from "@/components/akuntra/dialogs";
+import { ConfirmDialog, SearchableSelect } from "@/components/akuntra/dialogs";
 import { DataTable } from "@/components/akuntra/data-table";
 import { api } from "@/services/api";
 import { adaptRow } from "@/services/adapters";
+import { useApp } from "@/store/app-store";
 import { colors } from "@/tokens";
 import { cn } from "@/lib/utils";
 import type { Row } from "@/constants/modules";
@@ -38,11 +39,16 @@ export function StockSerialTab({
   refreshKey = 0,
   onSelectDetail,
 }: StockSerialTabProps) {
+  const { user, toast, refreshModule } = useApp();
+  const canBulkDelete = ["super_admin", "admin", "bos"].includes(String(user?.role ?? "").toLowerCase());
   const [page, setPage] = React.useState(1);
   const [limit, setLimit] = React.useState<number>(25);
   const [statusFilter, setStatusFilter] = React.useState<string>("");
   const [warehouseName, setWarehouseName] = React.useState<string>("Semua Gudang");
   const [manualReload, setManualReload] = React.useState(0);
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+  const [bulkDeleting, setBulkDeleting] = React.useState(false);
 
   const [rows, setRows] = React.useState<Row[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -124,6 +130,41 @@ export function StockSerialTab({
     [rows],
   );
 
+  async function handleBulkDeleteConfirm() {
+    if (selectedIds.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      const ids = selectedIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0);
+      const res = await api<{
+        deletedCount: number;
+        failed?: { id: number; sn: string; reason: string }[];
+      }>("POST", "/serials/bulk-delete", { ids });
+      const deletedCount = Number(res?.deletedCount ?? 0);
+      const failedCount = Array.isArray(res?.failed) ? res.failed.length : 0;
+      if (deletedCount > 0 && failedCount === 0) {
+        toast(`${deletedCount} Serial Number berhasil dihapus.`, "success");
+      } else if (deletedCount > 0 && failedCount > 0) {
+        toast(
+          `${deletedCount} SN dihapus, ${failedCount} SN dilewati (bukan DI_GUDANG atau sudah memiliki riwayat transaksi).`,
+          "warning",
+        );
+      } else {
+        const firstReason = res?.failed?.[0]?.reason;
+        toast(firstReason || "Tidak ada SN yang dapat dihapus.", "warning");
+      }
+      setSelectedIds([]);
+      setBulkDeleteOpen(false);
+      setManualReload((n) => n + 1);
+      if (refreshModule) {
+        void Promise.all([refreshModule("serials"), refreshModule("products"), refreshModule("stockSummary")]);
+      }
+    } catch (err: any) {
+      toast(err?.message || "Gagal menghapus Serial Number secara massal", "danger");
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
+
   return (
     <View className="gap-3 w-full">
       {/* Bar Filter Status & Gudang (Server-Side) */}
@@ -184,9 +225,22 @@ export function StockSerialTab({
           { key: "status", label: "Status Unit", fmt: "status", flex: 1 },
         ]}
         rows={displayRows}
-        selectable={false}
+        selectable={canBulkDelete}
+        selectedIds={selectedIds}
+        onSelectionChange={setSelectedIds}
+        onBulkDelete={canBulkDelete ? () => setBulkDeleteOpen(true) : undefined}
         hidePagination
         onRowPress={(s) => onSelectDetail({ type: "serial", data: s })}
+      />
+
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        onOpenChange={(v) => !bulkDeleting && setBulkDeleteOpen(v)}
+        title={`Hapus ${selectedIds.length} Serial Number terpilih?`}
+        description="Hanya unit berstatus DI_GUDANG yang belum memiliki riwayat reservasi, pengiriman, transfer, atau kerusakan yang akan dihapus. Unit lainnya otomatis dilewati."
+        confirmLabel={bulkDeleting ? "Menghapus..." : `Ya, Hapus (${selectedIds.length})`}
+        destructive
+        onConfirm={() => void handleBulkDeleteConfirm()}
       />
 
       {/* Server-Side Pagination Footer */}
