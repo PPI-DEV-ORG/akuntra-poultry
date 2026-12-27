@@ -40,6 +40,8 @@ function makeService() {
       },
       file: {
         update: vi.fn().mockResolvedValue({}),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
     },
   };
@@ -59,7 +61,7 @@ function makeService() {
     notifications as never,
     projects as never,
   );
-  return { svc, taskUpdate };
+  return { svc, taskUpdate, prisma };
 }
 
 const pmUser: RequestUser = {
@@ -113,5 +115,26 @@ describe("TasksService completionNote", () => {
       }),
     );
     expect(res.completionNote).toBe("Dokumentasi terlampir");
+  });
+
+  it("menautkan dan menyinkronkan multiple imageFileIds saat update tugas", async () => {
+    const { svc, prisma } = makeService();
+    prisma.main.file.findMany.mockResolvedValueOnce([
+      { id: 201, refId: "10", originalName: "foto-1.jpg", mimeType: "image/jpeg", size: 12000 },
+      { id: 202, refId: "10", originalName: "foto-2.png", mimeType: "image/png", size: 24000 },
+    ]);
+
+    const res = await svc.update(10, { imageFileIds: [201, 202, 201] }, pmUser);
+
+    expect(prisma.main.file.updateMany).toHaveBeenCalledWith({
+      where: { refType: "task-image", refId: "10", id: { notIn: [201, 202] } },
+      data: { refType: null, refId: null },
+    });
+    expect(prisma.main.file.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: [201, 202] } },
+      data: { refType: "task-image", refId: "10" },
+    });
+    expect(res.imageFileIds).toEqual([201, 202]);
+    expect(res.imageFiles).toHaveLength(2);
   });
 });

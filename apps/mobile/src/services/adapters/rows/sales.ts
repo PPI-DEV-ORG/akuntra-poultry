@@ -446,6 +446,17 @@ export function mapProjects(raw: any, base: Row): Row {
 }
 
 export function mapTasks(raw: any, base: Row): Row {
+  const imageFiles = Array.isArray(raw.imageFiles)
+    ? raw.imageFiles.map((f: any) => ({
+        id: Number(f.id),
+        originalName: String(f.originalName ?? `Gambar #${f.id}`),
+        mimeType: String(f.mimeType ?? "image/jpeg"),
+        size: Number(f.size ?? 0),
+      }))
+    : [];
+  const imageFileIds = Array.isArray(raw.imageFileIds)
+    ? raw.imageFileIds.map((id: any) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
+    : imageFiles.map((f: { id: number }) => f.id);
   return {
     ...base,
     project: raw.project?.name ?? "",
@@ -454,6 +465,7 @@ export function mapTasks(raw: any, base: Row): Row {
       (raw.projectId != null ? String(raw.projectId) : null),
     parent: raw.parentId != null ? String(raw.parentId) : "",
     parentId: raw.parentId != null ? String(raw.parentId) : null,
+    parentName: raw.parent?.name ?? "",
     nama: raw.name ?? "",
     deskripsi: raw.description ?? "",
     completionNote: raw.completionNote ?? "",
@@ -466,5 +478,7 @@ export function mapTasks(raw: any, base: Row): Row {
     priority: raw.priority,
     proofFileId: raw.proofFileId ?? raw.bastFileId ?? raw.fileId ?? null,
     fileId: raw.proofFileId ?? raw.bastFileId ?? raw.fileId ?? null,
+    imageFiles,
+    imageFileIds,
   };
 }

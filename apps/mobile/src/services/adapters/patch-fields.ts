@@ -148,6 +148,7 @@ const PATCH_FIELDS: Record<string, readonly string[]> = {
     "proofFileId",
     "fileId",
     "doFileId",
+    "imageFileIds",
   ],
   "po-client": [
     "number",

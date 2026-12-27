@@ -52,6 +52,7 @@ export class TasksService {
       include: {
         project: { select: { id: true, name: true } },
         assignee: { select: { id: true, name: true, role: true } },
+        parent: { select: { id: true, name: true } },
       },
       orderBy: { id: "asc" as const },
     });
@@ -70,7 +71,8 @@ export class TasksService {
     for (const r of rows) {
       if (!visited.has(r.id)) ordered.push(r);
     }
-    return { projectId, items: ordered, total: ordered.length };
+    const items = await this.hydrateImages(ordered);
+    return { projectId, items, total: items.length };
   }
 
   async listAll(user: RequestUser) {
@@ -90,7 +92,8 @@ export class TasksService {
       orderBy: [{ projectId: "desc" }, { id: "asc" }],
       take: 500,
     });
-    return { items: rows, total: rows.length };
+    const items = await this.hydrateImages(rows);
+    return { items, total: items.length };
   }
 
   async get(id: number, user: RequestUser) {
@@ -112,14 +115,35 @@ export class TasksService {
     ) {
       throw new ForbiddenException("Anda tidak punya akses ke task ini");
     }
-    return task;
+    const [hydrated] = await this.hydrateImages([task]);
+    return hydrated;
   }
 
-  private async assertParent(projectId: number, parentId?: number | null) {
+  private async assertParent(projectId: number, parentId?: number | null, currentTaskId?: number) {
     if (!parentId) return;
     const parent = await this.prisma.main.task.findUnique({ where: { id: parentId } });
     if (!parent) throw new NotFoundException("Task induk tidak ditemukan");
     if (parent.projectId !== projectId) throw new BadRequestException("Task induk bukan milik project ini");
+    if (currentTaskId !== undefined) {
+      if (parentId === currentTaskId) {
+        throw new BadRequestException("Task tidak bisa jadi induk dirinya sendiri");
+      }
+      // Cegah siklus parent-child: pastikan parentId bukan keturunan dari currentTaskId
+      let cursor: number | null = parent.parentId;
+      const seen = new Set<number>([parentId]);
+      while (cursor !== null) {
+        if (cursor === currentTaskId) {
+          throw new BadRequestException("Task induk tidak boleh merupakan sub-tugas dari tugas ini");
+        }
+        if (seen.has(cursor)) break;
+        seen.add(cursor);
+        const anc = await this.prisma.main.task.findUnique({
+          where: { id: cursor },
+          select: { parentId: true },
+        });
+        cursor = anc?.parentId ?? null;
+      }
+    }
   }
 
   private async assertAssignee(userId: number) {
@@ -159,6 +183,7 @@ export class TasksService {
       include: {
         project: { select: { id: true, name: true } },
         assignee: { select: { id: true, name: true, role: true } },
+        parent: { select: { id: true, name: true } },
       },
     });
     await this.attachFiles(task.id, dto);
@@ -181,14 +206,14 @@ export class TasksService {
     await this.projects.recomputeProgress(projectId);
     this.notifications.dataChange("tasks", "create", task.id);
     this.notifications.dataChange("projects", "update", projectId);
-    return task;
+    const [hydrated] = await this.hydrateImages([task]);
+    return hydrated;
   }
 
   async update(id: number, dto: TaskDto, user: RequestUser) {
     const task = await this.prisma.main.task.findUnique({ where: { id }, include: { project: true } });
     if (!task) throw new NotFoundException("Task tidak ditemukan");
-    await this.assertParent(task.projectId, dto.parentId ?? null);
-    if (dto.parentId === id) throw new BadRequestException("Task tidak bisa jadi induk dirinya sendiri");
+    await this.assertParent(task.projectId, dto.parentId ?? null, id);
     if (dto.assigneeId !== undefined && dto.assigneeId !== task.assigneeId) {
       await this.assertAssignee(dto.assigneeId);
     }
@@ -243,6 +268,7 @@ export class TasksService {
       include: {
         project: { select: { id: true, name: true } },
         assignee: { select: { id: true, name: true, role: true } },
+        parent: { select: { id: true, name: true } },
       },
     });
     await this.attachFiles(id, dto);
@@ -265,7 +291,8 @@ export class TasksService {
     await this.projects.recomputeProgress(updated.projectId);
     this.notifications.dataChange("tasks", "update", updated.id);
     this.notifications.dataChange("projects", "update", updated.projectId);
-    return updated;
+    const [hydrated] = await this.hydrateImages([updated]);
+    return hydrated;
   }
 
   /** PRD #2 (status manual) — DONE otomatis progres 100. */
@@ -380,6 +407,31 @@ export class TasksService {
     return true;
   }
 
+  private async hydrateImages<T extends { id: number }>(
+    tasks: T[],
+  ): Promise<(T & { imageFiles: { id: number; originalName: string; mimeType: string; size: number }[]; imageFileIds: number[] })[]> {
+    if (!tasks.length || !this.prisma.main.file?.findMany) {
+      return tasks.map((t) => ({ ...t, imageFiles: [], imageFileIds: [] }));
+    }
+    const refIds = tasks.map((t) => String(t.id));
+    const files = await this.prisma.main.file.findMany({
+      where: { refType: "task-image", refId: { in: refIds }, deletedAt: null },
+      select: { id: true, refId: true, originalName: true, mimeType: true, size: true },
+      orderBy: { id: "asc" },
+    });
+    const byTask = new Map<string, { id: number; originalName: string; mimeType: string; size: number }[]>();
+    for (const f of files) {
+      if (!f.refId) continue;
+      const list = byTask.get(f.refId) ?? [];
+      list.push({ id: f.id, originalName: f.originalName, mimeType: f.mimeType, size: f.size });
+      byTask.set(f.refId, list);
+    }
+    return tasks.map((t) => {
+      const imageFiles = byTask.get(String(t.id)) ?? [];
+      return { ...t, imageFiles, imageFileIds: imageFiles.map((f) => f.id) };
+    });
+  }
+
   private async attachFiles(taskId: number, dto: TaskDto) {
     const map: [number | undefined, string][] = [
       [dto.bahpFileId, "task-bahp"],
@@ -390,6 +442,26 @@ export class TasksService {
     for (const [fileId, refType] of map) {
       if (fileId) {
         await this.prisma.main.file.update({ where: { id: fileId }, data: { refType, refId: String(taskId) } }).catch(() => {});
+      }
+    }
+    if (dto.imageFileIds !== undefined) {
+      const uniqueIds = Array.from(new Set(dto.imageFileIds.filter((n) => Number.isInteger(n) && n > 0)));
+      if (this.prisma.main.file?.updateMany) {
+        // Lepas relasi gambar lama yang dihapus user saat edit tugas
+        await this.prisma.main.file.updateMany({
+          where: {
+            refType: "task-image",
+            refId: String(taskId),
+            ...(uniqueIds.length ? { id: { notIn: uniqueIds } } : {}),
+          },
+          data: { refType: null, refId: null },
+        }).catch(() => {});
+        if (uniqueIds.length) {
+          await this.prisma.main.file.updateMany({
+            where: { id: { in: uniqueIds } },
+            data: { refType: "task-image", refId: String(taskId) },
+          }).catch(() => {});
+        }
       }
     }
   }

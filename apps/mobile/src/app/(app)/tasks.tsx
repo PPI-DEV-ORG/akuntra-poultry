@@ -75,6 +75,7 @@ export default function TasksScreen() {
       {view === "kanban" ? (
         <TaskBoardView
           tasks={tasks}
+          allTasks={data.tasks}
           view="kanban"
           showProject
           onSelectTask={setDetailTask}
@@ -82,9 +83,10 @@ export default function TasksScreen() {
           emptyText="Belum ada tugas."
         />
       ) : (
-        <Panel title={`Daftar Tugas (${tasks.length})`} subtitle="Ketuk kartu tugas untuk melihat atau mengubah detail">
+        <Panel title={`Daftar Tugas (${tasks.length})`} subtitle="Struktur induk & sub-tugas · ketuk kartu untuk melihat atau mengubah detail">
           <TaskBoardView
             tasks={tasks}
+            allTasks={data.tasks}
             view="daftar"
             showProject
             onSelectTask={setDetailTask}
@@ -97,6 +99,7 @@ export default function TasksScreen() {
         task={detailTask ? (data.tasks.find((t) => String(t.id) === String(detailTask.id)) ?? detailTask) : null}
         open={!!detailTask}
         onOpenChange={(v) => !v && setDetailTask(null)}
+        onSelectTask={setDetailTask}
         onSaved={(updated) => setDetailTask(updated)}
       />
       <CompleteTaskDialog

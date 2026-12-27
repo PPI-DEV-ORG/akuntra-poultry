@@ -166,7 +166,7 @@ export class UploadService {
       await writeFile(abs, buffer);
     }
 
-    const fileCode = `FILE-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
+    const fileCode = `FILE-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}-${randomUUID().slice(0, 6).toUpperCase()}`;
 
     // 3. Simpan entitas File
     const row = await this.prisma.main.file.create({

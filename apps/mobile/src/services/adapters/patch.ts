@@ -393,6 +393,12 @@ export function buildPatchBody(
       out.proofFileId = patch.fileId ? Number(patch.fileId) : null;
     if (patch.completionNote !== undefined)
       out.completionNote = patch.completionNote;
+    if (patch.parentId !== undefined)
+      out.parentId = patch.parentId === null || patch.parentId === "" ? null : Number(patch.parentId);
+    if (patch.imageFileIds !== undefined)
+      out.imageFileIds = Array.isArray(patch.imageFileIds)
+        ? patch.imageFileIds.map((id: any) => Number(id)).filter((id: number) => Number.isFinite(id) && id > 0)
+        : [];
   } else if (module === "po-client") {
     if (patch.customer !== undefined) {
       out.customerId =

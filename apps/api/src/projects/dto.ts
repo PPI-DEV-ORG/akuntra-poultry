@@ -11,6 +11,7 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 import { PageQuery } from "../common/dto/page-query.js";
@@ -226,8 +227,8 @@ export class TaskDto {
   @IsOptional() @IsString()
   description?: string;
 
-  @IsOptional() @IsInt()
-  parentId?: number;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Type(() => Number) @IsInt()
+  parentId?: number | null;
 
   @IsOptional() @IsInt()
   assigneeId?: number;
@@ -289,6 +290,9 @@ export class TaskDto {
 
   @IsOptional() @IsInt()
   doFileId?: number;
+
+  @IsOptional() @IsArray() @Type(() => Number) @IsInt({ each: true })
+  imageFileIds?: number[];
 }
 
 export class TaskStatusDto {

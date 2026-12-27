@@ -306,6 +306,13 @@ export function buildCreateBody(
           : "TODO",
         progress: num(row.progres ?? row.progress),
         needsPurchase: !!(row.perluBarang ?? row.needsPurchase),
+        ...(Array.isArray(row.imageFileIds)
+          ? {
+              imageFileIds: row.imageFileIds
+                .map((id: any) => Number(id))
+                .filter((id: number) => Number.isFinite(id) && id > 0),
+            }
+          : {}),
       };
     case "po-client": {
       const mode =

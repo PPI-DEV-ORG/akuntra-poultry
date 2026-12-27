@@ -9,6 +9,9 @@ import {
   ChevronRight,
   Circle,
   CircleDot,
+  CornerDownRight,
+  GitBranch,
+  Image as ImageIcon,
   Package,
   Plus,
   Trash2,
@@ -22,6 +25,14 @@ import { type Row } from "@/constants/modules";
 import { tanggal } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { colors } from "@/tokens";
+import {
+  buildTaskTree,
+  computeSubtaskStats,
+  getTaskImageFiles,
+  getTaskParentId,
+  resolveParentName,
+  type TaskTreeNode,
+} from "./task-tree";
 
 export type TaskViewMode = "kanban" | "daftar";
 
@@ -213,29 +224,44 @@ export function TaskStatusDropdown({
 
 export function TaskBoardView({
   tasks,
+  allTasks,
   view,
   showProject = false,
   onSelectTask,
   onChangeStatus,
   onDeleteTask,
   onAddTask,
+  onAddSubTask,
   emptyText = "Belum ada tugas.",
 }: {
   tasks: Row[];
+  /** Daftar penuh tugas (sebelum filter) agar relasi parent-child tetap terbaca saat filter aktif. */
+  allTasks?: Row[];
   view: TaskViewMode;
   showProject?: boolean;
   onSelectTask: (task: Row) => void;
   onChangeStatus: (task: Row, nextStatus: string) => void | Promise<unknown>;
   onDeleteTask?: (task: Row) => void | Promise<unknown>;
   onAddTask?: () => void;
+  onAddSubTask?: (parentTask: Row) => void;
   emptyText?: string;
 }) {
+  const [collapsedIds, setCollapsedIds] = React.useState<Record<string, boolean>>({});
+  const lookupPool = allTasks && allTasks.length > 0 ? allTasks : tasks;
+
   const kanbanColumns = React.useMemo(() => {
     const extrasWithData = EXTRA_KANBAN_STATUSES.filter((st) =>
       tasks.some((t) => normalizeTaskStatus(t.status) === st),
     );
     return [...PRIMARY_KANBAN_STATUSES, ...extrasWithData];
   }, [tasks]);
+
+  const subtaskStats = React.useMemo(() => computeSubtaskStats(lookupPool), [lookupPool]);
+  const treeRoots = React.useMemo(() => buildTaskTree(tasks, lookupPool), [tasks, lookupPool]);
+
+  const toggleCollapse = React.useCallback((id: string) => {
+    setCollapsedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }, []);
 
   if (view === "daftar" && tasks.length === 0) {
     return (
@@ -246,26 +272,101 @@ export function TaskBoardView({
   }
 
   if (view === "daftar") {
-    return (
-      <View className="gap-2.5">
-        {tasks.map((t) => {
-          const isDone = normalizeTaskStatus(t.status) === "DONE";
-          return (
-            <View
-              key={t.id}
-              className={cn(
-                "rounded-xl border border-border bg-card p-3.5",
-                Platform.OS === "web" && "transition-colors hover:border-primary/50",
-                t.parent ? "ml-5 border-l-4 border-l-primary/50" : "",
-              )}
-            >
-              <View className="flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+    const renderTreeNode = (node: TaskTreeNode, isLastSibling: boolean): React.ReactNode => {
+      const t = node.task;
+      const idStr = String(t.id);
+      const isDone = normalizeTaskStatus(t.status) === "DONE";
+      const isChild = node.depth > 0 || node.isOrphanInView;
+      const hasKids = node.children.length > 0;
+      const isCollapsed = !!collapsedIds[idStr];
+      const imgCount = getTaskImageFiles(t).length;
+
+      return (
+        <View key={idStr} className={cn(node.depth > 0 && "relative pl-6")}>
+          {/* Garis konektor visual tree untuk child task */}
+          {node.depth > 0 ? (
+            <>
+              <View
+                pointerEvents="none"
+                className="absolute left-2.5 top-0 w-[1.5px] bg-primary/35"
+                style={{ bottom: isLastSibling ? undefined : 0, height: isLastSibling ? 24 : undefined }}
+              />
+              <View
+                pointerEvents="none"
+                className="absolute left-2.5 top-[23px] w-3.5 h-[1.5px] bg-primary/35"
+              />
+            </>
+          ) : null}
+
+          <View
+            className={cn(
+              "rounded-xl border p-3.5 mb-2",
+              isChild
+                ? "border-border/90 bg-card/90 border-l-[3px] border-l-primary/70"
+                : hasKids || node.totalChildren > 0
+                  ? "border-primary/30 bg-card shadow-xs"
+                  : "border-border bg-card",
+              Platform.OS === "web" && "transition-colors hover:border-primary/60",
+            )}
+          >
+            <View className="flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <View className="flex-row items-start gap-2 w-full sm:flex-1 sm:min-w-0 sm:pr-3">
+                {hasKids ? (
+                  <Pressable
+                    onPress={() => toggleCollapse(idStr)}
+                    accessibilityLabel={isCollapsed ? "Tampilkan sub-tugas" : "Sembunyikan sub-tugas"}
+                    className="mt-0.5 size-6 items-center justify-center rounded-md bg-primary/10 border border-primary/25 active:opacity-75 shrink-0"
+                  >
+                    {isCollapsed ? (
+                      <ChevronRight size={14} color={colors.primary} />
+                    ) : (
+                      <ChevronDown size={14} color={colors.primary} />
+                    )}
+                  </Pressable>
+                ) : isChild ? (
+                  <View className="mt-1 size-5 items-center justify-center rounded-md bg-muted/60 shrink-0">
+                    <CornerDownRight size={12} color={colors.primary} />
+                  </View>
+                ) : null}
+
                 <Pressable
-                  className="w-full sm:flex-1 sm:min-w-0 sm:pr-3 active:opacity-75"
+                  className="flex-1 min-w-0 active:opacity-75"
                   onPress={() => onSelectTask(t)}
                   accessibilityRole="button"
                 >
-                  <Text className={cn("text-sm font-semibold text-foreground", isDone && "line-through text-muted-foreground")}>
+                  {/* Badge relasi Parent / Child agar tidak pernah ambigu */}
+                  <View className="flex-row flex-wrap items-center gap-1.5 mb-1">
+                    {isChild && node.parentName ? (
+                      <View className="flex-row items-center gap-1 rounded-md bg-primary/10 border border-primary/25 px-1.5 py-0.5">
+                        <CornerDownRight size={10} color={colors.primary} />
+                        <Text className="text-[10px] font-semibold text-primary" numberOfLines={1}>
+                          Sub dari: {node.parentName}
+                        </Text>
+                      </View>
+                    ) : node.totalChildren > 0 ? (
+                      <View className="flex-row items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5">
+                        <GitBranch size={10} color={colors.primary} />
+                        <Text className="text-[10px] font-semibold text-primary">
+                          Tugas Induk · {node.doneChildren}/{node.totalChildren} sub-tugas selesai
+                        </Text>
+                      </View>
+                    ) : null}
+                    {imgCount > 0 ? (
+                      <View className="flex-row items-center gap-1 rounded-md bg-muted/70 border border-border px-1.5 py-0.5">
+                        <ImageIcon size={10} color={colors.muted} />
+                        <Text className="text-[10px] font-medium text-muted-foreground">
+                          {imgCount} gambar
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <Text
+                    className={cn(
+                      "text-sm font-semibold text-foreground",
+                      isDone && "line-through text-muted-foreground",
+                    )}
+                  >
                     {t.nama || t.name}
                   </Text>
                   {t.deskripsi ? (
@@ -279,27 +380,53 @@ export function TaskBoardView({
                     {t.perluBarang ? " · perlu barang" : ""}
                   </Text>
                 </Pressable>
+              </View>
 
-                <View className="flex-row flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/50 shrink-0">
-                  <StatusBadge status={t.status} />
-                  <View className="flex-row items-center gap-1.5">
-                    <TaskStatusDropdown task={t} onSelectStatus={onChangeStatus} />
-                    {onDeleteTask ? (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-8"
-                        onPress={() => onDeleteTask(t)}
-                      >
-                        <Trash2 size={14} color={colors.danger} />
-                      </Button>
-                    ) : null}
-                  </View>
+              <View className="flex-row flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/50 shrink-0">
+                <StatusBadge status={t.status} />
+                <View className="flex-row items-center gap-1.5">
+                  {onAddSubTask ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2 gap-1 border-primary/35"
+                      onPress={() => onAddSubTask(t)}
+                    >
+                      <Plus size={12} color={colors.primary} />
+                      <Text className="text-[11px] font-medium text-primary">Sub-tugas</Text>
+                    </Button>
+                  ) : null}
+                  <TaskStatusDropdown task={t} onSelectStatus={onChangeStatus} />
+                  {onDeleteTask ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8"
+                      onPress={() => onDeleteTask(t)}
+                    >
+                      <Trash2 size={14} color={colors.danger} />
+                    </Button>
+                  ) : null}
                 </View>
               </View>
             </View>
-          );
-        })}
+          </View>
+
+          {/* Render sub-tugas tepat di bawah parent-nya */}
+          {hasKids && !isCollapsed ? (
+            <View className="mt-0.5">
+              {node.children.map((child, idx) =>
+                renderTreeNode(child, idx === node.children.length - 1),
+              )}
+            </View>
+          ) : null}
+        </View>
+      );
+    };
+
+    return (
+      <View className="gap-0.5">
+        {treeRoots.map((root, idx) => renderTreeNode(root, idx === treeRoots.length - 1))}
       </View>
     );
   }
@@ -378,12 +505,17 @@ export function TaskBoardView({
                   const isDone = normalizeTaskStatus(t.status) === "DONE";
                   const isOverdue = !isDone && isOverdueDate(t.tenggat ? String(t.tenggat) : null);
                   const initials = getInitials(t.pic);
+                  const hasParent = Boolean(getTaskParentId(t));
+                  const parentLabel = hasParent ? resolveParentName(t, lookupPool) : "";
+                  const subStat = subtaskStats.get(String(t.id));
+                  const imgCount = getTaskImageFiles(t).length;
 
                   return (
                     <View
                       key={t.id}
                       className={cn(
                         "rounded-lg border border-border bg-card p-3 gap-2",
+                        hasParent && "border-l-[3px] border-l-primary/70",
                         Platform.OS === "web" && "transition-colors hover:border-primary/60",
                       )}
                     >
@@ -392,6 +524,16 @@ export function TaskBoardView({
                         accessibilityRole="button"
                         className="gap-1.5 active:opacity-75"
                       >
+                        {/* Indikator jelas jika ini sub-tugas dari suatu parent */}
+                        {hasParent && parentLabel ? (
+                          <View className="flex-row items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-0.5 self-start max-w-full">
+                            <CornerDownRight size={10} color={colors.primary} />
+                            <Text className="text-[10px] font-semibold text-primary shrink" numberOfLines={1}>
+                              Induk: {parentLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+
                         {/* Top metadata row: icon + project/#id + assignee avatar */}
                         <View className="flex-row items-center justify-between gap-2">
                           <View className="flex-row items-center gap-1.5 min-w-0 flex-1">
@@ -453,6 +595,22 @@ export function TaskBoardView({
                             <View className="rounded-md border border-border/80 bg-panel px-1.5 py-0.5">
                               <Text className="text-[10px] text-muted-foreground" numberOfLines={1}>
                                 {t.pic}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {subStat && subStat.total > 0 ? (
+                            <View className="flex-row items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5">
+                              <GitBranch size={10} color={colors.primary} />
+                              <Text className="text-[10px] font-semibold text-primary">
+                                Sub {subStat.done}/{subStat.total}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {imgCount > 0 ? (
+                            <View className="flex-row items-center gap-1 rounded-md border border-border/80 bg-panel px-1.5 py-0.5">
+                              <ImageIcon size={10} color={colors.muted} />
+                              <Text className="text-[10px] font-medium text-muted-foreground">
+                                {imgCount}
                               </Text>
                             </View>
                           ) : null}
